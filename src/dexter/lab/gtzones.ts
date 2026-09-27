@@ -1,10 +1,12 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { cache } from "../rpc";
+import { kline, tokenInfo } from "../feeds/gmgn";
+import { onchainMultiple } from "./onchain";
 
 /**
- * Scale-up: pump zones detected directly on GeckoTerminal candles (an independent indexer, so no GMGN phantom
- * pumps to verify away), over 30 days, on a broad universe (~800 coins) instead of 7 days × today's trending.
+ * Scale-up: pump zones detected on GMGN hourly candles and CONFIRMED against the pool's own swaps (GMGN alone
+ * prints phantom pumps), over 30 days, on a broad universe (~800 coins) instead of 7 days × today's trending.
  *
  *   universe  GMGN-trending coins already scanned + the lab's coins + Karma's pump.fun sweeps + GeckoTerminal's
  *             PumpSwap / pump-fun / Raydium boards (several pages, two sort orders). Mixing sources dilutes the
@@ -26,6 +28,11 @@ const ZONE_H = 6;
 const SIDEWAYS_X = 1.8;
 const MIN_ZONE_USD = 2_000;
 const SAMPLE_PER_COIN = 3;
+/** On-chain confirmation: swap-price multiple ≥ VERIFY_X with ≥ MIN_SIDE_SWAPS swaps before AND at the peak.
+ *  The swap measure (median before vs 90th percentile at peak) reads lower than candle closes (on known pumps
+ *  2.2-2.9x for 3.0-3.8x candles), so 2.0x on-chain is the confirmation bar for a ≥3x candle pump. */
+const VERIFY_X = 2.0;
+const MIN_SIDE_SWAPS = 5;
 const OUT = path.join(process.cwd(), "data", "lab", "gt_zones.jsonl");
 
 let last = 0;
@@ -69,7 +76,7 @@ async function universe(): Promise<string[]> {
   ]);
   for (const dex of ["pumpswap", "pump-fun", "raydium", "raydium-clmm", "meteora"])
     for (const sort of ["h24_volume_usd_desc", "h24_tx_count_desc"])
-      for (let page = 1; page <= 6; page++) {
+      for (let page = 1; page <= 2; page++) {
         const j = await gt<{ data?: { relationships: { base_token: { data: { id: string } } } }[] }>(`/networks/solana/dexes/${dex}/pools?page=${page}&sort=${sort}`, 86400);
         if (!j?.data?.length) break;
         for (const p of j.data) set.add(p.relationships.base_token.data.id.replace("solana_", ""));
@@ -78,16 +85,28 @@ async function universe(): Promise<string[]> {
   return [...set];
 }
 
+/**
+ * Hourly candles from GMGN (≈4 weight/s budget; GeckoTerminal throttled us to ~5 calls/min, 27 Sep 2026).
+ * GMGN keeps only the newest 100 candles per call, so 30 days = 8 pages. GMGN candles are NOT trusted on their
+ * own (phantom pumps): every detected event is verified against the pool's actual swaps (onchain.ts).
+ */
+async function hourly(mint: string, from: number, to: number) {
+  const out: { t: number; o: number; h: number; l: number; c: number; v: number }[] = [];
+  for (let a = from; a < to; a += 96 * 3600) {
+    const page = await kline(mint, "1h", a, Math.min(to, a + 96 * 3600)).catch(() => []);
+    for (const k of page) out.push({ t: k.time > 1e12 ? Math.floor(k.time / 1000) : k.time, o: Number(k.open), h: Number(k.high), l: Number(k.low), c: Number(k.close), v: Number(k.amount) });
+  }
+  const seen = new Set<number>();
+  return out.filter((k) => k.c > 0 && !seen.has(k.t) && (seen.add(k.t), true)).sort((a, b) => a.t - b.t);
+}
+
 async function scan(mint: string) {
-  const pools = await gt<{ data?: { id: string; attributes: { reserve_in_usd?: string } }[] }>(`/networks/solana/tokens/${mint}/pools?page=1`);
-  const pool = pools?.data?.[0];
-  if (!pool) return null;
+  const info = await tokenInfo(mint, "sol", 86400).catch(() => null);
+  const pool = { id: (info as { biggest_pool_address?: string } | null)?.biggest_pool_address ?? "" };
+  if (!info || !pool.id) return null;
   const now = Math.floor(Date.now() / 1000);
-  const o = await gt<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(
-    `/networks/solana/pools/${pool.id.replace("solana_", "")}/ohlcv/hour?aggregate=1&before_timestamp=${now - (now % 3600)}&limit=${DAYS * 24}&token=base`,
-    86400,
-  );
-  const rows = (o?.data?.attributes?.ohlcv_list ?? []).map((r) => ({ t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] })).filter((r) => r.c > 0).sort((a, b) => a.t - b.t);
+  const created = info.creation_timestamp ?? info.migrated_timestamp ?? now - DAYS * 86400;
+  const rows = await hourly(mint, Math.max(created, now - DAYS * 86400), now - (now % 3600));
   if (rows.length < ZONE_H + PUMP_H + 2) return { mint, pool: pool.id, hours: rows.length, events: [], windows: 0, windows_before_pump: 0, sample: [] };
   const events: { onset_t: number; peak_t: number; pump_x: number; move_usd: number; zone_from: number; zone_to: number; zone_range_x: number; zone_usd: number; close_at_onset: number }[] = [];
   const used = new Set<number>();
@@ -120,6 +139,13 @@ async function scan(mint: string) {
   }
   let r = mint.split("").reduce((s, ch) => (s * 31 + ch.charCodeAt(0)) % 4294967296, 7);
   const rnd = () => ((r = (r * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  // Ground truth: the pool's own swaps must confirm each pump (≥ VERIFY_X from pre-onset to peak).
+  for (const e of events as (typeof events[number] & { onchain_x?: number | null; verified?: boolean; swaps?: number[] })[]) {
+    const m = await onchainMultiple(pool.id, mint, e.onset_t, e.peak_t).catch(() => ({ x: null, swaps_before: 0, swaps_peak: 0 }));
+    e.onchain_x = m.x === null ? null : +m.x.toFixed(2);
+    e.swaps = [m.swaps_before, m.swaps_peak];
+    e.verified = (m.x ?? 0) >= VERIFY_X && m.swaps_before >= MIN_SIDE_SWAPS && m.swaps_peak >= MIN_SIDE_SWAPS;
+  }
   return {
     mint,
     pool: pool.id.replace("solana_", ""),
@@ -148,10 +174,11 @@ async function main() {
   }
   const all = readFileSync(OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const E = all.reduce((s, x) => s + x.events.length, 0);
+  const V = all.reduce((s, x) => s + x.events.filter((e: { verified?: boolean }) => e.verified).length, 0);
   const W = all.reduce((s, x) => s + x.windows, 0);
   const WP = all.reduce((s, x) => s + x.windows_before_pump, 0);
   const coinDays = all.reduce((s, x) => s + x.hours / 24, 0);
-  console.log(`done: ${all.length} coins · ${coinDays.toFixed(0)} coin-days · ${E} pre-pump zones from ${all.filter((x) => x.events.length).length} coins · ${W} quiet windows, ${WP} before a ≥${PUMP_X}x (${((WP / Math.max(1, W)) * 100).toFixed(2)}%)`);
+  console.log(`done: ${all.length} coins · ${coinDays.toFixed(0)} coin-days · ${E} pre-pump zones (${V} confirmed by on-chain swaps) from ${all.filter((x) => x.events.length).length} coins · ${W} quiet windows, ${WP} before a ≥${PUMP_X}x (${((WP / Math.max(1, W)) * 100).toFixed(2)}%)`);
 }
 
 if (process.argv[1]?.endsWith("gtzones.ts")) main();
