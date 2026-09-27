@@ -54,7 +54,10 @@ export function solscanLabel(address: string): Promise<SolscanLabel> {
 
 /** Service-like labels: exchanges, bridges, market makers, routers. A funder with one of these is not a purse. */
 export const isServiceLabel = (name: string | null) =>
-  !!name && /binance|coinbase|bybit|okx|kraken|kucoin|mexc|gate|bitget|htx|huobi|crypto\.com|upbit|bitfinex|relay|wormhole|debridge|mayan|allbridge|bridge|solver|jupiter|raydium|meteora|orca|pump\.fun|market ?maker|wintermute|gsr|jump|exchange|hot wallet|deposit|withdraw/i.test(name);
+  !!name &&
+  // A pump.fun username label ("WoodRapidToast on Pump.fun") is a CREATOR's wallet: a signal, never a service.
+  !/on pump\.fun/i.test(name) &&
+  /binance|coinbase|bybit|okx|kraken|kucoin|mexc|gate|bitget|htx|huobi|crypto\.com|upbit|bitfinex|moonpay|revolut|coinspot|relay|wormhole|debridge|mayan|allbridge|bridge|solver|depository|jupiter|raydium|meteora|orca|market ?maker|wintermute|gsr|jump|exchange|hot wallet|deposit|withdraw|rewards?|fee|axiom|padre|photon|bullx|trojan|gmgn|maestro|bonkbot|banana/i.test(name);
 
 export async function closeSolscan() {
   await browser?.close().catch(() => {});

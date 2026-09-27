@@ -27,7 +27,8 @@
     "lab:blind": "PATH_SOURCE=gmgn tsx --no-warnings --env-file=.env.local src/dexter/lab/blind.ts",
     "lab:gtzones": "tsx --no-warnings --env-file=.env.local src/dexter/lab/gtzones.ts",
     "lab:crosscheck": "tsx --no-warnings --env-file=.env.local src/dexter/lab/crosscheck.ts",
-    "lab:fundgraph": "tsx --no-warnings --env-file=.env.local src/dexter/lab/fundgraph.ts"
+    "lab:fundgraph": "tsx --no-warnings --env-file=.env.local src/dexter/lab/fundgraph.ts",
+    "lab:coordination": "tsx --no-warnings --env-file=.env.local src/dexter/lab/coordination.ts"
   },
   "dependencies": {
     "@browserbasehq/sdk": "^2.21.0",
