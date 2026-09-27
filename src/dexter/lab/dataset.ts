@@ -34,9 +34,19 @@ export interface Row {
 export function loadDataset(): Row[] {
   const file = path.join(process.cwd(), "data", "lab", "dataset.jsonl");
   const rows = readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Row);
+  // Wallet layer (lab/wallets.ts): w_* features per coin, merged in when present.
+  const wfile = path.join(process.cwd(), "data", "lab", "wallets.jsonl");
+  const wallet = new Map<string, Record<string, number | null>>();
+  try {
+    for (const l of readFileSync(wfile, "utf8").trim().split("\n").filter(Boolean)) {
+      const j = JSON.parse(l);
+      if (j.features && !j.features.error) wallet.set(j.mint, j.features);
+    }
+  } catch {}
   const seen = new Map<string, Row>();
   for (const r of rows) seen.set(r.mint, r); // last build wins
   const all = [...seen.values()].sort((a, b) => a.created_t - b.created_t);
+  for (const r of all) Object.assign(r.features, wallet.get(r.mint) ?? {});
 
   const freq = new Map<string, number>();
   for (const r of all) for (const w of r.early_buyers) freq.set(w, (freq.get(w) ?? 0) + 1);

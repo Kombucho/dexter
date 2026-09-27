@@ -51,7 +51,7 @@ export async function review(): Promise<Review> {
     evidence_sufficient: {
       type: "noul",
       instructions:
-        "`lab` summarises a study of which early-window features separate pump.fun coins that went from ~$10k to ≥$70k from those that didn't. Is this evidence strong enough to change how a trading agent decides which coins to examine? Require findings that exclude a coin-flip AUC of 0.5, on enough winners AND non-winners, beyond what chance alone would produce (`expected_false_positives`), ideally replicated in more than one contrast. Each analysed contrast carries a `pass_test`: the lab's target is an out-of-sample top-20% lift whose 90% interval stays above 1x with calibration error under 10 points; a contrast that fails it is not evidence.",
+        "`lab` summarises a study of which measurable features separate zones (or coins) that preceded a pump from comparable ones that did not; `lab.study` says which. Is this evidence strong enough to change how a trading agent decides which coins to examine? Require findings that exclude a coin-flip AUC of 0.5, on enough winners AND non-winners, beyond what chance alone would produce (`expected_false_positives`), ideally replicated in more than one contrast. Each analysed contrast carries a `pass_test`: the lab's target is an out-of-sample top-20% lift whose 90% interval stays above 1x with calibration error under 10 points; a contrast that fails it is not evidence.",
     },
     next_action: { type: "choice", instructions: "What should the lab do next?", criteria: ACTIONS },
     weakest_finding: { type: "choice", instructions: "Which reported finding is the most likely to be spurious?", criteria: weakest },
