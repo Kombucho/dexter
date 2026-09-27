@@ -10,9 +10,19 @@ import { rpc } from "../rpc";
  *   8 disc | u64 virtual_token @8 | u64 virtual_sol @16 | u64 real_token @24 | u64 real_sol @32
  *   | u64 total_supply @40 | bool complete @48 | pubkey creator @49
  * Price in SOL per token = (vSol/1e9) / (vTok/1e6); market cap = price × supply/1e6.
+ *
+ * Custom-start curves (seen 27 Sep 2026: NPC launched with 1,748 virtual SOL and 0.16 real SOL, so its
+ * reserves said "$200k" with nobody in) make reserve-priced mcap meaningless across coins. mcap_sol is
+ * therefore the standard curve's cap at the same real SOL: k = 30 SOL × 1.073B tokens, mcap = vSol²/32.19
+ * with vSol = 30 + real. Checks: real 0 → 28 SOL (launch), real 85 → 411 SOL (graduation).
  */
 export interface CurveState {
+  /** Standard-curve equivalent market cap for the real SOL deposited: (30 + real)² / 32.19. See decodeCurve. */
   mcap_sol: number;
+  /** What the curve's own reserves say. Differs from mcap_sol on custom-start curves. */
+  mcap_sol_raw: number;
+  /** Launched with a non-standard virtual SOL reserve (a configured starting cap, not money in). */
+  custom: boolean;
   real_sol: number;
   complete: boolean;
   creator: string;
@@ -42,6 +52,9 @@ const b58 = getBase58Decoder();
 
 export { pumpFunCurveAddress as curveAddress };
 
+/** Standard pump.fun curve market cap (SOL) at a given real SOL deposit. */
+export const standardMcapSol = (realSol: number) => (30 + realSol) ** 2 / 32.19;
+
 export function decodeCurve(data: Buffer): CurveState | null {
   if (data.length < 81) return null;
   const vTok = Number(data.readBigUInt64LE(8));
@@ -51,8 +64,11 @@ export function decodeCurve(data: Buffer): CurveState | null {
   const complete = data[48] === 1;
   const creator = b58.decode(data.subarray(49, 81));
   // A graduated curve is emptied: no reserves, no price. The DEX pool prices it from then on.
-  const mcap = vTok > 0 ? ((vSol / 1e9) / (vTok / 1e6)) * (supply / 1e6) : 0;
-  return { mcap_sol: mcap, real_sol: realSol / 1e9, complete, creator };
+  const raw = vTok > 0 ? ((vSol / 1e9) / (vTok / 1e6)) * (supply / 1e6) : 0;
+  const real = realSol / 1e9;
+  const custom = Math.abs(vSol / 1e9 - real - 30) > 0.5;
+  const mcap = vTok > 0 ? standardMcapSol(real) : 0;
+  return { mcap_sol: mcap, mcap_sol_raw: raw, custom, real_sol: real, complete, creator };
 }
 
 /** Curve states for up to any number of curve addresses, 100 per call, on the keyless state node. */

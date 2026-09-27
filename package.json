@@ -12,7 +12,11 @@
     "stats": "tsx --no-warnings --env-file=.env.local src/dexter/cli.ts stats",
     "sync-karma": "./scripts/sync-karma.sh",
     "typecheck": "tsc --noEmit",
-    "dash": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/dash.ts"
+    "dash": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/dash.ts",
+    "lab:build": "SOLANA_RPC_RPS=4 tsx --no-warnings --env-file=.env.local src/dexter/lab/build.ts",
+    "lab:analyze": "tsx --no-warnings --env-file=.env.local src/dexter/lab/analyze.ts",
+    "lab:review": "tsx --no-warnings --env-file=.env.local src/dexter/lab/review.ts",
+    "lab:loop": "tsx --no-warnings --env-file=.env.local src/dexter/lab/loop.ts"
   },
   "dependencies": {
     "@solana/kit": "^8.3.0",
