@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import path from "node:path";
 import { series, tradeZone, type Trade } from "./backtest";
 import { zoneFeatures } from "./zonefeatures";
+import { socialFeatures } from "./social";
 import type { Zone } from "./zones";
 import { readdirSync } from "node:fs";
 
@@ -174,6 +175,8 @@ async function main() {
     d.f.k_good_72h = within(72).filter((c) => c.grade && ["S", "A", "B"].includes(c.grade)).length;
     d.f.k_bad_72h = within(72).filter((c) => c.grade && ["D", "F"].includes(c.grade)).length;
   }
+  // SOCIAL LAYER (round 4c): every pump.fun callout on the coin before the zone ended (lab/social.ts).
+  for (const d of data) Object.assign(d.f, socialFeatures(d.mint, d.r.zone_to));
   console.log(`Karma callouts: ${[...kCalls.values()].reduce((s, v) => s + v.length, 0)} calls, coverage until ${new Date(kLast * 1000).toISOString().slice(0, 10)}; zones covered ${data.filter((d) => d.f.k_calls_24h !== null).length}/${data.length}`);
 
   // Repeat loaders, leave-one-coin-out: top net buyers who were top net buyers before a pump on ANOTHER coin.
@@ -187,7 +190,7 @@ async function main() {
   //   market behaviour). zone_repeat_loaders counts pumps on other coins INCLUDING test-fold coins and later
   //   times, so it can see test labels; it returns only when computed from earlier, training-fold pumps.
   const LEAKY = new Set(["top_net_buyers", "z_mcap", "z_age_h", "z_range_x", "z_volume_per_move", "zone_repeat_loaders"]);
-  const feats = [...new Set(data.flatMap((d) => Object.keys(d.f)))].filter((k) => !LEAKY.has(k) && (k.startsWith("k_") || data.filter((d) => num(d.f[k]) !== null).length >= data.length * 0.7));
+  const feats = [...new Set(data.flatMap((d) => Object.keys(d.f)))].filter((k) => !LEAKY.has(k) && (k.startsWith("k_") || k.startsWith("s_") || data.filter((d) => num(d.f[k]) !== null).length >= data.length * 0.7));
   console.log(`features used: ${feats.join(", ")}`);
   const oof = groupedOof(data, feats);
 
