@@ -20,7 +20,7 @@ import type { Zone } from "./zones";
  * model would look ~10x better than it would be live.
  */
 const LAB = path.join(process.cwd(), "data", "lab");
-const FEAT = path.join(LAB, "blind2_features.jsonl");
+const FEAT = path.join(LAB, process.env.BLIND_FEATURES ?? "blind3_features.jsonl");
 const PUMP_X = 3;
 
 type W = Zone & { key: string; source: "verified_pump" | "window"; label?: number; fwd_gt?: number | null };

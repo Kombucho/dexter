@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { isOffCurveAddress, address } from "@solana/kit";
+import { isOffCurveAddress, address, getBase58Encoder } from "@solana/kit";
 import { execFile } from "node:child_process";
 import { kline, tokenInfo } from "../feeds/gmgn";
 import { cache, rpc } from "../rpc";
@@ -30,11 +30,61 @@ const SOL = "So11111111111111111111111111111111111111112";
 
 interface RawTx {
   blockTime: number | null;
+  slot?: number;
   meta: {
     err: unknown;
+    preBalances?: number[];
+    postBalances?: number[];
     preTokenBalances?: { mint: string; owner?: string; uiTokenAmount: { amount: string; decimals: number } }[];
     postTokenBalances?: { mint: string; owner?: string; uiTokenAmount: { amount: string; decimals: number } }[];
+    loadedAddresses?: { writable: string[]; readonly: string[] };
   } | null;
+  transaction?: { message: { accountKeys: (string | { pubkey: string })[]; instructions?: { programIdIndex: number; data: string }[] } };
+}
+
+/**
+ * TOOL FINGERPRINTS. Groups rotate wallets but not tools: a bundler / volume bot / sniper script builds every
+ * transaction the same way. Per buy we keep the compute-budget settings (unit limit, priority price), whether
+ * it tips Jito (bundles do), the set of programs it calls, and whether someone other than the buyer signed and
+ * paid (relayer / hidden buy). Exchange hops can't erase any of this.
+ */
+const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+const JITO_TIPS = new Set([
+  "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5", "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
+  "Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY", "ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49",
+  "DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh", "ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt",
+  "DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL", "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT",
+]);
+const b58 = getBase58Encoder();
+interface Buy { t: number; slot: number; buyer: string; signer: string; fp: string; jito: boolean }
+function fingerprint(tx: RawTx): { fp: string; jito: boolean; signer: string } {
+  const keys = [
+    ...(tx.transaction?.message.accountKeys ?? []).map((k) => (typeof k === "string" ? k : k.pubkey)),
+    ...(tx.meta?.loadedAddresses?.writable ?? []),
+    ...(tx.meta?.loadedAddresses?.readonly ?? []),
+  ];
+  let cuLimit = 0;
+  let cuPrice = 0;
+  const programs = new Set<string>();
+  for (const ix of tx.transaction?.message.instructions ?? []) {
+    const prog = keys[ix.programIdIndex];
+    if (!prog) continue;
+    if (prog === COMPUTE_BUDGET) {
+      try {
+        const d = b58.encode(ix.data);
+        const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+        if (d[0] === 2 && d.length >= 5) cuLimit = v.getUint32(1, true);
+        if (d[0] === 3 && d.length >= 9) cuPrice = Number(v.getBigUint64(1, true));
+      } catch {}
+    } else programs.add(prog.slice(0, 6));
+  }
+  let jito = false;
+  keys.forEach((k, i) => {
+    if (JITO_TIPS.has(k) && (tx.meta?.postBalances?.[i] ?? 0) > (tx.meta?.preBalances?.[i] ?? 0)) jito = true;
+  });
+  // Price bucketed by order of magnitude so jitter inside one tool's setting doesn't split the fingerprint.
+  const priceBucket = cuPrice > 0 ? Math.round(Math.log10(cuPrice) * 2) : -1;
+  return { fp: `${cuLimit}|${priceBucket}|${jito ? "J" : "-"}|${[...programs].sort().join(",")}`, jito, signer: keys[0] ?? "" };
 }
 
 const isWallet = (a: string) => {
@@ -48,17 +98,27 @@ const isWallet = (a: string) => {
 async function zoneTrades(pool: string, mint: string, from: number, to: number) {
   const net = new Map<string, number>();
   const gross = { buy: 0, sell: 0 };
-  let token: string | undefined;
-  let pages = 0;
   let txs = 0;
   let truncated = false;
   const traders = new Set<string>();
-  while (true) {
-    const res = await rpc.call<{ data: RawTx[]; paginationToken?: string | null }>("getTransactionsForAddress", [
-      pool,
-      { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: from, lt: to } }, ...(token ? { paginationToken: token } : {}) },
-    ]);
-    pages++;
+  const buys: Buy[] = [];
+  // Sample the WHOLE zone: one page from each of MAX_TX_PAGES equal slices. Reading the first pages only covered
+  // minutes of a busy DLMM pool (mostly liquidity-bin updates) and saw 8 traders in 800 txs.
+  const sliceS = Math.max(60, Math.floor((to - from) / MAX_TX_PAGES));
+  const slices: [number, number][] = [];
+  for (let a = from; a < to; a += sliceS) slices.push([a, Math.min(to, a + sliceS)]);
+  const pages = await Promise.all(
+    slices.map(([a, b]) =>
+      rpc
+        .call<{ data: RawTx[]; paginationToken?: string | null }>("getTransactionsForAddress", [
+          pool,
+          { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: a, lt: b } } },
+        ])
+        .catch(() => ({ data: [] as RawTx[], paginationToken: null })),
+    ),
+  );
+  for (const res of pages) {
+    if (res.paginationToken) truncated = true; // a slice had more than one page: sampled, not complete
     for (const tx of res.data) {
       if (!tx.meta || tx.meta.err) continue;
       txs++;
@@ -69,6 +129,8 @@ async function zoneTrades(pool: string, mint: string, from: number, to: number) 
       };
       for (const b of tx.meta.preTokenBalances ?? []) add(b, -1);
       for (const b of tx.meta.postTokenBalances ?? []) add(b, +1);
+      const fpInfo = fingerprint(tx);
+      for (const [o, v] of d) if (v > 1e-9) buys.push({ t: tx.blockTime ?? 0, slot: tx.slot ?? 0, buyer: o, signer: fpInfo.signer, fp: fpInfo.fp, jito: fpInfo.jito });
       for (const [o, v] of d) {
         if (Math.abs(v) < 1e-9) continue;
         traders.add(o);
@@ -77,14 +139,8 @@ async function zoneTrades(pool: string, mint: string, from: number, to: number) 
         else gross.sell -= v;
       }
     }
-    if (!res.paginationToken || !res.data.length) break;
-    if (pages >= MAX_TX_PAGES) {
-      truncated = true;
-      break;
-    }
-    token = res.paginationToken;
   }
-  return { net, gross, txs, traders: traders.size, truncated };
+  return { net, gross, txs, traders: traders.size, truncated, buys };
 }
 
 let nextFree = 0;
@@ -155,7 +211,35 @@ export async function zoneFeatures(z: Zone) {
   );
   const cnt = (f: (x: (typeof who)[number]) => boolean) => who.filter(f).length;
 
+  // Fingerprint + timing features over the zone's buys.
+  const B = tr.buys;
+  const fpCount = new Map<string, { n: number; buyers: Set<string> }>();
+  for (const b of B) {
+    const e = fpCount.get(b.fp) ?? { n: 0, buyers: new Set() };
+    e.n++;
+    e.buyers.add(b.buyer);
+    fpCount.set(b.fp, e);
+  }
+  const topFp = [...fpCount.values()].sort((a, c) => c.buyers.size - a.buyers.size)[0];
+  const topBuyers = new Set(buyers.slice(0, 10).map(([w]) => w));
+  const tb = B.filter((b) => topBuyers.has(b.buyer)).map((b) => b.t).sort((a, c) => a - c);
+  const gaps = tb.slice(1).map((t, k) => t - tb[k]).filter((g) => g > 0);
+  const gm = gaps.length ? gaps.reduce((a, c) => a + c, 0) / gaps.length : 0;
+  const gcv = gaps.length >= 3 && gm > 0 ? Math.sqrt(gaps.reduce((a, c) => a + (c - gm) ** 2, 0) / gaps.length) / gm : null;
+  const bucket = new Map<number, number>();
+  for (const t of tb) bucket.set(Math.floor(t / 600), (bucket.get(Math.floor(t / 600)) ?? 0) + 1);
+  const slotBuyers = new Map<number, Set<string>>();
+  for (const b of B) slotBuyers.set(b.slot, new Set([...(slotBuyers.get(b.slot) ?? []), b.buyer]));
+
   return {
+    fp_top_distinct_buyers: topFp ? topFp.buyers.size : 0,
+    fp_top_share: B.length && topFp ? +(topFp.n / B.length).toFixed(3) : null,
+    fp_distinct: fpCount.size,
+    fp_jito_share: B.length ? +(B.filter((b) => b.jito).length / B.length).toFixed(3) : null,
+    fp_relayer_share: B.length ? +(B.filter((b) => b.signer && b.signer !== b.buyer).length / B.length).toFixed(3) : null,
+    t_top_gap_cv: gcv === null ? null : +gcv.toFixed(3),
+    t_top_burst_share: tb.length ? +(Math.max(...bucket.values()) / tb.length).toFixed(3) : null,
+    t_same_slot_multi: [...slotBuyers.values()].filter((set) => set.size >= 2).length,
     z_txs: tr.txs,
     z_truncated: tr.truncated,
     z_traders: tr.traders,
