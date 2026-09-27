@@ -25,7 +25,8 @@
     "lab:exits": "tsx --no-warnings --env-file=.env.local src/dexter/lab/exits.ts",
     "lab:backtest": "tsx --no-warnings --env-file=.env.local src/dexter/lab/backtest.ts",
     "lab:blind": "tsx --no-warnings --env-file=.env.local src/dexter/lab/blind.ts",
-    "lab:gtzones": "tsx --no-warnings --env-file=.env.local src/dexter/lab/gtzones.ts"
+    "lab:gtzones": "tsx --no-warnings --env-file=.env.local src/dexter/lab/gtzones.ts",
+    "lab:crosscheck": "tsx --no-warnings --env-file=.env.local src/dexter/lab/crosscheck.ts"
   },
   "dependencies": {
     "@solana/kit": "^8.3.0",
