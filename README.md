@@ -23,6 +23,7 @@ The score is a prior. The ledger decides.
 npm run hunt            # the loop (logs to stdout)
 npm run read <mint>     # one read now
 npm run board           # last 72h of reads, cohort and price since
+npm run dash            # localhost:4747, reads with CA + pump.fun/dex/gmgn links, scoreboard, agent log
 npm run stats           # does any verdict beat the base rate?
 npm run sync-karma      # re-vendor Karma's lenses into src/karma (never edit src/karma by hand)
 ```

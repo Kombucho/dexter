@@ -50,7 +50,8 @@ async function hunt() {
   });
 
   const queue = new Map<string, Trigger>();
-  const readTimes: number[] = [];
+  // Seeded from the ledger so a restart can't reset the hourly budget.
+  const readTimes = (d.prepare("select t from reads where t > ? order by t").all(now() - 3600) as { t: number }[]).map((r) => r.t);
   const done = new Set((d.prepare("select distinct mint from reads").all() as { mint: string }[]).map((r) => r.mint));
   let busy = false;
 
@@ -95,6 +96,9 @@ async function hunt() {
         attentionSeen.add(`${a.mint}:${a.kind}:${a.amount}`);
         d.prepare("insert or ignore into attention (mint, kind, t, amount) values (?,?,?,?)").run(a.mint, a.kind, now(), a.amount);
         const mc = px.get(a.mint)?.mcap_usd ?? 0;
+        // Coins found through DexScreener never passed the launch stream: record them so the ticker shows.
+        const meta = px.get(a.mint);
+        if (meta) insCoin.run(a.mint, meta.symbol, null, null, meta.created_t, "dexscreener", now(), null, null, null);
         if (mc > 0 && mc < ATTENTION_MAX_MCAP && !queue.has(a.mint))
           queue.set(a.mint, { mint: a.mint, trigger: `dex-${a.kind}${a.amount ? ` ${a.amount}` : ""} @${usd(mc)}`, priority: 1 });
       }
@@ -108,6 +112,7 @@ async function hunt() {
 
   setTimeout(tick, 5000);
   setInterval(tick, 60_000);
+  setTimeout(followTick, 60_000);
   setInterval(followTick, 5 * 60_000);
 }
 
