@@ -3,6 +3,7 @@ import path from "node:path";
 import { series, tradeZone, type Trade } from "./backtest";
 import { zoneFeatures } from "./zonefeatures";
 import type { Zone } from "./zones";
+import { readdirSync } from "node:fs";
 
 /**
  * THE BLIND TEST: would Dexter have found the pre-pump zones without knowing the outcome, and what would it
@@ -140,6 +141,41 @@ async function main() {
     })
     // A random window whose forward path GeckoTerminal couldn't read has no label: leave it out.
     .filter((d) => d.r.source === "verified_pump" || d.fwd !== null);
+  // ATTENTION (round 4b): Karma's tracked callers (validation/*.json, timestamped calls, grades). Only calls made
+  // BEFORE the zone ended count. Zones ending after Karma's last recorded call have no coverage → null, not 0.
+  // Caveat kept in the report: Karma's caller list was partly harvested from pump.fun top earners, so callers of
+  // these pumps may be over-represented (selection on outcome).
+  const kCalls = new Map<string, { t: number; grade: string | null; karma: number | null }[]>();
+  let kLast = 0;
+  try {
+    const dir = path.join(process.env.HOME ?? "", "Desktop", "03_Code", "Karma", "validation");
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith(".json")) continue;
+      try {
+        const j = JSON.parse(readFileSync(path.join(dir, f), "utf8"));
+        for (const c of j.tokens ?? [])
+          if (c.mint && c.entry_time) {
+            kCalls.set(c.mint, [...(kCalls.get(c.mint) ?? []), { t: c.entry_time, grade: j.trust?.grade ?? null, karma: j.trust?.karma ?? null }]);
+            kLast = Math.max(kLast, c.entry_time);
+          }
+      } catch {}
+    }
+  } catch {}
+  for (const d of data) {
+    const zoneTo = d.r.zone_to;
+    if (!kLast || zoneTo > kLast) {
+      for (const k of ["k_calls_24h", "k_calls_72h", "k_good_72h", "k_bad_72h"]) d.f[k] = null;
+      continue;
+    }
+    const cs = (kCalls.get(d.mint) ?? []).filter((c) => c.t < zoneTo);
+    const within = (h: number) => cs.filter((c) => c.t >= zoneTo - h * 3600);
+    d.f.k_calls_24h = within(24).length;
+    d.f.k_calls_72h = within(72).length;
+    d.f.k_good_72h = within(72).filter((c) => c.grade && ["S", "A", "B"].includes(c.grade)).length;
+    d.f.k_bad_72h = within(72).filter((c) => c.grade && ["D", "F"].includes(c.grade)).length;
+  }
+  console.log(`Karma callouts: ${[...kCalls.values()].reduce((s, v) => s + v.length, 0)} calls, coverage until ${new Date(kLast * 1000).toISOString().slice(0, 10)}; zones covered ${data.filter((d) => d.f.k_calls_24h !== null).length}/${data.length}`);
+
   // Repeat loaders, leave-one-coin-out: top net buyers who were top net buyers before a pump on ANOTHER coin.
   const pumpBuyers = new Map<string, Set<string>>();
   for (const d of data) if (d.y === 1) for (const [w] of (d.f.top_net_buyers as [string, number][]) ?? []) pumpBuyers.set(w, new Set([...(pumpBuyers.get(w) ?? []), d.mint]));
@@ -151,7 +187,7 @@ async function main() {
   //   market behaviour). zone_repeat_loaders counts pumps on other coins INCLUDING test-fold coins and later
   //   times, so it can see test labels; it returns only when computed from earlier, training-fold pumps.
   const LEAKY = new Set(["top_net_buyers", "z_mcap", "z_age_h", "z_range_x", "z_volume_per_move", "zone_repeat_loaders"]);
-  const feats = [...new Set(data.flatMap((d) => Object.keys(d.f)))].filter((k) => !LEAKY.has(k) && data.filter((d) => num(d.f[k]) !== null).length >= data.length * 0.7);
+  const feats = [...new Set(data.flatMap((d) => Object.keys(d.f)))].filter((k) => !LEAKY.has(k) && (k.startsWith("k_") || data.filter((d) => num(d.f[k]) !== null).length >= data.length * 0.7));
   console.log(`features used: ${feats.join(", ")}`);
   const oof = groupedOof(data, feats);
 
