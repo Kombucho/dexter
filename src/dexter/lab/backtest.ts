@@ -59,7 +59,7 @@ async function gt<T>(p: string): Promise<T | null> {
     const wait = lastGt + 2200 - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     lastGt = Date.now();
-    const r = await fetch(GT + p, { headers: { accept: "application/json" } }).catch(() => null);
+    const r = await fetch(GT + p, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (r?.status === 429) {
       await new Promise((res) => setTimeout(res, 15_000));
       continue;
@@ -74,14 +74,25 @@ async function mainPool(mint: string): Promise<string | null> {
   const j = await gt<{ data?: { id: string }[] }>(`/networks/solana/tokens/${mint}/pools?page=1`);
   return j?.data?.[0]?.id.replace("solana_", "") ?? null;
 }
+/** One GeckoTerminal call per coin: the newest 1,000 15m candles (~10.4 days) cover a 7-day scan plus the
+ *  72h after each zone, so every zone of a coin is sliced from the same cached series. */
+const perCoin = new Map<string, Promise<C[]>>();
+function coinSeries(mint: string): Promise<C[]> {
+  if (!perCoin.has(mint))
+    perCoin.set(
+      mint,
+      (async () => {
+        const pool = await mainPool(mint);
+        if (!pool) return [];
+        const now = Math.floor(Date.now() / 1000);
+        const j = await gt<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/networks/solana/pools/${pool}/ohlcv/minute?aggregate=15&before_timestamp=${now - (now % 3600)}&limit=1000&token=base`);
+        return (j?.data?.attributes?.ohlcv_list ?? []).map((r) => ({ t: r[0], o: r[1], h: r[2], l: r[3], c: r[4] })).filter((k) => k.c > 0).sort((a, b) => a.t - b.t);
+      })(),
+    );
+  return perCoin.get(mint)!;
+}
 export async function series(mint: string, from: number, to: number): Promise<C[]> {
-  const pool = await mainPool(mint);
-  if (!pool) return [];
-  const out: C[] = [];
-  // ≤ 1000 candles per call, newest-first, ending at before_timestamp: 1000 × 15m ≈ 10.4 days.
-  const j = await gt<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/networks/solana/pools/${pool}/ohlcv/minute?aggregate=15&before_timestamp=${to}&limit=1000&token=base`);
-  for (const r of j?.data?.attributes?.ohlcv_list ?? []) if (r[0] >= from && r[0] < to) out.push({ t: r[0], o: r[1], h: r[2], l: r[3], c: r[4] });
-  return out.filter((k) => k.c > 0).sort((a, b) => a.t - b.t);
+  return (await coinSeries(mint)).filter((k) => k.t >= from && k.t < to);
 }
 
 export async function tradeZone(mint: string, zoneFrom: number, zoneTo: number): Promise<Trade> {

@@ -37,7 +37,7 @@ async function gt<T>(p: string, ttl = 7 * 86400): Promise<T | null> {
     const wait = last + 2100 - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     last = Date.now();
-    const r = await fetch(GT + p, { headers: { accept: "application/json" } }).catch(() => null);
+    const r = await fetch(GT + p, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (r?.status === 429) {
       await new Promise((res) => setTimeout(res, 20_000));
       continue;
