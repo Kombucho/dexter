@@ -166,8 +166,9 @@ export async function zoneFeatures(z: Zone) {
     z_net_flow_pct_supply: +(((tr.gross.buy - tr.gross.sell) / supply) * 100).toFixed(3),
     z_volume_usd: Math.round((tr.gross.buy + tr.gross.sell) * px),
     z_price_drift: +firstLast.toFixed(3),
-    z_range_x: z.zone_range_x,
-    z_volume_per_move: z.zone_range_x > 1 ? Math.round(((tr.gross.buy + tr.gross.sell) * px) / (z.zone_range_x - 1)) : null,
+    // Measured from the zone's own candles for EVERY row (never copied from zone metadata: leak).
+    z_range_x: closes.length > 1 ? +(Math.max(...closes) / Math.min(...closes)).toFixed(3) : null,
+    z_volume_per_move: closes.length > 1 && Math.max(...closes) / Math.min(...closes) > 1 ? Math.round(((tr.gross.buy + tr.gross.sell) * px) / (Math.max(...closes) / Math.min(...closes) - 1)) : null,
     z_mcap: z.mcap_at_zone_end,
     z_age_h: z.age_h_at_zone_end,
     w_median_winrate: median(who.map((x) => x.winrate ?? NaN)),

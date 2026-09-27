@@ -145,7 +145,14 @@ async function main() {
   for (const d of data) if (d.y === 1) for (const [w] of (d.f.top_net_buyers as [string, number][]) ?? []) pumpBuyers.set(w, new Set([...(pumpBuyers.get(w) ?? []), d.mint]));
   for (const d of data) d.f.zone_repeat_loaders = ((d.f.top_net_buyers as [string, number][]) ?? []).filter(([w]) => [...(pumpBuyers.get(w) ?? [])].some((m) => m !== d.mint)).length;
 
-  const feats = [...new Set(data.flatMap((d) => Object.keys(d.f)))].filter((k) => k !== "top_net_buyers" && k !== "z_mcap" && k !== "z_age_h" && data.filter((d) => num(d.f[k]) !== null).length >= data.length * 0.7);
+  // LEAK GUARD. Only features measured the same way for every row may enter:
+  //   z_range_x / z_mcap / z_age_h were copied from zone metadata, which exists for pump rows and was a 0
+  //   placeholder for random windows: z_range_x alone scored AUC 0.96 in the first blind run (bookkeeping, not
+  //   market behaviour). zone_repeat_loaders counts pumps on other coins INCLUDING test-fold coins and later
+  //   times, so it can see test labels; it returns only when computed from earlier, training-fold pumps.
+  const LEAKY = new Set(["top_net_buyers", "z_mcap", "z_age_h", "z_range_x", "z_volume_per_move", "zone_repeat_loaders"]);
+  const feats = [...new Set(data.flatMap((d) => Object.keys(d.f)))].filter((k) => !LEAKY.has(k) && data.filter((d) => num(d.f[k]) !== null).length >= data.length * 0.7);
+  console.log(`features used: ${feats.join(", ")}`);
   const oof = groupedOof(data, feats);
 
   // Population weights: pumps stand for ~estPumpWindows, random non-pumps for the rest of the universe.
