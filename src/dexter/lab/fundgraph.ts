@@ -26,7 +26,14 @@ const SYSTEM = "11111111111111111111111111111111";
 
 interface RawTx {
   blockTime: number | null;
-  meta: { err: unknown; preBalances: number[]; postBalances: number[]; loadedAddresses?: { writable: string[]; readonly: string[] } } | null;
+  meta: {
+    err: unknown;
+    preBalances: number[];
+    postBalances: number[];
+    preTokenBalances?: { owner?: string; uiTokenAmount: { amount: string } }[];
+    postTokenBalances?: { owner?: string; uiTokenAmount: { amount: string } }[];
+    loadedAddresses?: { writable: string[]; readonly: string[] };
+  } | null;
   transaction: { signatures: string[]; message: { accountKeys: (string | { pubkey: string })[] } };
 }
 export interface Edge {
@@ -59,6 +66,12 @@ async function inbound(wallet: string, from: number, to: number): Promise<{ from
       if (wi < 0) continue;
       const gained = (tx.meta.postBalances[wi] - tx.meta.preBalances[wi]) / 1e9;
       if (gained < MIN_SOL) continue;
+      // PURE SOL transfers only: if any token balance of the wallet moved, it's a swap (a USDC→SOL swap pays
+      // SOL out of a pool vault, which the first pass mistook for funding: every top "funder" was a pool).
+      const tok = (arr: { owner?: string; uiTokenAmount: { amount: string } }[] | undefined) =>
+        (arr ?? []).filter((b) => b.owner === wallet).map((b) => b.uiTokenAmount.amount).join(",");
+      if (tok(tx.meta.preTokenBalances) !== tok(tx.meta.postTokenBalances)) continue;
+      if ((tx.meta.preTokenBalances?.length ?? 0) + (tx.meta.postTokenBalances?.length ?? 0) > 0 && tx.meta.preTokenBalances?.some((b) => b.owner !== wallet)) continue;
       // The sender: the account (not the wallet, not the system program) that lost the most SOL in this tx.
       let best = -1;
       let lost = 0;
@@ -105,6 +118,18 @@ async function main() {
     edges.push(...zoneEdges);
     console.log(`[${z}/${zones.size}] ${zone.mint.slice(0, 8)} buyers ${zone.buyers.length} · hop1 ${hop1.length} edges from ${funders.length} funders · hop2 ${hop2.length}`);
   }
+
+  // Funders must be ordinary wallets: drop program-owned accounts (pool vaults, PDAs) in one pass.
+  const allRaw: Edge[] = readFileSync(EDGES, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const fund = [...new Set(allRaw.map((e) => e.from))];
+  const isWallet = new Map<string, boolean>();
+  for (let i = 0; i < fund.length; i += 100) {
+    const keys = fund.slice(i, i + 100);
+    const info = await rpc.call<{ value: ({ owner: string } | null)[] }>("getMultipleAccounts", [keys, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }]).catch(() => null);
+    keys.forEach((k, j) => isWallet.set(k, (info?.value[j]?.owner ?? SYSTEM) === SYSTEM));
+  }
+  writeFileSync(EDGES, allRaw.filter((e) => isWallet.get(e.from)).map((e) => JSON.stringify(e)).join("\n") + "\n");
+  console.log(`funders: ${fund.length}, of which program-owned (pools/vaults) dropped: ${fund.filter((f) => !isWallet.get(f)).length}`);
 
   // Purses: funders across all edges, how many distinct pumps they preceded, SOL sent, first/last time.
   const all: Edge[] = readFileSync(EDGES, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
