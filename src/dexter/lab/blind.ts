@@ -20,7 +20,7 @@ import type { Zone } from "./zones";
  * model would look ~10x better than it would be live.
  */
 const LAB = path.join(process.cwd(), "data", "lab");
-const FEAT = path.join(LAB, "blind_features.jsonl");
+const FEAT = path.join(LAB, "blind2_features.jsonl");
 const PUMP_X = 3;
 
 type W = Zone & { key: string; source: "verified_pump" | "window"; label?: number; fwd_gt?: number | null };
@@ -33,34 +33,30 @@ async function gtForward(mint: string, zoneTo: number): Promise<number | null> {
   return Math.max(...after.map((k) => k.c)) / at.c;
 }
 
+/** Population from the 30-day scale-up (lab/gtzones.ts): on-chain-confirmed pumps + a random sample of all quiet
+ *  windows (hourly grid). Unconfirmed / can't-tell pumps are left out entirely, never labelled either way. */
+const SAMPLE_WINDOWS = Number(process.env.BLIND_WINDOWS ?? 500);
 function population(): { rows: W[]; totalWindows: number; estPumpWindows: number } {
-  const zones = readFileSync(path.join(LAB, "zones_3x.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Zone);
-  const ver = JSON.parse(readFileSync(path.join(LAB, "zones_verify.json"), "utf8")) as { mint: string; onset_t: number; gecko_x: number | null }[];
-  const ok = new Set(ver.filter((v) => (v.gecko_x ?? 0) >= 2.5).map((v) => `${v.mint}:${v.onset_t}`));
-  const pumps: W[] = zones
-    .filter((z) => z.kind === "pre_pump" && ok.has(`${z.mint}:${z.onset_t}`))
-    .map((z) => ({ ...z, key: `P:${z.mint}:${z.zone_from}`, source: "verified_pump" as const }));
-  const wins = readFileSync(path.join(LAB, "windows.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  const sample: W[] = wins.flatMap((w: { mint: string; sample: { zone_from: number; zone_to: number; range: number; usd: number }[] }) =>
-    w.sample.map((s) => ({
-      mint: w.mint,
-      kind: "control" as const,
-      zone_from: s.zone_from,
-      zone_to: s.zone_to,
-      next_x: 0,
-      zone_range_x: +s.range.toFixed(2),
-      zone_usd: Math.round(s.usd),
-      mcap_at_zone_end: 0,
-      age_h_at_zone_end: 0,
-      key: `W:${w.mint}:${s.zone_from}`,
-      source: "window" as const,
-    })),
-  );
-  const totalWindows = wins.reduce((s: number, w: { total: number }) => s + w.total, 0);
-  const gmgnPumpWindows = wins.reduce((s: number, w: { pumps3x: number }) => s + w.pumps3x, 0);
-  // Verified share of GMGN's pumps (25/47 readable) scales GMGN's pump-window count down to a real one.
-  const verifiedShare = ok.size / Math.max(1, ver.filter((v) => v.gecko_x !== null).length);
-  return { rows: [...pumps, ...sample], totalWindows, estPumpWindows: Math.round(gmgnPumpWindows * verifiedShare) };
+  const coins = readFileSync(path.join(LAB, "gt_zones.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const pumps: W[] = [];
+  const windows: W[] = [];
+  let total = 0;
+  let pumpWins = 0;
+  for (const c of coins) {
+    total += c.windows;
+    pumpWins += c.windows_before_pump;
+    for (const e of c.events)
+      if (e.verified)
+        pumps.push({ mint: c.mint, kind: "pre_pump", zone_from: e.zone_from, zone_to: e.zone_to, onset_t: e.onset_t, peak_t: e.peak_t, pump_x: e.pump_x, next_x: e.pump_x, zone_range_x: e.zone_range_x, zone_usd: e.zone_usd, mcap_at_zone_end: 0, age_h_at_zone_end: 0, key: `P:${c.mint}:${e.zone_from}`, source: "verified_pump" });
+    for (const w of c.sample) windows.push({ mint: c.mint, kind: "control", zone_from: w.zone_from, zone_to: w.zone_to, next_x: w.fwd_x, zone_range_x: 0, zone_usd: 0, mcap_at_zone_end: 0, age_h_at_zone_end: 0, key: `W:${c.mint}:${w.zone_from}`, source: "window", fwd_gt: w.fwd_x });
+  }
+  // Seeded shuffle, then keep SAMPLE_WINDOWS.
+  let r = 99;
+  const rnd = () => ((r = (r * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  const sample = windows.sort(() => rnd() - 0.5).slice(0, SAMPLE_WINDOWS);
+  // Confirmed share of detected pumps scales the candle-based pump-window count to a confirmed one.
+  const detected = coins.reduce((s: number, c: { events: unknown[] }) => s + c.events.length, 0);
+  return { rows: [...pumps, ...sample], totalWindows: total, estPumpWindows: Math.round(pumpWins * (pumps.length / Math.max(1, detected))) };
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "boolean" ? (v ? 1 : 0) : null);
@@ -125,7 +121,7 @@ async function main() {
     i++;
     if (done.has(r.key)) continue;
     try {
-      const [f, fwd] = await Promise.all([zoneFeatures(r), r.source === "window" ? gtForward(r.mint, r.zone_to) : Promise.resolve(r.pump_x ?? null)]);
+      const [f, fwd] = await Promise.all([zoneFeatures(r), Promise.resolve(r.source === "window" ? (r.fwd_gt ?? null) : (r.pump_x ?? null))]);
       appendFileSync(FEAT, JSON.stringify({ key: r.key, mint: r.mint, source: r.source, fwd_gt: fwd, features: f }) + "\n");
       done.set(r.key, { f, fwd });
       if (i % 20 === 0) console.log(`  features ${i}/${rows.length}`);

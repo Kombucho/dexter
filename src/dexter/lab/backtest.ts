@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { cache } from "../rpc";
+import { kline } from "../feeds/gmgn";
 import { planExits, simulate } from "../exits";
 
 /**
@@ -92,13 +93,24 @@ function coinSeries(mint: string): Promise<C[]> {
   return perCoin.get(mint)!;
 }
 export async function series(mint: string, from: number, to: number): Promise<C[]> {
+  // PATH_SOURCE=gmgn: hourly GMGN candles (fast, cached by the scale-up) for large runs; GeckoTerminal is
+  // throttled to ~5 calls/min. GMGN can print phantom pumps, so big winners get checked on-chain afterwards.
+  if (process.env.PATH_SOURCE === "gmgn") {
+    const out: C[] = [];
+    for (let a = from - (from % 3600); a < to; a += 96 * 3600) {
+      const page = await kline(mint, "1h", a, Math.min(to, a + 96 * 3600)).catch(() => []);
+      for (const k of page) out.push({ t: k.time > 1e12 ? Math.floor(k.time / 1000) : k.time, o: Number(k.open), h: Number(k.high), l: Number(k.low), c: Number(k.close) });
+    }
+    const seen = new Set<number>();
+    return out.filter((k) => k.c > 0 && k.t >= from && k.t < to && !seen.has(k.t) && (seen.add(k.t), true)).sort((a, b) => a.t - b.t);
+  }
   return (await coinSeries(mint)).filter((k) => k.t >= from && k.t < to);
 }
 
 export async function tradeZone(mint: string, zoneFrom: number, zoneTo: number): Promise<Trade> {
   const whole = await series(mint, zoneFrom, zoneTo + (ENTRY_WINDOW_H + HORIZON_H) * 3600);
   const box = whole.filter((k) => k.t < zoneTo);
-  if (box.length < 8) return { filled: false };
+  if (box.length < 5) return { filled: false };
   const floor = Math.min(...box.map((k) => k.l));
   const ceil = Math.max(...box.map((k) => k.h));
   const lastClose = box.at(-1)!.c;

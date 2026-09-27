@@ -24,7 +24,7 @@
     "lab:zanalyze": "tsx --no-warnings --env-file=.env.local src/dexter/lab/zanalyze.ts",
     "lab:exits": "tsx --no-warnings --env-file=.env.local src/dexter/lab/exits.ts",
     "lab:backtest": "tsx --no-warnings --env-file=.env.local src/dexter/lab/backtest.ts",
-    "lab:blind": "tsx --no-warnings --env-file=.env.local src/dexter/lab/blind.ts",
+    "lab:blind": "PATH_SOURCE=gmgn tsx --no-warnings --env-file=.env.local src/dexter/lab/blind.ts",
     "lab:gtzones": "tsx --no-warnings --env-file=.env.local src/dexter/lab/gtzones.ts",
     "lab:crosscheck": "tsx --no-warnings --env-file=.env.local src/dexter/lab/crosscheck.ts"
   },
