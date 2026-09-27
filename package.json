@@ -29,7 +29,8 @@
     "lab:crosscheck": "tsx --no-warnings --env-file=.env.local src/dexter/lab/crosscheck.ts",
     "lab:fundgraph": "tsx --no-warnings --env-file=.env.local src/dexter/lab/fundgraph.ts",
     "lab:coordination": "tsx --no-warnings --env-file=.env.local src/dexter/lab/coordination.ts",
-    "zones": "tsx --no-warnings --env-file=.env.local src/dexter/scan.ts"
+    "zones": "tsx --no-warnings --env-file=.env.local src/dexter/scan.ts",
+    "lab:plan": "tsx --no-warnings --env-file=.env.local src/dexter/lab/plan.ts"
   },
   "dependencies": {
     "@browserbasehq/sdk": "^2.21.0",
