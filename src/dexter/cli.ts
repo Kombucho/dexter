@@ -84,7 +84,9 @@ async function hunt() {
   const attentionSeen = new Set<string>();
   const tick = async () => {
     try {
-      for (const t of await observe(log)) if (!queue.has(t.mint)) queue.set(t.mint, t);
+      // A failed curve read must not also skip the attention feed and the drain below.
+      const triggers = await observe(log).catch((e) => (log(`observe error: ${(e as Error).message}`), []));
+      for (const t of triggers) if (!queue.has(t.mint)) queue.set(t.mint, t);
       const fresh = (await latestAttention()).filter((a) => !attentionSeen.has(`${a.mint}:${a.kind}:${a.amount}`));
       // Paid attention on a coin already past $1M is marketing for the exit, not a loading phase: record
       // it, but don't spend a read. One batched price call decides for the whole batch.

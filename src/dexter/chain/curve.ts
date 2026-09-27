@@ -18,6 +18,24 @@ export interface CurveState {
 }
 
 const STATE_RPC = process.env.STATE_RPC_URL ?? "https://solana-rpc.publicnode.com";
+/** Keyless PublicNode starts refusing bulk getMultipleAccounts (403) after a few minutes of polling, measured
+ *  27 Sep 2026. Helius takes over: 1 credit per 100 curves, so a minute of polling ~2,400 curves is ~24 credits. */
+const FALLBACK_RPC = process.env.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : null;
+let stateDownUntil = 0;
+
+async function multipleAccounts(keys: string[]): Promise<({ data: [string, string] } | null)[]> {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getMultipleAccounts", params: [keys, { encoding: "base64" }] });
+  const urls = Date.now() < stateDownUntil || !FALLBACK_RPC ? [FALLBACK_RPC ?? STATE_RPC] : [STATE_RPC, FALLBACK_RPC];
+  let last = "";
+  for (const url of urls) {
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
+    const j = res?.ok ? ((await res.json()) as { result?: { value: ({ data: [string, string] } | null)[] }; error?: { message: string } }) : null;
+    if (j?.result) return j.result.value;
+    last = res ? `${res.status} ${j?.error?.message ?? ""}` : "network";
+    if (url === STATE_RPC) stateDownUntil = Date.now() + 10 * 60_000; // back off the state node for 10 min
+  }
+  throw new Error(`curve read failed: ${last}`);
+}
 const b58 = getBase58Decoder();
 
 export { pumpFunCurveAddress as curveAddress };
@@ -40,15 +58,7 @@ export async function readCurves(curves: string[]): Promise<Map<string, CurveSta
   const out = new Map<string, CurveState>();
   for (let i = 0; i < curves.length; i += 100) {
     const keys = curves.slice(i, i + 100);
-    const res = await fetch(STATE_RPC, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getMultipleAccounts", params: [keys, { encoding: "base64" }] }),
-    });
-    if (!res.ok) throw new Error(`state rpc ${res.status}`);
-    const j = (await res.json()) as { result?: { value: ({ data: [string, string] } | null)[] }; error?: { message: string } };
-    if (!j.result) throw new Error(`state rpc: ${j.error?.message}`);
-    j.result.value.forEach((acc, k) => {
+    (await multipleAccounts(keys)).forEach((acc, k) => {
       if (!acc) return;
       const s = decodeCurve(Buffer.from(acc.data[0], "base64"));
       if (s) out.set(keys[k], s);
