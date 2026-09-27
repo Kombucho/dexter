@@ -1,0 +1,25 @@
+{
+  "name": "dexter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent Dexter: finds coins being loaded before they pump. Built on Karma's forensic lenses.",
+  "scripts": {
+    "hunt": "tsx --no-warnings --env-file=.env.local src/dexter/cli.ts hunt",
+    "board": "tsx --no-warnings --env-file=.env.local src/dexter/cli.ts board",
+    "read": "tsx --no-warnings --env-file=.env.local src/dexter/cli.ts read",
+    "grade": "tsx --no-warnings --env-file=.env.local src/dexter/cli.ts grade",
+    "stats": "tsx --no-warnings --env-file=.env.local src/dexter/cli.ts stats",
+    "sync-karma": "./scripts/sync-karma.sh",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@solana/kit": "^8.3.0",
+    "@supabase/supabase-js": "^2.117.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4.23.13",
+    "typescript": "^5"
+  }
+}
