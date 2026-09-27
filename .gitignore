@@ -5,3 +5,4 @@ node_modules
 data/*.db*
 data/*.log
 data/lab/
+data/forward/
