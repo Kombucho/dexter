@@ -12,11 +12,14 @@ import { loadDataset, num, numericFeatureNames, type Row } from "./dataset";
  * Then a small L2 logistic model on the strongest features, scored only on coins it wasn't fit on
  * (5-fold, repeated). If it can't beat the best single feature out of sample, there is no "combination".
  */
-const contrasts: { name: string; note: string; pick: (r: Row) => boolean }[] = [
-  { name: "pons-10k", note: "Robinhood Pons: EVERY ETH-paired launch that hit $10k in a 24h window (unbiased, full outcomes)", pick: (r) => r.source === "pons" },
-  { name: "sol-all-10k", note: "Solana: every coin in the set that hit $10k (graduate-heavy: mixes the two sources)", pick: (r) => (r.chain ?? "solana") === "solana" },
-  { name: "sol-stream-10k", note: "Solana stream only: unbiased, every launch that hit $10k", pick: (r) => r.source === "stream" },
-  { name: "sol-graduates", note: "Solana graduates only: which graduates kept going to $70k+", pick: (r) => (r.chain ?? "solana") === "solana" && r.outcome.graduated },
+/** `unbiased`: every launch of its kind, not a leaderboard. Only unbiased contrasts can PASS: on a sample that is
+ *  87% winners (round 1's Gecko set) any ranking "beats" the base rate. `minHours`: outcome window required. */
+const contrasts: { name: string; note: string; pick: (r: Row) => boolean; win: (r: Row) => boolean; unbiased: boolean; minHours: number }[] = [
+  // Curve launches only: self-migrated coins are a different species (born at ~$50k), studied separately.
+  { name: "sol-stream-curve", note: "Solana stream, real curve launches that hit $10k: unbiased, the one that matters", pick: (r) => r.source === "stream" && !r.features.self_migrated, win: (r) => r.outcome.win70, unbiased: true, minHours: 24 },
+  { name: "sol-all-curve", note: "Solana curve launches, stream + Gecko graduates (graduate-heavy)", pick: (r) => (r.chain ?? "solana") === "solana" && !r.features.self_migrated, win: (r) => r.outcome.win70, unbiased: false, minHours: 2 },
+  { name: "sol-self-migrated", note: "Solana launches where the dev bought the whole curve in the create tx; win = peak ≥ 7x starting cap", pick: (r) => (r.chain ?? "solana") === "solana" && r.features.self_migrated === true, win: (r) => r.outcome.win7x === true, unbiased: false, minHours: 2 },
+  { name: "pons-10k", note: "Robinhood Pons: every ETH-paired launch that hit $10k in a 24h window", pick: (r) => r.source === "pons", win: (r) => r.outcome.win70, unbiased: true, minHours: 24 },
 ];
 
 function auc(pos: number[], neg: number[]): number {
@@ -121,8 +124,8 @@ say(`sources: ${rows.filter((r) => r.source === "stream").length} stream, ${rows
 
 for (const c of contrasts) {
   // A graduate whose peak we couldn't read has an unknown outcome, not a losing one: leave it out.
-  const set = rows.filter(c.pick).filter((r) => r.outcome.observed_h >= 2 && !(r.outcome.graduated && r.outcome.peak_usd_24h === null));
-  const y = set.map((r) => (r.outcome.win70 ? 1 : 0));
+  const set = rows.filter(c.pick).filter((r) => r.outcome.observed_h >= c.minHours && !(r.outcome.graduated && r.outcome.peak_usd_24h === null));
+  const y = set.map((r) => (c.win(r) ? 1 : 0));
   const nPos = y.filter((v) => v === 1).length;
   const nNeg = set.length - nPos;
   say(`\n## ${c.name}: ${c.note}`);
@@ -134,8 +137,8 @@ for (const c of contrasts) {
   }
   const res = feats
     .map((f) => {
-      const pos = set.filter((r) => r.outcome.win70).map((r) => num(r.features[f])).filter((x): x is number => x !== null);
-      const neg = set.filter((r) => !r.outcome.win70).map((r) => num(r.features[f])).filter((x): x is number => x !== null);
+      const pos = set.filter((r) => c.win(r)).map((r) => num(r.features[f])).filter((x): x is number => x !== null);
+      const neg = set.filter((r) => !c.win(r)).map((r) => num(r.features[f])).filter((x): x is number => x !== null);
       if (pos.length < 5 || neg.length < 5) return null;
       const a = auc(pos, neg);
       const [lo, hi] = bootAuc(pos, neg);
@@ -180,8 +183,8 @@ for (const c of contrasts) {
     const ym = idx.reduce((s, i) => s + y[i], 0) / idx.length;
     ece += (idx.length / set.length) * Math.abs(pm - ym);
   }
-  const pass = liftLo > 1 && ece < 0.1;
-  say(`PASS TEST: top 20% hit ${(topHit * 100).toFixed(0)}% vs base ${(base * 100).toFixed(0)}% → lift ${lift.toFixed(2)}x, 90% CI [${liftLo?.toFixed(2)}, ${liftHi?.toFixed(2)}] · calibration error ${(ece * 100).toFixed(1)} pts → ${pass ? "PASS" : "not yet"}`);
+  const pass = c.unbiased && liftLo > 1 && ece < 0.1;
+  say(`PASS TEST: top 20% hit ${(topHit * 100).toFixed(0)}% vs base ${(base * 100).toFixed(0)}% → lift ${lift.toFixed(2)}x, 90% CI [${liftLo?.toFixed(2)}, ${liftHi?.toFixed(2)}] · calibration error ${(ece * 100).toFixed(1)} pts → ${pass ? "PASS" : c.unbiased ? "not yet" : "n/a (biased sample: cannot pass)"}`);
   say(`\ncombined (L2 logistic on ${pick.join(", ")}): out-of-sample AUC ${cvAuc.toFixed(2)} vs best single ${res[0] ? Math.max(res[0].a, 1 - res[0].a).toFixed(2) : "?"} (in-sample)`);
   summary.contrasts.push({
     name: c.name,
@@ -203,7 +206,7 @@ for (const c of contrasts) {
       n: r.n,
     })),
     combined_model: { features: pick, out_of_sample_auc: +cvAuc.toFixed(3) },
-    pass_test: { rule: "out-of-sample top-20% lift 90% CI lower bound > 1x AND calibration error < 10 pts", top20_hit_rate: +topHit.toFixed(3), base_rate: +base.toFixed(3), lift: +lift.toFixed(2), lift_ci90: [+(liftLo ?? 0).toFixed(2), +(liftHi ?? 0).toFixed(2)], calibration_error: +ece.toFixed(3), pass },
+    pass_test: { rule: "UNBIASED sample only: out-of-sample top-20% lift 90% CI lower bound > 1x AND calibration error < 10 pts", sample_unbiased: c.unbiased, top20_hit_rate: +topHit.toFixed(3), base_rate: +base.toFixed(3), lift: +lift.toFixed(2), lift_ci90: [+(liftLo ?? 0).toFixed(2), +(liftHi ?? 0).toFixed(2)], calibration_error: +ece.toFixed(3), pass },
   });
 }
 

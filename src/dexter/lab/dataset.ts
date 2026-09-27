@@ -11,7 +11,16 @@ export interface Row {
   features: Record<string, number | boolean | string | null>;
   early_buyers: string[];
   creator: string | null;
-  outcome: { graduated: boolean; peak_usd_24h: number | null; win70: boolean; observed_h: number };
+  outcome: {
+    graduated: boolean;
+    peak_usd_24h: number | null;
+    win70: boolean;
+    observed_h: number;
+    /** Derived at load: market cap at the cutoff, peak ÷ that, and peak ≥ 7x. */
+    cutoff_mcap_usd?: number | null;
+    multiple?: number | null;
+    win7x?: boolean;
+  };
 }
 
 /**
@@ -33,6 +42,22 @@ export function loadDataset(): Row[] {
   for (const r of all) for (const w of r.early_buyers) freq.set(w, (freq.get(w) ?? 0) + 1);
   const ubiq = Math.max(3, Math.ceil(all.length * 0.05));
   const bots = new Set([...freq].filter(([, n]) => n >= ubiq).map(([w]) => w));
+
+  // Outcome as a MULTIPLE of the market cap at the cutoff, and the launch species.
+  //   self-migrated: the dev bought ≥ 50% of supply in the create tx (79.31% = the whole curve), so the coin
+  //   is born at ~$50k in a PumpSwap pool. "$70k" is a +40% wiggle for these, not a pump, so they are
+  //   graded on win7x (peak ≥ 7x their starting cap) and kept out of the curve study.
+  for (const r of all) {
+    const f = r.features;
+    const selfMig = typeof f.dev_buy_pct === "number" && f.dev_buy_pct >= 50;
+    const real = Math.max(0, Number(f.sol_bought ?? 0) - Number(f.sol_sold ?? 0));
+    const quoteUsd = (r as { sol_usd?: number; quote_usd?: number }).sol_usd ?? (r as { quote_usd?: number }).quote_usd ?? 0;
+    const cutoffMcap = (r.chain ?? "solana") === "solana" && quoteUsd ? ((30 + real) ** 2 / 32.19) * quoteUsd : null;
+    f.self_migrated = selfMig;
+    r.outcome.cutoff_mcap_usd = cutoffMcap;
+    r.outcome.multiple = cutoffMcap && r.outcome.peak_usd_24h ? r.outcome.peak_usd_24h / cutoffMcap : null;
+    r.outcome.win7x = (r.outcome.multiple ?? 0) >= 7;
+  }
 
   for (let i = 0; i < all.length; i++) {
     const r = all[i];
