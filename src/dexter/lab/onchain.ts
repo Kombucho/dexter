@@ -9,8 +9,8 @@ import { rpc } from "../rpc";
  * Three traps, each found on real pools 27 Sep 2026:
  *   - aggregator routes move SOL AND USDC in one tx: prices are kept per quote mint and only the pool's dominant
  *     quote is used (mixing them read GY9mZfyP as 257x);
- *   - Meteora DLMM pool history is mostly liquidity-bin updates, not swaps: pages are read until MIN_SWAPS swaps
- *     (or MAX_PAGES) instead of a fixed tx count;
+ *   - Meteora DLMM pool history is mostly liquidity-bin updates, not swaps: one page per 10-minute slice, so the
+ *     whole window is sampled instead of its first minutes;
  *   - one fat-fingered swap: the pre-pump price is a median, the peak a 90th percentile.
  */
 const QUOTES = new Set([
@@ -18,8 +18,7 @@ const QUOTES = new Set([
   "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
 ]);
-const MIN_SWAPS = 20;
-const MAX_PAGES = 5;
+const SLICE_S = 600;
 
 interface Bal {
   mint: string;
@@ -30,14 +29,22 @@ type Tx = { meta: { err: unknown; preTokenBalances?: Bal[]; postTokenBalances?: 
 
 /** Swap prices in [from, to), grouped by quote mint. */
 async function swapPrices(pool: string, mint: string, from: number, to: number): Promise<Map<string, number[]>> {
+  // Busy pools (Meteora DLMM: thousands of market-maker bin updates per hour) fill a page with non-swaps in the
+  // first minutes of a window. Read one page from each SLICE_S slice instead, so the whole window is sampled.
   const out = new Map<string, number[]>();
-  let token: string | undefined;
-  let found = 0;
-  for (let page = 0; page < MAX_PAGES && found < MIN_SWAPS; page++) {
-    const r = await rpc.call<{ data: Tx[]; paginationToken?: string | null }>("getTransactionsForAddress", [
-      pool,
-      { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: from, lt: to } }, ...(token ? { paginationToken: token } : {}) },
-    ]);
+  const slices: [number, number][] = [];
+  for (let a = from; a < to; a += SLICE_S) slices.push([a, Math.min(to, a + SLICE_S)]);
+  const pages = await Promise.all(
+    slices.map(([a, b]) =>
+      rpc
+        .call<{ data: Tx[] }>("getTransactionsForAddress", [
+          pool,
+          { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: a, lt: b } } },
+        ])
+        .catch(() => ({ data: [] as Tx[] })),
+    ),
+  );
+  for (const r of pages)
     for (const tx of r.data) {
       if (!tx.meta || tx.meta.err) continue;
       const by = new Map<string, { tok: number; q: Map<string, number> }>();
@@ -53,7 +60,6 @@ async function swapPrices(pool: string, mint: string, from: number, to: number):
       };
       add(tx.meta.preTokenBalances, -1);
       add(tx.meta.postTokenBalances, +1);
-      // Per quote mint, the owner with the largest opposite-signed move priced this swap.
       const best = new Map<string, number>();
       const bestQ = new Map<string, number>();
       for (const e of by.values())
@@ -62,14 +68,8 @@ async function swapPrices(pool: string, mint: string, from: number, to: number):
             bestQ.set(qm, Math.abs(q));
             best.set(qm, Math.abs(q / e.tok));
           }
-      for (const [qm, p] of best) {
-        out.set(qm, [...(out.get(qm) ?? []), p]);
-        found++;
-      }
+      for (const [qm, p] of best) out.set(qm, [...(out.get(qm) ?? []), p]);
     }
-    if (!r.paginationToken || !r.data.length) break;
-    token = r.paginationToken;
-  }
   return out;
 }
 
