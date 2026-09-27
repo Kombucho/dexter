@@ -29,8 +29,10 @@
     "lab:crosscheck": "tsx --no-warnings --env-file=.env.local src/dexter/lab/crosscheck.ts"
   },
   "dependencies": {
+    "@browserbasehq/sdk": "^2.21.0",
     "@solana/kit": "^8.3.0",
-    "@supabase/supabase-js": "^2.117.1"
+    "@supabase/supabase-js": "^2.117.1",
+    "playwright-core": "^1.63.0"
   },
   "devDependencies": {
     "@types/node": "^22",
