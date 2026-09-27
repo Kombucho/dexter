@@ -25,6 +25,9 @@ const FEATS = [
   "z_range", "z_usd_log", "z_close_pos", "z_vol_back", "z_up_share", "z_wick", "z_trend",
   "ret_24h", "ret_72h", "dd_ath", "up_atl", "age_h_log", "vol_ratio_48h", "range_ratio_48h", "usd_24h_log",
   "quiet_run_h", "big_moves_72h", "h_since_2x", "prior_pumps", "mcap_log", "is_pump", "hour_utc", "dow",
+  // c2_: accumulation shape (round 6 family): staircase lows, compression, green-candle volume, springs, dumps.
+  "c2_vol_peak_share", "c2_higher_lows", "c2_low_slope", "c2_high_slope", "c2_close_vwap", "c2_rv_ratio",
+  "c2_vol_slope_72h", "c2_green_vol_share", "c2_to_72h_high", "c2_spring", "c2_dumps_72h",
 ] as const;
 
 function features(cs: C[], i: number, mint: string, verifiedOnsets: number[]): Record<(typeof FEATS)[number], number | null> {
@@ -65,6 +68,40 @@ function features(cs: C[], i: number, mint: string, verifiedOnsets: number[]): R
   }
   const t = cs[i].t + 3600;
   const d = new Date(t * 1000);
+  const slope = (ys: number[]) => {
+    const n = ys.length;
+    const mx = (n - 1) / 2;
+    const my = ys.reduce((s, v) => s + v, 0) / n;
+    const num = ys.reduce((s, v, k) => s + (k - mx) * (v - my), 0);
+    const den = ys.reduce((s, _, k) => s + (k - mx) ** 2, 0);
+    return den ? num / den : 0;
+  };
+  const lr = (xs: number[]) => xs.slice(1).map((v, k) => Math.log(v / xs[k]));
+  const sd = (xs: number[]) => {
+    const m = xs.reduce((s, v) => s + v, 0) / Math.max(1, xs.length);
+    return Math.sqrt(xs.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, xs.length));
+  };
+  const vwap = usd > 0 ? w.reduce((s, k) => s + k.c * k.v, 0) / usd : null;
+  const past24 = cs.slice(Math.max(0, i - 24), i + 1).map((k) => k.c);
+  const days = [0, 1, 2].map((dd) => cs.slice(0, i + 1).filter((k) => k.t > cs[i].t - (dd + 1) * 86400 && k.t <= cs[i].t - dd * 86400).reduce((s, k) => s + k.v, 0));
+  const hi72 = Math.max(...cs.slice(Math.max(0, i - 72), i + 1).map((k) => k.h));
+  const lows = w.map((k) => k.l);
+  const medLow = [...lows].sort((a, b) => a - b)[Math.floor(lows.length / 2)];
+  let dumps = 0;
+  for (let j = Math.max(0, i - 72); j < i - H; j++) if (Math.min(...cs.slice(j + 1, j + 1 + H).map((k) => k.c)) / cs[j].c <= 0.5) dumps++;
+  const c2 = {
+    c2_vol_peak_share: usd > 0 ? Math.max(...w.map((k) => k.v)) / usd : null,
+    c2_higher_lows: w.slice(1).filter((k, j) => k.l >= w[j].l).length / (w.length - 1),
+    c2_low_slope: slope(w.map((k) => k.l / lo)),
+    c2_high_slope: slope(w.map((k) => k.h / lo)),
+    c2_close_vwap: vwap ? cs[i].c / vwap : null,
+    c2_rv_ratio: past24.length > 8 ? sd(lr(closes)) / (sd(lr(past24)) || 1e-9) : null,
+    c2_vol_slope_72h: days[2] > 0 ? Math.log10((days[0] + 1) / (days[2] + 1)) : null,
+    c2_green_vol_share: usd > 0 ? w.filter((k) => k.c >= k.o).reduce((s, k) => s + k.v, 0) / usd : null,
+    c2_to_72h_high: cs[i].c / hi72,
+    c2_spring: Math.min(...lows) / medLow,
+    c2_dumps_72h: dumps,
+  };
   const r24 = at(24);
   const r72 = at(72);
   return {
@@ -91,11 +128,12 @@ function features(cs: C[], i: number, mint: string, verifiedOnsets: number[]): R
     is_pump: mint.endsWith("pump") ? 1 : 0,
     hour_utc: d.getUTCHours(),
     dow: d.getUTCDay(),
+    ...c2,
   };
 }
 
 function main() {
-  const coins = readFileSync(path.join(LAB, "gt_zones.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const coins = readFileSync(path.join(LAB, process.env.ZONES_OUT ?? "gt_zones.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const lines = [["key", "mint", "zone_to", "y", "fwd", ...FEATS].join(",")];
   let n = 0;
   let pos = 0;
@@ -120,17 +158,19 @@ function main() {
       if (fwd < PUMP_X) y = 0;
       else if (verified.some((o) => o >= cs[i].t && o <= cs[i].t + H * 3600)) y = 1;
       else {
+        // Unconfirmed ≥3x: kept as y=-1. rounds.py counts them as FAILURES by default (live, a phantom pump
+        // flagged is a losing trade); --unconfirmed exclude drops them for the optimistic bound.
         dropped++;
-        continue;
+        y = -1;
       }
       const f = features(cs, i, c.mint, verified);
       lines.push([`${c.mint}:${cs[i].t}`, c.mint, cs[i].t + 3600, y, fwd.toFixed(3), ...FEATS.map((k) => (f[k] === null || !Number.isFinite(f[k]!) ? "" : +f[k]!.toFixed(5)))].join(","));
       n++;
-      pos += y;
+      if (y === 1) pos++;
     }
   }
-  writeFileSync(path.join(LAB, "pop.csv"), lines.join("\n") + "\n");
-  console.log(`population: ${n} quiet windows · ${pos} before a confirmed ≥3x (${((pos / n) * 100).toFixed(3)}%) · ${dropped} unconfirmed ≥3x dropped · ${noCandles} coins without candles`);
+  writeFileSync(path.join(LAB, process.env.POP_OUT ?? "pop.csv"), lines.join("\n") + "\n");
+  console.log(`population: ${n} quiet windows · ${pos} before a confirmed ≥3x (${((pos / n) * 100).toFixed(3)}%) · ${dropped} unconfirmed ≥3x kept as y=-1 · ${noCandles} coins without candles`);
 }
 
 main();

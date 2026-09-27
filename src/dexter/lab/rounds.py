@@ -128,22 +128,24 @@ def main():
     ap.add_argument("--round", required=True)
     ap.add_argument("--model", default="gbm", choices=["gbm", "logit"])
     ap.add_argument("--universe", default="")
-    ap.add_argument("--drop", default="")
+    ap.add_argument("--drop", default="", help="feature names or prefixes ending in _ (e.g. c2_)")
     ap.add_argument("--only", default="")
     ap.add_argument("--extra", default="", help="extra feature CSVs keyed by `key`, comma-separated")
+    ap.add_argument("--unconfirmed", default="negative", choices=["negative", "exclude"], help="unconfirmed >=3x windows (y=-1)")
     ap.add_argument("--final", action="store_true")
     ap.add_argument("--no-jev", action="store_true")
     ap.add_argument("--note", default="")
     a = ap.parse_args()
 
     df = load([x for x in a.extra.split(",") if x])
-    cut = holdout_cut(df)
+    cut = holdout_cut(df[df.y >= 0])
+    df = df[df.y >= 0] if a.unconfirmed == "exclude" else df.assign(y=df.y.clip(lower=0))
     if a.universe:
         df = df.query(a.universe)
     feats = [c for c in df.columns if c not in META]
     if a.only:
         feats = [f for f in feats if any(f.startswith(p) for p in a.only.split(","))]
-    feats = [f for f in feats if f not in set(a.drop.split(","))]
+    feats = [f for f in feats if not any(f == d or (d.endswith("_") and f.startswith(d)) for d in a.drop.split(",") if d)]
     dev = df[df.zone_to < cut].reset_index(drop=True)
     hold = df[df.zone_to >= cut].reset_index(drop=True)
     pw = (len(dev) - dev.y.sum()) / max(1, dev.y.sum())
@@ -154,7 +156,7 @@ def main():
         m = make_model(a.model, pw)
         m.fit(dev.loc[tr, feats], dev.y[tr])
         oof[te] = m.predict_proba(dev.loc[te, feats])[:, 1]
-    res = {"round": a.round, "t": int(time.time()), "model": a.model, "universe": a.universe or "all", "features": feats, "note": a.note,
+    res = {"round": a.round, "t": int(time.time()), "model": a.model, "unconfirmed": a.unconfirmed, "universe": a.universe or "all", "features": feats, "note": a.note,
            "dev": {"windows": len(dev), "pumps": int(dev.y.sum()), "coins": int(dev.mint.nunique()), **lifts(dev.y, oof, dev.mint)}}
 
     m = make_model(a.model, pw)
@@ -173,7 +175,7 @@ def main():
         hs = m.predict_proba(hold[feats])[:, 1]
         res["holdout"] = {"windows": len(hold), "pumps": int(hold.y.sum()), "peek_number": peeks, **lifts(hold.y, hs, hold.mint)}
 
-    print(f"ROUND {a.round} · {a.model} · universe {res['universe']} · {len(feats)} features {('· ' + a.note) if a.note else ''}")
+    print(f"ROUND {a.round} · {a.model} · unconfirmed {a.unconfirmed} · universe {res['universe']} · {len(feats)} features {('· ' + a.note) if a.note else ''}")
     for part in ["dev", "holdout"]:
         if part not in res:
             continue

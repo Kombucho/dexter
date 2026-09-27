@@ -28,7 +28,7 @@ async function fetchRange(mint: string, from: number, to: number): Promise<C[]> 
 
 async function main() {
   mkdirSync(CANDLES, { recursive: true });
-  const coins = readFileSync(path.join(process.cwd(), "data", "lab", "gt_zones.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { mint: string; first_t?: number; hours: number });
+  const coins = readFileSync(path.join(process.cwd(), "data", "lab", process.env.ZONES_OUT ?? "gt_zones.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { mint: string; first_t?: number; hours: number });
   const now = Math.floor(Date.now() / 1000);
   const end = now - (now % 3600);
   let i = 0;

@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { CANDLES } from "./candles";
 import path from "node:path";
 import { cache } from "../rpc";
 import { kline, tokenInfo } from "../feeds/gmgn";
@@ -34,7 +35,10 @@ const SAMPLE_PER_COIN = 3;
  *  2.2-2.9x for 3.0-3.8x candles), so 2.0x on-chain is the confirmation bar for a ≥3x candle pump. */
 const VERIFY_X = 2.0;
 const MIN_SIDE_SWAPS = 5;
-const OUT = path.join(process.cwd(), "data", "lab", "gt_zones.jsonl");
+const OUT = path.join(process.cwd(), "data", "lab", process.env.ZONES_OUT ?? "gt_zones.jsonl");
+/** Universe 2 (outcome-blind): UNIVERSE=migrations.jsonl SAMPLE=2000 draws a seeded uniform sample of graduates. */
+const UNIVERSE = process.env.UNIVERSE;
+const SAMPLE = Number(process.env.SAMPLE ?? 2000);
 
 let last = 0;
 async function gt<T>(p: string, ttl = 7 * 86400): Promise<T | null> {
@@ -108,6 +112,9 @@ async function scan(mint: string) {
   const now = Math.floor(Date.now() / 1000);
   const created = info.creation_timestamp ?? info.migrated_timestamp ?? now - DAYS * 86400;
   const rows = await hourly(mint, Math.max(created, now - DAYS * 86400), now - (now % 3600));
+  // Keep the candles for stage 1 (lab/pop.ts), so they're never fetched twice.
+  mkdirSync(CANDLES, { recursive: true });
+  if (rows.length && !existsSync(path.join(CANDLES, `${mint}.json`))) writeFileSync(path.join(CANDLES, `${mint}.json`), JSON.stringify(rows));
   if (rows.length < ZONE_H + PUMP_H + 2) return { mint, pool: pool.id, hours: rows.length, events: [], windows: 0, windows_before_pump: 0, sample: [] };
   const events: { onset_t: number; peak_t: number; pump_x: number; move_usd: number; zone_from: number; zone_to: number; zone_range_x: number; zone_usd: number; close_at_onset: number }[] = [];
   const used = new Set<number>();
@@ -163,7 +170,14 @@ async function scan(mint: string) {
 
 async function main() {
   const done = new Set(existsSync(OUT) ? readFileSync(OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).mint) : []);
-  const coins = (await universe()).filter((m) => !done.has(m));
+  let all0: string[];
+  if (UNIVERSE) {
+    const list = readFileSync(path.join(process.cwd(), "data", "lab", UNIVERSE), "utf8").trim().split("\n").map((l) => JSON.parse(l).mint as string);
+    let r = 20260928;
+    const rnd = () => ((r = (r * 1664525 + 1013904223) % 4294967296) / 4294967296);
+    all0 = list.map((m) => [rnd(), m] as const).sort((a, b) => a[0] - b[0]).slice(0, SAMPLE).map((x) => x[1]);
+  } else all0 = await universe();
+  const coins = all0.filter((m) => !done.has(m));
   console.log(`universe: ${coins.length + done.size} coins (${done.size} done) · ${DAYS}d hourly GeckoTerminal candles · pump ≥${PUMP_X}x in ${PUMP_H}h after a ${ZONE_H}h quiet zone`);
   let i = 0;
   let ev = 0;
