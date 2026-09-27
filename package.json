@@ -31,7 +31,10 @@
     "lab:coordination": "tsx --no-warnings --env-file=.env.local src/dexter/lab/coordination.ts",
     "zones": "tsx --no-warnings --env-file=.env.local src/dexter/scan.ts",
     "lab:plan": "tsx --no-warnings --env-file=.env.local src/dexter/lab/plan.ts",
-    "lab:social": "tsx --no-warnings --env-file=.env.local src/dexter/lab/social.ts"
+    "lab:social": "tsx --no-warnings --env-file=.env.local src/dexter/lab/social.ts",
+    "lab:candles": "tsx --no-warnings --env-file=.env.local src/dexter/lab/candles.ts",
+    "lab:pop": "tsx --no-warnings src/dexter/lab/pop.ts",
+    "lab:round": "uv run -q --with lightgbm --with scikit-learn --with pandas python src/dexter/lab/rounds.py"
   },
   "dependencies": {
     "@browserbasehq/sdk": "^2.21.0",

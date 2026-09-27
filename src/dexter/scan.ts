@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { kline } from "./feeds/gmgn";
 import { zoneFeatures } from "./lab/zonefeatures";
@@ -154,6 +154,9 @@ async function main() {
     ),
   );
   writeFileSync(path.join(process.cwd(), "data", "zones_now.json"), JSON.stringify({ t: now, model: { feats: model.feats.length, blind_auc: report }, coins: out }, null, 2));
+  // FORWARD COLLECTION: every scan is kept, so labels can mature (lab/forward.ts grades them once 6h have passed).
+  mkdirSync(path.join(process.cwd(), "data", "forward"), { recursive: true });
+  appendFileSync(path.join(process.cwd(), "data", "forward", "scans.jsonl"), JSON.stringify({ t: now, blind_auc: report, coins: out }) + "\n");
   console.log(`\nplan per coin: buy ≤ entry (zone low × 1.20), hard stop −35% from entry, then trail 30% under the highest high.`);
   console.log(`WATCHLIST, not calls: the model has not passed a round yet (needs lift 12-40x; last blind lift 2-4x).`);
 }
