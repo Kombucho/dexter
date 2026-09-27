@@ -97,8 +97,12 @@ async function universe(): Promise<string[]> {
  */
 async function hourly(mint: string, from: number, to: number) {
   const out: { t: number; o: number; h: number; l: number; c: number; v: number }[] = [];
+  let empty = 0;
   for (let a = from; a < to; a += 96 * 3600) {
     const page = await kline(mint, "1h", a, Math.min(to, a + 96 * 3600)).catch(() => []);
+    // An empty 96h page after trading began = the coin is dead (4 silent days); later pages can't hold quiet traded windows.
+    if (!page.length && out.length && ++empty >= 1) break;
+    if (page.length) empty = 0;
     for (const k of page) out.push({ t: k.time > 1e12 ? Math.floor(k.time / 1000) : k.time, o: Number(k.open), h: Number(k.high), l: Number(k.low), c: Number(k.close), v: Number(k.volume) }); // volume = USD
   }
   const seen = new Set<number>();
@@ -181,14 +185,21 @@ async function main() {
   console.log(`universe: ${coins.length + done.size} coins (${done.size} done) · ${DAYS}d hourly GeckoTerminal candles · pump ≥${PUMP_X}x in ${PUMP_H}h after a ${ZONE_H}h quiet zone`);
   let i = 0;
   let ev = 0;
-  for (const m of coins) {
-    i++;
-    const s = await scan(m).catch(() => null);
-    if (!s) continue;
-    appendFileSync(OUT, JSON.stringify(s) + "\n");
-    ev += s.events.length;
-    if (i % 25 === 0) console.log(`  ${i}/${coins.length} coins · ${ev} pump zones so far`);
-  }
+  // CONCURRENCY coins at a time; GMGN pacing is global (feeds/gmgn.ts), so this only hides spawn latency.
+  const CONCURRENCY = Number(process.env.CONCURRENCY ?? 4);
+  const queue = [...coins];
+  await Promise.all(
+    Array.from({ length: CONCURRENCY }, async () => {
+      for (let m = queue.shift(); m; m = queue.shift()) {
+        i++;
+        const s = await scan(m).catch(() => null);
+        if (!s) continue;
+        appendFileSync(OUT, JSON.stringify(s) + "\n");
+        ev += s.events.length;
+        if (i % 25 === 0) console.log(`  ${i}/${coins.length} coins · ${ev} pump zones so far`);
+      }
+    }),
+  );
   const all = readFileSync(OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const E = all.reduce((s, x) => s + x.events.length, 0);
   const V = all.reduce((s, x) => s + x.events.filter((e: { verified?: boolean }) => e.verified).length, 0);

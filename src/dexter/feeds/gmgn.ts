@@ -18,17 +18,27 @@ let nextFree = 0;
 let bannedUntil = 0;
 let chain: Promise<unknown> = Promise.resolve();
 
+// Only the START of each call is serialised (spaced by weight); up to MAX_IN_FLIGHT calls overlap, because
+// spawning gmgn-cli (~2s) was the bottleneck, not the rate budget.
+const MAX_IN_FLIGHT = 2;
+let inFlight = 0;
 function run(args: string[], weight: number): Promise<unknown> {
-  const job = chain.then(async () => {
+  const gate = chain.then(async () => {
+    while (inFlight >= MAX_IN_FLIGHT) await new Promise((r) => setTimeout(r, 50));
     const wait = Math.max(nextFree, bannedUntil) - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     nextFree = Date.now() + (weight / RATE_PER_S) * 1000;
-    return new Promise<unknown>((resolve, reject) => {
+    inFlight++;
+  });
+  chain = gate;
+  return gate.then(() =>
+    new Promise<unknown>((resolve, reject) => {
       execFile("gmgn-cli", [...args, "--raw"], { timeout: 20_000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
         const text = `${stdout}\n${stderr}`;
         const ban = text.match(/"reset_at"\s*:\s*(\d{10})/) ?? text.match(/RATE_LIMIT_(?:BANNED|EXCEEDED)/);
         if (ban) {
-          const resetAt = ban[1] ? Number(ban[1]) * 1000 : Date.now() + 60_000;
+          const remaining = text.match(/~(\d+)s remaining/);
+          const resetAt = ban[1] ? Number(ban[1]) * 1000 : Date.now() + (remaining ? Number(remaining[1]) + 5 : 60) * 1000;
           bannedUntil = Math.max(bannedUntil, resetAt + 2000);
           return reject(new Error(`gmgn rate limited until ${new Date(bannedUntil).toISOString()}`));
         }
@@ -39,10 +49,8 @@ function run(args: string[], weight: number): Promise<unknown> {
           reject(new Error(`gmgn ${args.slice(0, 2).join(" ")}: unparseable output`));
         }
       });
-    });
-  });
-  chain = job.catch(() => {});
-  return job;
+    }).finally(() => inFlight--),
+  );
 }
 
 async function cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {

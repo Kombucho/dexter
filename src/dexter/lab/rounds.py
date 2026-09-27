@@ -27,16 +27,17 @@ TOPS = [0.005, 0.01, 0.02, 0.05, 0.10]
 META = {"key", "mint", "zone_to", "y", "fwd"}
 
 
-def load(extra):
-    df = pd.read_csv(os.path.join(LAB, "pop.csv"))
+def load(pop, extra):
+    df = pd.read_csv(os.path.join(LAB, pop))
     for f in extra or []:
         x = pd.read_csv(os.path.join(LAB, f))
         df = df.merge(x, on="key", how="left")
     return df
 
 
-def holdout_cut(df):
-    p = os.path.join(LAB, "holdout.json")
+def holdout_cut(df, pop):
+    # One locked cut per population file (universe 1 keeps its original holdout.json).
+    p = os.path.join(LAB, "holdout.json" if pop == "pop.csv" else f"holdout_{pop.replace('.csv', '')}.json")
     if os.path.exists(p):
         return json.load(open(p))["cut"]
     t = np.sort(df.loc[df.y == 1, "zone_to"].values)
@@ -127,6 +128,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--round", required=True)
     ap.add_argument("--model", default="gbm", choices=["gbm", "logit"])
+    ap.add_argument("--pop", default="pop.csv", help="population file in data/lab (pop.csv = universe 1, pop_u2.csv = outcome-blind graduates)")
     ap.add_argument("--universe", default="")
     ap.add_argument("--drop", default="", help="feature names or prefixes ending in _ (e.g. c2_)")
     ap.add_argument("--only", default="")
@@ -137,8 +139,8 @@ def main():
     ap.add_argument("--note", default="")
     a = ap.parse_args()
 
-    df = load([x for x in a.extra.split(",") if x])
-    cut = holdout_cut(df[df.y >= 0])
+    df = load(a.pop, [x for x in a.extra.split(",") if x])
+    cut = holdout_cut(df[df.y >= 0], a.pop)
     df = df[df.y >= 0] if a.unconfirmed == "exclude" else df.assign(y=df.y.clip(lower=0))
     if a.universe:
         df = df.query(a.universe)
@@ -156,9 +158,11 @@ def main():
         m = make_model(a.model, pw)
         m.fit(dev.loc[tr, feats], dev.y[tr])
         oof[te] = m.predict_proba(dev.loc[te, feats])[:, 1]
-    res = {"round": a.round, "t": int(time.time()), "model": a.model, "unconfirmed": a.unconfirmed, "universe": a.universe or "all", "features": feats, "note": a.note,
+    res = {"round": a.round, "pop": a.pop, "t": int(time.time()), "model": a.model, "unconfirmed": a.unconfirmed, "universe": a.universe or "all", "features": feats, "note": a.note,
            "dev": {"windows": len(dev), "pumps": int(dev.y.sum()), "coins": int(dev.mint.nunique()), **lifts(dev.y, oof, dev.mint)}}
 
+    # Stage-1 scores for stage 2 (lab/stage2.ts): out-of-fold on dev, so no window is scored by a model that saw it.
+    pd.DataFrame({"key": dev.key, "mint": dev.mint, "zone_to": dev.zone_to, "y": dev.y, "s1": oof}).to_csv(os.path.join(LAB, f"scores_{a.round}.csv"), index=False)
     m = make_model(a.model, pw)
     m.fit(dev[feats], dev.y)
     if a.model == "gbm":
@@ -171,11 +175,12 @@ def main():
     log = os.path.join(LAB, "rounds.jsonl")
     history = [json.loads(l) for l in open(log)] if os.path.exists(log) else []
     if a.final:
-        peeks = sum(1 for h in history if h.get("holdout")) + 1
+        peeks = sum(1 for h in history if h.get("holdout") and h.get("pop", "pop.csv") == a.pop) + 1
         hs = m.predict_proba(hold[feats])[:, 1]
+        pd.DataFrame({"key": hold.key, "mint": hold.mint, "zone_to": hold.zone_to, "y": hold.y, "s1": hs}).to_csv(os.path.join(LAB, f"scores_{a.round}_holdout.csv"), index=False)
         res["holdout"] = {"windows": len(hold), "pumps": int(hold.y.sum()), "peek_number": peeks, **lifts(hold.y, hs, hold.mint)}
 
-    print(f"ROUND {a.round} · {a.model} · unconfirmed {a.unconfirmed} · universe {res['universe']} · {len(feats)} features {('· ' + a.note) if a.note else ''}")
+    print(f"ROUND {a.round} · {a.pop} · {a.model} · unconfirmed {a.unconfirmed} · universe {res['universe']} · {len(feats)} features {('· ' + a.note) if a.note else ''}")
     for part in ["dev", "holdout"]:
         if part not in res:
             continue
