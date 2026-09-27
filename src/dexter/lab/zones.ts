@@ -48,7 +48,7 @@ export interface Zone {
   age_h_at_zone_end: number;
 }
 
-async function candles(mint: string, from: number, to: number): Promise<Candle[]> {
+export async function candles(mint: string, from: number, to: number): Promise<Candle[]> {
   const out: Candle[] = [];
   for (let a = from; a < to; a += PAGE * RES_S) {
     const page = await kline(mint, "15m", a, Math.min(to, a + PAGE * RES_S));
@@ -182,6 +182,38 @@ async function universe(): Promise<string[]> {
   return [...out];
 }
 
+
+/**
+ * BLIND population: every sideways, traded ZONE_H window on the 15m grid of a coin's last 7 days, whatever came
+ * next. Live Dexter evaluates exactly these, so precision must be measured against them, not against tidy
+ * controls. Counts every window per coin (the denominator) and keeps SAMPLE_PER_COIN at random for features,
+ * with the forward outcome (best close in the next PUMP_H hours ÷ close at window end).
+ */
+const SAMPLE_PER_COIN = 3;
+export async function sidewaysWindows(mint: string, days = 7, seed = 1) {
+  const info = await tokenInfo(mint, "sol", 3600);
+  const created = info.creation_timestamp ?? info.migrated_timestamp ?? 0;
+  const now = Math.floor(Date.now() / 1000);
+  const cs = await candles(mint, Math.max(created, now - days * 86400), now);
+  const close = cs.map((c) => Number(c.close));
+  const usd = cs.map((c) => Number(c.amount));
+  const zoneN = (ZONE_H * 3600) / RES_S;
+  const pumpN = (PUMP_H * 3600) / RES_S;
+  const all: { zone_from: number; zone_to: number; fwd_x: number; range: number; usd: number }[] = [];
+  for (let i = zoneN; i < cs.length - pumpN; i++) {
+    const w = close.slice(i - zoneN + 1, i + 1);
+    if (w.some((x) => !(x > 0))) continue;
+    const range = Math.max(...w) / Math.min(...w);
+    const u = usd.slice(i - zoneN + 1, i + 1).reduce((a, b) => a + b, 0);
+    if (range > SIDEWAYS_X || u < MIN_ZONE_USD || (cs[i].time - created) / 3600 < LAUNCH_H) continue;
+    all.push({ zone_from: cs[i - zoneN + 1].time, zone_to: cs[i].time + RES_S, fwd_x: Math.max(...close.slice(i + 1, i + 1 + pumpN)) / close[i], range, usd: u });
+  }
+  let r = seed * 2654435761 + mint.length;
+  const rnd = () => ((r = (r * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  const picks = [...all].sort(() => rnd() - 0.5).slice(0, SAMPLE_PER_COIN);
+  return { total: all.length, pumps3x: all.filter((w) => w.fwd_x >= PUMP_X).length, sample: picks };
+}
+
 async function main() {
   let mints = process.argv.slice(2).filter((a) => !a.startsWith("--"));
   if (process.argv.includes("--universe")) {
@@ -189,6 +221,17 @@ async function main() {
     console.log(`universe: ${mints.length} coins ≥ ${MIN_AGE_D}d old with ≥ $${MIN_LIQ / 1000}k liquidity`);
   }
   const done = new Set(existsSync(OUT) ? readFileSync(OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).mint) : []);
+  if (process.argv.includes("--windows")) {
+    const WOUT = path.join(process.cwd(), "data", "lab", "windows.jsonl");
+    const coins = [...new Set(readFileSync(OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l).mint as string))];
+    for (const m of coins) {
+      const w = await sidewaysWindows(m).catch(() => null);
+      if (!w) continue;
+      appendFileSync(WOUT, JSON.stringify({ mint: m, total: w.total, pumps3x: w.pumps3x, sample: w.sample }) + "\n");
+      console.log(`${m} sideways windows ${w.total} (${w.pumps3x} followed by ≥3x) · sampled ${w.sample.length}`);
+    }
+    return;
+  }
   for (const m of mints) {
     if (done.has(m)) continue;
     const t0 = Date.now();

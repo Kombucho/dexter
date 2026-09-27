@@ -22,7 +22,9 @@
     "lab:zones": "tsx --no-warnings --env-file=.env.local src/dexter/lab/zones.ts",
     "lab:zonefeatures": "tsx --no-warnings --env-file=.env.local src/dexter/lab/zonefeatures.ts",
     "lab:zanalyze": "tsx --no-warnings --env-file=.env.local src/dexter/lab/zanalyze.ts",
-    "lab:exits": "tsx --no-warnings --env-file=.env.local src/dexter/lab/exits.ts"
+    "lab:exits": "tsx --no-warnings --env-file=.env.local src/dexter/lab/exits.ts",
+    "lab:backtest": "tsx --no-warnings --env-file=.env.local src/dexter/lab/backtest.ts",
+    "lab:blind": "tsx --no-warnings --env-file=.env.local src/dexter/lab/blind.ts"
   },
   "dependencies": {
     "@solana/kit": "^8.3.0",
