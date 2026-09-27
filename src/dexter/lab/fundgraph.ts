@@ -47,7 +47,7 @@ export interface Edge {
 }
 
 /** SOL that arrived in `wallet` during [from, to): the biggest SOL loser in each tx that credited it is the funder. */
-async function inbound(wallet: string, from: number, to: number): Promise<{ from: string; sol: number; t: number; sig: string }[]> {
+async function inboundOnce(wallet: string, from: number, to: number): Promise<{ from: string; sol: number; t: number; sig: string }[]> {
   const out: { from: string; sol: number; t: number; sig: string }[] = [];
   let token: string | undefined;
   for (let page = 0; page < 3; page++) {
@@ -91,6 +91,20 @@ async function inbound(wallet: string, from: number, to: number): Promise<{ from
     token = r.paginationToken;
   }
   return out;
+}
+
+/** Rate limits (the live hunt shares the Helius key) back off and retry; a wallet that still fails is skipped,
+ *  never allowed to crash the whole graph. */
+async function inbound(wallet: string, from: number, to: number) {
+  for (let a = 0; a < 4; a++) {
+    try {
+      return await inboundOnce(wallet, from, to);
+    } catch (e) {
+      if (!/429|Too Many/i.test(String(e))) return [];
+      await new Promise((r) => setTimeout(r, 5_000 * (a + 1)));
+    }
+  }
+  return [];
 }
 
 async function main() {
