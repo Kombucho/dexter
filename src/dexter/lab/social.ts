@@ -16,7 +16,7 @@ const LAB = path.join(process.cwd(), "data", "lab");
 const OUT = path.join(LAB, "social_callouts.jsonl");
 const PACE_MS = 2_000;
 const PAGE = 50;
-const MAX_PAGES = 20;
+const MAX_PAGES = 40;
 const HEADERS = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36", Origin: "https://pump.fun", Referer: "https://pump.fun/" };
 
 export interface Callout {
@@ -48,8 +48,9 @@ async function get(url: string): Promise<{ positions?: { walletAddress: string; 
 export async function coinCallouts(mint: string, since: number): Promise<Callout[] | null> {
   const out: Callout[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
-    const j = await get(`https://frontend-api-v3.pump.fun/mint-positions/${mint}?sortBy=LATEST&withThesis=true&limit=${PAGE}&offset=${page * PAGE}`);
+    const j = await get(`https://frontend-api-v3.pump.fun/mint-positions/${mint}?sortBy=LATEST&withThesis=true&limit=${PAGE}&page=${page}`);
     if (!j) return page === 0 ? null : out;
+    // pump.fun ignores `offset`; `page` is 0-indexed and pages are disjoint, newest first (checked 27 Sep).
     for (const p of j.positions ?? []) {
       const ts = p.callout?.calloutTimestamp ? Math.floor(Date.parse(p.callout.calloutTimestamp) / 1000) : null;
       if (ts === null) continue;
