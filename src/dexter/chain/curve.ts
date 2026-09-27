@@ -1,5 +1,6 @@
 import { getBase58Decoder } from "@solana/kit";
 import { pumpFunCurveAddress } from "../../karma/sources/pumpfun";
+import { rpc } from "../rpc";
 
 /**
  * pump.fun bonding curves read straight off the chain. pump.fun's own API geo-blocks this machine, and
@@ -19,22 +20,23 @@ export interface CurveState {
 
 const STATE_RPC = process.env.STATE_RPC_URL ?? "https://solana-rpc.publicnode.com";
 /** Keyless PublicNode starts refusing bulk getMultipleAccounts (403) after a few minutes of polling, measured
- *  27 Sep 2026. Helius takes over: 1 credit per 100 curves, so a minute of polling ~2,400 curves is ~24 credits. */
-const FALLBACK_RPC = process.env.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : null;
+ *  27 Sep 2026. Helius takes over through the shared rate-limited client (a raw fetch collided with reads
+ *  and drew 429s): 1 credit per 100 curves, so a minute of polling ~2,400 curves is ~24 credits. */
 let stateDownUntil = 0;
 
 async function multipleAccounts(keys: string[]): Promise<({ data: [string, string] } | null)[]> {
-  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getMultipleAccounts", params: [keys, { encoding: "base64" }] });
-  const urls = Date.now() < stateDownUntil || !FALLBACK_RPC ? [FALLBACK_RPC ?? STATE_RPC] : [STATE_RPC, FALLBACK_RPC];
-  let last = "";
-  for (const url of urls) {
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => null);
-    const j = res?.ok ? ((await res.json()) as { result?: { value: ({ data: [string, string] } | null)[] }; error?: { message: string } }) : null;
+  if (Date.now() >= stateDownUntil) {
+    const res = await fetch(STATE_RPC, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getMultipleAccounts", params: [keys, { encoding: "base64" }] }),
+    }).catch(() => null);
+    const j = res?.ok ? ((await res.json()) as { result?: { value: ({ data: [string, string] } | null)[] } }) : null;
     if (j?.result) return j.result.value;
-    last = res ? `${res.status} ${j?.error?.message ?? ""}` : "network";
-    if (url === STATE_RPC) stateDownUntil = Date.now() + 10 * 60_000; // back off the state node for 10 min
+    stateDownUntil = Date.now() + 10 * 60_000; // back off the state node for 10 min
   }
-  throw new Error(`curve read failed: ${last}`);
+  const r = await rpc.call<{ value: ({ data: [string, string] } | null)[] }>("getMultipleAccounts", [keys, { encoding: "base64" }]);
+  return r.value;
 }
 const b58 = getBase58Decoder();
 

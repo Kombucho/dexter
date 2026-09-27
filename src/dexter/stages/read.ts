@@ -1,10 +1,9 @@
-import { FileCache } from "../../karma/cache";
 import { INFRA_OWNERS } from "../../karma/constants";
 import { excludedFunders } from "../../karma/registry";
 import { SCORING } from "../../karma/scoring.config";
 import { resolveHolderClusters } from "../../karma/sources/holder-clusters";
 import { readHolderEntries } from "../../karma/sources/holder-entry";
-import { SolanaRpc } from "../../karma/sources/solana";
+import { cache, rpc } from "../rpc";
 import { curveAddress, readCurves } from "../chain/curve";
 import { dexPrices, solUsd } from "../feeds/dexscreener";
 import { db, now } from "../store";
@@ -23,8 +22,7 @@ import { db, now } from "../store";
  * ran" is not. Fresh-wallet heuristics are also being defeated (aged wallets are sold on marketplaces,
  * interval bundlers space their buys), but a burned wallet stays burned in our book.
  */
-export const cache = new FileCache();
-export const rpc = SolanaRpc.fromEnv(cache);
+export { cache, rpc };
 
 export interface ReadFeatures {
   mint: string;
