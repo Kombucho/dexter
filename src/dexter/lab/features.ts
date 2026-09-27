@@ -29,7 +29,7 @@ const r3 = (x: number | null) => (x === null || !Number.isFinite(x) ? null : Mat
 
 export type Features = Record<string, number | boolean | string | null>;
 
-export async function earlyFeatures(tape: Tape, meta: { custom_curve: boolean }): Promise<Features> {
+export async function earlyFeatures(tape: Tape, meta: { custom_curve: boolean }, opts: { probeWallets: boolean } = { probeWallets: true }): Promise<Features> {
   const T0 = tape.created_t ?? 0;
   const cut = tape.cutoff_t ?? Infinity;
   const tr = tape.trades.filter((x) => x.t <= cut);
@@ -77,7 +77,8 @@ export async function earlyFeatures(tape: Tape, meta: { custom_curve: boolean })
   const top = holders.slice(0, PROBE_TOP);
   const firstBuy = new Map<string, number>();
   for (const x of buys) if (!firstBuy.has(x.owner)) firstBuy.set(x.owner, x.t);
-  const probes = await Promise.all(
+  // Wallet probes are Solana RPC reads; EVM rows skip them (their fields come back null, never zero).
+  const probes = !opts.probeWallets ? [] : await Promise.all(
     top.map(async ([w, v]) => {
       const p = await sigPage(rpc, w, cache).catch(() => null);
       const entry = firstBuy.get(w) ?? cut;
@@ -85,14 +86,14 @@ export async function earlyFeatures(tape: Tape, meta: { custom_curve: boolean })
       return { w, v, fresh, txs: p?.count ?? null };
     }),
   );
-  const clusters = await resolveHolderClusters(
+  const clusters = !opts.probeWallets ? null : await resolveHolderClusters(
     rpc,
     cache,
     SCORING,
     top.map(([w, v]) => ({ wallet: w, pct_supply: pct(v) })),
     excludedFunders(),
   ).catch(() => []);
-  const devPage = dev ? await sigPage(rpc, dev, cache).catch(() => null) : null;
+  const devPage = dev && opts.probeWallets ? await sigPage(rpc, dev, cache).catch(() => null) : null;
 
   const f: Features = {
     seconds_to_10k: tape.cutoff_t ? tape.cutoff_t - T0 : null,
@@ -136,11 +137,11 @@ export async function earlyFeatures(tape: Tape, meta: { custom_curve: boolean })
     buys_per_minute: tape.cutoff_t && tape.cutoff_t > T0 ? r3(buys.length / ((tape.cutoff_t - T0) / 60)) : null,
     max_drawdown_before_10k: r3(dd),
     flipper_share_of_buyers: r3(flippers.length / Math.max(1, buyerSet.size)),
-    top8_fresh_wallets: probes.filter((p) => p.fresh).length,
-    top8_fresh_pct: r3(pct(probes.filter((p) => p.fresh).reduce((s, p) => s + p.v, 0))),
-    top8_median_wallet_txs: median(probes.map((p) => p.txs ?? 0)),
-    top8_shared_funder_pct: r3(clusters.reduce((s, c) => s + c.pct_total, 0)),
-    top8_shared_funder_groups: clusters.length,
+    top8_fresh_wallets: opts.probeWallets ? probes.filter((p) => p.fresh).length : null,
+    top8_fresh_pct: opts.probeWallets ? r3(pct(probes.filter((p) => p.fresh).reduce((s, p) => s + p.v, 0))) : null,
+    top8_median_wallet_txs: opts.probeWallets ? median(probes.map((p) => p.txs ?? 0)) : null,
+    top8_shared_funder_pct: clusters ? r3(clusters.reduce((s, c) => s + c.pct_total, 0)) : null,
+    top8_shared_funder_groups: clusters ? clusters.length : null,
   };
   return f;
 }

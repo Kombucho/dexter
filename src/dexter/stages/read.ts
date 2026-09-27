@@ -6,6 +6,7 @@ import { readHolderEntries } from "../../karma/sources/holder-entry";
 import { cache, rpc } from "../rpc";
 import { curveAddress, readCurves } from "../chain/curve";
 import { dexPrices, solUsd } from "../feeds/dexscreener";
+import { gmgnSnapshot } from "../feeds/gmgn";
 import { db, now } from "../store";
 
 /**
@@ -44,6 +45,8 @@ export interface ReadFeatures {
   repeat_winners: number;
   repeat_coins: string[];
   entry_gaps_cv: number | null;
+  /** gmgn_* decision-time fields (feeds/gmgn.ts gmgnSnapshot), when GMGN answered. */
+  [gmgn: `gmgn_${string}`]: number | boolean | null;
 }
 
 interface Holder {
@@ -209,6 +212,9 @@ export async function loadingRead(mint: string, trigger: string): Promise<{ id: 
     repeat_coins: [...repeatCoins].slice(0, 10),
     entry_gaps_cv: gapsCv((entry?.entries ?? []).filter((e) => cohort.some((c) => c.wallet === e.wallet) && e.entry_t).map((e) => e.entry_t as number)),
   };
+  // GMGN's read of the same coin at the same moment: decision-time, so it's a fair feature once graded.
+  // Never blocks a read: GMGN down or rate-limited just leaves the fields out.
+  Object.assign(f, await gmgnSnapshot(mint).catch(() => ({})));
   const { score, verdict } = scoreRead(f);
 
   const res = d

@@ -16,7 +16,8 @@
     "lab:build": "SOLANA_RPC_RPS=4 tsx --no-warnings --env-file=.env.local src/dexter/lab/build.ts",
     "lab:analyze": "tsx --no-warnings --env-file=.env.local src/dexter/lab/analyze.ts",
     "lab:review": "tsx --no-warnings --env-file=.env.local src/dexter/lab/review.ts",
-    "lab:loop": "tsx --no-warnings --env-file=.env.local src/dexter/lab/loop.ts"
+    "lab:loop": "tsx --no-warnings --env-file=.env.local src/dexter/lab/loop.ts",
+    "lab:pons": "tsx --no-warnings --env-file=.env.local src/dexter/lab/pons.ts"
   },
   "dependencies": {
     "@solana/kit": "^8.3.0",

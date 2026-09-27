@@ -3,7 +3,9 @@ import path from "node:path";
 
 export interface Row {
   mint: string;
-  source: "stream" | "gecko-graduate";
+  source: "stream" | "gecko-graduate" | "pons";
+  /** Absent on Solana rows (written before chains existed). */
+  chain?: "solana" | "robinhood";
   created_t: number;
   cutoff_t: number;
   features: Record<string, number | boolean | string | null>;

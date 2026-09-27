@@ -13,9 +13,10 @@ import { loadDataset, num, numericFeatureNames, type Row } from "./dataset";
  * (5-fold, repeated). If it can't beat the best single feature out of sample, there is no "combination".
  */
 const contrasts: { name: string; note: string; pick: (r: Row) => boolean }[] = [
-  { name: "all-10k", note: "every coin in the set that hit $10k (graduate-heavy: mixes the two sources)", pick: () => true },
-  { name: "stream-10k", note: "stream only: unbiased, every launch that hit $10k", pick: (r) => r.source === "stream" },
-  { name: "graduates", note: "graduated coins only: which graduates kept going to $70k+", pick: (r) => r.outcome.graduated },
+  { name: "pons-10k", note: "Robinhood Pons: EVERY ETH-paired launch that hit $10k in a 24h window (unbiased, full outcomes)", pick: (r) => r.source === "pons" },
+  { name: "sol-all-10k", note: "Solana: every coin in the set that hit $10k (graduate-heavy: mixes the two sources)", pick: (r) => (r.chain ?? "solana") === "solana" },
+  { name: "sol-stream-10k", note: "Solana stream only: unbiased, every launch that hit $10k", pick: (r) => r.source === "stream" },
+  { name: "sol-graduates", note: "Solana graduates only: which graduates kept going to $70k+", pick: (r) => (r.chain ?? "solana") === "solana" && r.outcome.graduated },
 ];
 
 function auc(pos: number[], neg: number[]): number {
@@ -43,9 +44,10 @@ const median = (a: number[]) => {
   return s.length ? s[Math.floor((s.length - 1) / 2)] : NaN;
 };
 
-function logisticCv(rows: Row[], feats: string[], y: number[], folds = 5, repeats = 5): number {
+function logisticCv(rows: Row[], feats: string[], y: number[], folds = 5, repeats = 5): { auc: number; oof: number[] } {
   const X = rows.map((r) => feats.map((f) => num(r.features[f])));
   const aucs: number[] = [];
+  const oofSum = new Array(rows.length).fill(0);
   for (let rep = 0; rep < repeats; rep++) {
     const idx = rows.map((_, i) => i).sort(() => rand() - 0.5);
     const pred = new Array(rows.length).fill(0);
@@ -85,8 +87,9 @@ function logisticCv(rows: Row[], feats: string[], y: number[], folds = 5, repeat
     const pos = pred.filter((_, i) => y[i] === 1);
     const neg = pred.filter((_, i) => y[i] === 0);
     aucs.push(auc(pos, neg));
+    pred.forEach((z, i) => (oofSum[i] += 1 / (1 + Math.exp(-z))));
   }
-  return aucs.reduce((s, a) => s + a, 0) / aucs.length;
+  return { auc: aucs.reduce((s, a) => s + a, 0) / aucs.length, oof: oofSum.map((v) => v / repeats) };
 }
 
 const rows = loadDataset();
@@ -148,7 +151,37 @@ for (const c of contrasts) {
   say(`(* = interval excludes 0.5. Expect ~${Math.round(res.length * 0.05)} of ${res.length} by chance.)`);
   const top = res.filter((r) => r.lo > 0.5 || r.hi < 0.5).slice(0, 8).map((r) => r.f);
   const pick = top.length >= 2 ? top : res.slice(0, 6).map((r) => r.f);
-  const cvAuc = logisticCv(set, pick, y);
+  const cv = logisticCv(set, pick, y);
+  const cvAuc = cv.auc;
+  // THE PASS TEST (the "90%" target): out-of-sample, do the top 20% by model score hit $70k more often than
+  // the base rate, and does the 90% bootstrap interval of that lift stay above 1x? Plus calibration error.
+  const base = nPos / set.length;
+  const order = cv.oof.map((p, i) => i).sort((a, b) => cv.oof[b] - cv.oof[a]);
+  const topN = Math.max(1, Math.round(set.length * 0.2));
+  const liftOf = (idx: number[]) => {
+    const top = [...idx].sort((a, b) => cv.oof[b] - cv.oof[a]).slice(0, Math.max(1, Math.round(idx.length * 0.2)));
+    const b0 = idx.reduce((s, i) => s + y[i], 0) / idx.length;
+    return b0 > 0 ? top.reduce((s, i) => s + y[i], 0) / top.length / b0 : NaN;
+  };
+  const lifts: number[] = [];
+  for (let b = 0; b < 500; b++) lifts.push(liftOf(set.map(() => Math.floor(rand() * set.length))));
+  const okL = lifts.filter(Number.isFinite).sort((a, b) => a - b);
+  const lift = liftOf(order);
+  const liftLo = okL[Math.floor(okL.length * 0.05)];
+  const liftHi = okL[Math.floor(okL.length * 0.95)];
+  const topHit = order.slice(0, topN).reduce((s, i) => s + y[i], 0) / topN;
+  // Expected calibration error over 5 equal-count bins.
+  const bins = 5;
+  let ece = 0;
+  for (let k = 0; k < bins; k++) {
+    const idx = order.slice(Math.floor((k * set.length) / bins), Math.floor(((k + 1) * set.length) / bins));
+    if (!idx.length) continue;
+    const pm = idx.reduce((s, i) => s + cv.oof[i], 0) / idx.length;
+    const ym = idx.reduce((s, i) => s + y[i], 0) / idx.length;
+    ece += (idx.length / set.length) * Math.abs(pm - ym);
+  }
+  const pass = liftLo > 1 && ece < 0.1;
+  say(`PASS TEST: top 20% hit ${(topHit * 100).toFixed(0)}% vs base ${(base * 100).toFixed(0)}% → lift ${lift.toFixed(2)}x, 90% CI [${liftLo?.toFixed(2)}, ${liftHi?.toFixed(2)}] · calibration error ${(ece * 100).toFixed(1)} pts → ${pass ? "PASS" : "not yet"}`);
   say(`\ncombined (L2 logistic on ${pick.join(", ")}): out-of-sample AUC ${cvAuc.toFixed(2)} vs best single ${res[0] ? Math.max(res[0].a, 1 - res[0].a).toFixed(2) : "?"} (in-sample)`);
   summary.contrasts.push({
     name: c.name,
@@ -170,6 +203,7 @@ for (const c of contrasts) {
       n: r.n,
     })),
     combined_model: { features: pick, out_of_sample_auc: +cvAuc.toFixed(3) },
+    pass_test: { rule: "out-of-sample top-20% lift 90% CI lower bound > 1x AND calibration error < 10 pts", top20_hit_rate: +topHit.toFixed(3), base_rate: +base.toFixed(3), lift: +lift.toFixed(2), lift_ci90: [+(liftLo ?? 0).toFixed(2), +(liftHi ?? 0).toFixed(2)], calibration_error: +ece.toFixed(3), pass },
   });
 }
 

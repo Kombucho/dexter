@@ -3,6 +3,7 @@ import path from "node:path";
 import { curveAddress, readCurves } from "../chain/curve";
 import { solUsd } from "../feeds/dexscreener";
 import { rpc } from "../rpc";
+import { kline, tokenInfo } from "../feeds/gmgn";
 import { db, now } from "../store";
 import { earlyBuyers, earlyFeatures } from "./features";
 import { earlyTape } from "./tape";
@@ -70,7 +71,31 @@ async function geckoGraduates(maxAgeH: number, minAgeH: number): Promise<{ mint:
  * least MIN_HOUR_VOL_USD, times the coin's real supply (not every graduate has 1B: WSOS read $149M).
  */
 const MIN_HOUR_VOL_USD = 1_000;
+/**
+ * Primary outcome source: GMGN 15-minute candles over [launch, launch + 24h] (GMGN returns at most 100
+ * candles and silently keeps the LATEST 100: 5m candles lost e/acc's first 15.7h, its peak; 15m = 96 fits), same robust rule as below
+ * (highest close among candles that traded ≥ MIN_CANDLE_USD) × GMGN's circulating supply. Unlike
+ * GeckoTerminal this covers coins still on the curve, and it has no 30/min cap.
+ */
+const MIN_CANDLE_USD = 250;
+async function peakGmgn(mint: string, createdT: number): Promise<number | null> {
+  const [info, candles] = await Promise.all([tokenInfo(mint, "sol", 3600), kline(mint, "15m", createdT - 60, createdT + 24 * 3600)]);
+  const supply = Number(info.circulating_supply ?? info.total_supply ?? 0);
+  if (!supply || !candles.length) return null;
+  const close = candles.filter((c) => Number(c.amount) >= MIN_CANDLE_USD).reduce((m, c) => Math.max(m, Number(c.close)), 0);
+  return close > 0 ? close * supply : null;
+}
+
 async function peakUsd(mint: string, createdT: number): Promise<{ peak_usd: number | null; graduated: boolean }> {
+  const g = await peakGmgn(mint, createdT).catch(() => null);
+  if (g !== null) {
+    const info = await tokenInfo(mint, "sol", 3600).catch(() => null);
+    return { peak_usd: g, graduated: !!info?.migrated_timestamp };
+  }
+  return peakGecko(mint, createdT);
+}
+
+async function peakGecko(mint: string, createdT: number): Promise<{ peak_usd: number | null; graduated: boolean }> {
   const pools = await gecko<{ data: { id: string; relationships: { dex: { data: { id: string } } } }[] }>(`/networks/solana/tokens/${mint}/pools?page=1`);
   const pool = pools?.data?.find((p) => p.relationships.dex.data.id === "pumpswap") ?? pools?.data?.[0];
   if (!pool) return { peak_usd: null, graduated: false };
@@ -105,7 +130,7 @@ async function buildOne(mint: string, source: string, sol: number) {
   const [features, social, outcome] = await Promise.all([
     earlyFeatures(tape, { custom_curve: state?.custom ?? false }),
     socials(mint),
-    state && !state.complete ? Promise.resolve({ peak_usd: null, graduated: false }) : peakUsd(mint, tape.created_t),
+    peakUsd(mint, tape.created_t).then((o) => (state && !state.complete ? { ...o, graduated: false } : o)),
   ]);
   const row = {
     mint,
@@ -156,7 +181,9 @@ async function main() {
   // Stream: coins at least 1h old whose curve reached ~$10k. peak_mcap_sol is reserve-priced (pre-fix), so
   // it's only a coarse filter; the tape decides whether 21 real SOL was actually reached.
   const stream = (db().prepare("select mint from coins where source = 'pumpportal' and first_seen_t < ? and (peak_mcap_sol >= 75 or graduated_t is not null)").all(now() - 3600) as { mint: string }[]).map((r) => ({ mint: r.mint, source: "stream" }));
-  const grads = (await geckoGraduates(Number(process.env.LAB_MAX_AGE_H ?? 48), 2)).map((g) => ({ mint: g.mint, source: "gecko-graduate" }));
+  // LAB_SOURCES=stream skips the GeckoTerminal board (and its 30/min quota) when only the stream needs building.
+  const wantGecko = (process.env.LAB_SOURCES ?? "stream,gecko").includes("gecko");
+  const grads = wantGecko ? (await geckoGraduates(Number(process.env.LAB_MAX_AGE_H ?? 48), 2)).map((g) => ({ mint: g.mint, source: "gecko-graduate" })) : [];
   const all = [...stream, ...grads].filter((c, i, a) => a.findIndex((x) => x.mint === c.mint) === i && !done.has(c.mint));
   console.log(`cohort: ${stream.length} stream, ${grads.length} gecko graduates; ${all.length} to build, ${done.size} already built`);
 

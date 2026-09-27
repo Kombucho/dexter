@@ -1,0 +1,126 @@
+import { execFile } from "node:child_process";
+import { cache } from "../rpc";
+
+/**
+ * GMGN OpenAPI through `gmgn-cli` (read-only key in ~/.config/gmgn/.env). The CLI signs requests, so we
+ * shell out to it rather than re-implementing the auth.
+ *
+ * Budget: free plan is a leaky bucket of 5 weight/s; routes weigh 1-5 (token info 1, kline 2, holders 5).
+ * Bursting got this IP banned within a few calls (27 Sep 2026), and every request during a ban extends it,
+ * so calls are serialised, spaced by weight, and a ban pauses the whole queue until `reset_at`.
+ *
+ * Look-ahead rule: GMGN's ratios (rat traders, bundlers, snipers, smart money) describe the coin NOW. They are
+ * fair features only when captured at decision time (Dexter's live read). Never backfill them into the lab.
+ * Candles are different: a candle is history, so the lab may use them for outcomes.
+ */
+const RATE_PER_S = 4; // stay under the 5/s bucket
+let nextFree = 0;
+let bannedUntil = 0;
+let chain: Promise<unknown> = Promise.resolve();
+
+function run(args: string[], weight: number): Promise<unknown> {
+  const job = chain.then(async () => {
+    const wait = Math.max(nextFree, bannedUntil) - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    nextFree = Date.now() + (weight / RATE_PER_S) * 1000;
+    return new Promise<unknown>((resolve, reject) => {
+      execFile("gmgn-cli", [...args, "--raw"], { timeout: 20_000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const text = `${stdout}\n${stderr}`;
+        const ban = text.match(/"reset_at"\s*:\s*(\d{10})/) ?? text.match(/RATE_LIMIT_(?:BANNED|EXCEEDED)/);
+        if (ban) {
+          const resetAt = ban[1] ? Number(ban[1]) * 1000 : Date.now() + 60_000;
+          bannedUntil = Math.max(bannedUntil, resetAt + 2000);
+          return reject(new Error(`gmgn rate limited until ${new Date(bannedUntil).toISOString()}`));
+        }
+        if (err) return reject(new Error(`gmgn ${args.slice(0, 2).join(" ")}: ${text.trim().slice(0, 200)}`));
+        try {
+          resolve(JSON.parse(stdout));
+        } catch {
+          reject(new Error(`gmgn ${args.slice(0, 2).join(" ")}: unparseable output`));
+        }
+      });
+    });
+  });
+  chain = job.catch(() => {});
+  return job;
+}
+
+async function cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
+  const hit = await cache.get<T>(key);
+  if (hit !== undefined) return hit;
+  const v = await load();
+  await cache.set(key, v, ttl);
+  return v;
+}
+
+export interface GmgnTokenInfo {
+  circulating_supply?: string;
+  total_supply?: string;
+  ath_price?: number;
+  launchpad_platform?: string;
+  creation_timestamp?: number;
+  migrated_timestamp?: number;
+  holder_count?: number;
+  stat?: Record<string, string | number>;
+  wallet_tags_stat?: Record<string, number>;
+  dev?: Record<string, unknown>;
+  link?: Record<string, unknown>;
+  price?: Record<string, unknown>;
+}
+
+export const tokenInfo = (mint: string, chainId = "sol", ttl = 120) =>
+  cached(`gmgn:info:${chainId}:${mint}`, ttl, () => run(["token", "info", "--chain", chainId, "--address", mint], 1) as Promise<GmgnTokenInfo>);
+
+export interface Candle {
+  /** Unix MILLISECONDS in practice (the docs say seconds; verified 27 Sep 2026). */
+  time: number;
+  open: string;
+  close: string;
+  high: string;
+  low: string;
+  volume: string;
+  /** USD traded in the candle (GMGN's naming: `amount` is USD, `volume` is token units). */
+  amount: string;
+}
+
+/** Candles are history, so they cache for a day once the window has closed. At most 100 candles per call,
+ *  and GMGN keeps the LATEST 100 of a longer range: size resolution × 100 to cover the window. */
+export const kline = (mint: string, resolution: string, from: number, to: number, chainId = "sol") =>
+  cached(`gmgn:kline:${chainId}:${mint}:${resolution}:${from}:${to}`, to < Date.now() / 1000 - 600 ? 86_400 : 60, async () => {
+    const j = (await run(["market", "kline", "--chain", chainId, "--address", mint, "--resolution", resolution, "--from", String(from), "--to", String(to)], 2)) as { list?: Candle[] };
+    return j.list ?? [];
+  });
+
+/**
+ * Decision-time snapshot for Dexter's live read: GMGN's own read of who holds the coin. Flattened to
+ * numbers with a gmgn_ prefix so they sit beside Dexter's features and get graded with them.
+ */
+export async function gmgnSnapshot(mint: string): Promise<Record<string, number | boolean | null>> {
+  const i = await tokenInfo(mint, "sol", 60);
+  const s = i.stat ?? {};
+  const w = i.wallet_tags_stat ?? {};
+  const d = i.dev ?? {};
+  const n = (v: unknown) => (v === undefined || v === null || v === "" ? null : Number(v));
+  return {
+    gmgn_top10_rate: n(s.top_10_holder_rate),
+    gmgn_rat_trader_pct: n(s.top_rat_trader_percentage),
+    gmgn_bundler_pct: n(s.top_bundler_trader_percentage),
+    gmgn_entrapment_pct: n(s.top_entrapment_trader_percentage),
+    gmgn_bot_degen_rate: n(s.bot_degen_rate),
+    gmgn_fresh_wallet_rate: n(s.fresh_wallet_rate),
+    gmgn_sniper_hold_rate: n(s.top70_sniper_hold_rate),
+    gmgn_dev_team_hold_rate: n(s.dev_team_hold_rate),
+    gmgn_creator_hold_rate: n(s.creator_hold_rate),
+    gmgn_creator_launches: n(s.creator_created_count),
+    gmgn_holders: n(i.holder_count),
+    gmgn_smart_wallets: n(w.smart_wallets),
+    gmgn_kol_wallets: n(w.renowned_wallets),
+    gmgn_sniper_wallets: n(w.sniper_wallets),
+    gmgn_rat_trader_wallets: n(w.rat_trader_wallets),
+    gmgn_whale_wallets: n(w.whale_wallets),
+    gmgn_bundler_wallets: n(w.bundler_wallets),
+    gmgn_dexscreener_boost_fee: n(d.dexscr_boost_fee),
+    gmgn_cto: d.cto_flag === undefined ? null : d.cto_flag === 1,
+    gmgn_twitter_renames: Array.isArray(d.twitter_name_change_history) ? d.twitter_name_change_history.length : null,
+  };
+}
