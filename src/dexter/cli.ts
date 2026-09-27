@@ -2,6 +2,7 @@ import { devBuyPct, pumpPortal } from "./feeds/pumpportal";
 import { dexPrices, latestAttention } from "./feeds/dexscreener";
 import { follow } from "./stages/follow";
 import { observe, type Trigger } from "./stages/observe";
+import { alive } from "./stages/alive";
 import { loadingRead, type ReadFeatures } from "./stages/read";
 import { db, now } from "./store";
 
@@ -54,6 +55,7 @@ async function hunt() {
   const readTimes = (d.prepare("select t from reads where t > ? order by t").all(now() - 3600) as { t: number }[]).map((r) => r.t);
   const done = new Set((d.prepare("select distinct mint from reads").all() as { mint: string }[]).map((r) => r.mint));
   let busy = false;
+  let skipped = 0;
 
   const drain = async () => {
     if (busy) return;
@@ -68,6 +70,12 @@ async function hunt() {
         queue.delete(next.mint);
         if (done.has(next.mint)) continue;
         done.add(next.mint);
+        const live = await alive(next.mint).catch(() => ({ ok: true, why: "" })); // a failed check never blocks a read
+        if (!live.ok) {
+          skipped++;
+          log(`skip ${next.mint} [${next.trigger}]: dead (${live.why})`);
+          continue;
+        }
         readTimes.push(now());
         const t0 = Date.now();
         try {
@@ -102,7 +110,7 @@ async function hunt() {
         if (mc > 0 && mc < ATTENTION_MAX_MCAP && !queue.has(a.mint))
           queue.set(a.mint, { mint: a.mint, trigger: `dex-${a.kind}${a.amount ? ` ${a.amount}` : ""} @${usd(mc)}`, priority: 1 });
       }
-      log(`queue ${queue.size}, reads this hour ${readTimes.length}/${READS_PER_HOUR}, launches seen ${launches}`);
+      log(`queue ${queue.size}, reads this hour ${readTimes.length}/${READS_PER_HOUR}, launches seen ${launches}, dead skipped ${skipped}`);
       drain();
     } catch (e) {
       log(`tick error: ${(e as Error).message}`);

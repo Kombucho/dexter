@@ -41,6 +41,9 @@ export interface DexPrice {
   liquidity_usd: number;
   created_t: number | null;
   symbol: string;
+  /** Summed across every pair of the mint: the coin's last-hour activity, not one pool's. */
+  vol_h1_usd: number;
+  txns_h1: number;
 }
 
 /** Best (most liquid) pair per mint. Market cap falls back to FDV: memecoins have no locked supply. */
@@ -49,14 +52,30 @@ export async function dexPrices(mints: string[]): Promise<Map<string, DexPrice>>
   for (let i = 0; i < mints.length; i += 30) {
     const chunk = mints.slice(i, i + 30);
     const pairs = await get<
-      { baseToken: { address: string; symbol: string }; marketCap?: number; fdv?: number; liquidity?: { usd?: number }; pairCreatedAt?: number }[]
+      {
+        baseToken: { address: string; symbol: string };
+        marketCap?: number;
+        fdv?: number;
+        liquidity?: { usd?: number };
+        pairCreatedAt?: number;
+        volume?: { h1?: number };
+        txns?: { h1?: { buys?: number; sells?: number } };
+      }[]
     >(`/tokens/v1/solana/${chunk.join(",")}`);
     for (const p of pairs ?? []) {
       const mint = p.baseToken.address;
       const liq = p.liquidity?.usd ?? 0;
       const prev = out.get(mint);
-      if (prev && prev.liquidity_usd >= liq) continue;
+      const vol = (prev?.vol_h1_usd ?? 0) + (p.volume?.h1 ?? 0);
+      const txns = (prev?.txns_h1 ?? 0) + (p.txns?.h1?.buys ?? 0) + (p.txns?.h1?.sells ?? 0);
+      if (prev && prev.liquidity_usd >= liq) {
+        prev.vol_h1_usd = vol;
+        prev.txns_h1 = txns;
+        continue;
+      }
       out.set(mint, {
+        vol_h1_usd: vol,
+        txns_h1: txns,
         mint,
         mcap_usd: p.marketCap ?? p.fdv ?? 0,
         liquidity_usd: liq,
