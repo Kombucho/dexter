@@ -1,0 +1,157 @@
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { cache } from "../rpc";
+
+/**
+ * Scale-up: pump zones detected directly on GeckoTerminal candles (an independent indexer, so no GMGN phantom
+ * pumps to verify away), over 30 days, on a broad universe (~800 coins) instead of 7 days × today's trending.
+ *
+ *   universe  GMGN-trending coins already scanned + the lab's coins + Karma's pump.fun sweeps + GeckoTerminal's
+ *             PumpSwap / pump-fun / Raydium boards (several pages, two sort orders). Mixing sources dilutes the
+ *             survivor bias of "coins trending today".
+ *   candles   hourly, one call covers 30 days (limit 720) of the coin's main pool.
+ *   pump      best close in the next PUMP_H hours ≥ PUMP_X × close now, with ≥ PUMP_MIN_USD traded in the move.
+ *   zone      the ZONE_H hours before onset, sideways (range ≤ SIDEWAYS_X) and traded (≥ MIN_ZONE_USD).
+ *   windows   EVERY sideways traded ZONE_H window (hourly grid), counted per coin for the base rate, with a few
+ *             sampled for the blind test.
+ * Output: data/lab/gt_zones.jsonl (one row per coin: events + window stats). Resumable; GeckoTerminal is paced
+ * at 30 calls/min and every response is cached for a week.
+ */
+const GT = "https://api.geckoterminal.com/api/v2";
+const DAYS = 30;
+const PUMP_H = 6;
+const PUMP_X = 3;
+const PUMP_MIN_USD = 20_000;
+const ZONE_H = 6;
+const SIDEWAYS_X = 1.8;
+const MIN_ZONE_USD = 2_000;
+const SAMPLE_PER_COIN = 3;
+const OUT = path.join(process.cwd(), "data", "lab", "gt_zones.jsonl");
+
+let last = 0;
+async function gt<T>(p: string, ttl = 7 * 86400): Promise<T | null> {
+  const key = `gt:${p}`;
+  const hit = await cache.get<T | null>(key);
+  if (hit !== undefined) return hit;
+  for (let a = 0; a < 6; a++) {
+    const wait = last + 2100 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    last = Date.now();
+    const r = await fetch(GT + p, { headers: { accept: "application/json" } }).catch(() => null);
+    if (r?.status === 429) {
+      await new Promise((res) => setTimeout(res, 20_000));
+      continue;
+    }
+    const j = r?.ok ? ((await r.json()) as T) : null;
+    await cache.set(key, j, ttl);
+    return j;
+  }
+  return null;
+}
+
+function mintsFromFile(file: string, key = "mint"): string[] {
+  try {
+    const txt = readFileSync(file, "utf8");
+    return [...txt.matchAll(new RegExp(`"${key}"\\s*:\\s*"([1-9A-HJ-NP-Za-km-z]{32,44})"`, "g"))].map((m) => m[1]);
+  } catch {
+    return [];
+  }
+}
+
+async function universe(): Promise<string[]> {
+  const lab = path.join(process.cwd(), "data", "lab");
+  const karma = path.join(process.env.HOME ?? "", "Desktop", "03_Code", "Karma", "seed");
+  const set = new Set<string>([
+    ...mintsFromFile(path.join(lab, "zones_3x.jsonl")),
+    ...mintsFromFile(path.join(lab, "dataset.jsonl")),
+    ...mintsFromFile(path.join(karma, "pumpfun_sweep.json")),
+    ...mintsFromFile(path.join(karma, "top_coin_scan.json")),
+  ]);
+  for (const dex of ["pumpswap", "pump-fun", "raydium", "raydium-clmm", "meteora"])
+    for (const sort of ["h24_volume_usd_desc", "h24_tx_count_desc"])
+      for (let page = 1; page <= 6; page++) {
+        const j = await gt<{ data?: { relationships: { base_token: { data: { id: string } } } }[] }>(`/networks/solana/dexes/${dex}/pools?page=${page}&sort=${sort}`, 86400);
+        if (!j?.data?.length) break;
+        for (const p of j.data) set.add(p.relationships.base_token.data.id.replace("solana_", ""));
+      }
+  for (const junk of ["So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]) set.delete(junk);
+  return [...set];
+}
+
+async function scan(mint: string) {
+  const pools = await gt<{ data?: { id: string; attributes: { reserve_in_usd?: string } }[] }>(`/networks/solana/tokens/${mint}/pools?page=1`);
+  const pool = pools?.data?.[0];
+  if (!pool) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const o = await gt<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(
+    `/networks/solana/pools/${pool.id.replace("solana_", "")}/ohlcv/hour?aggregate=1&before_timestamp=${now - (now % 3600)}&limit=${DAYS * 24}&token=base`,
+    86400,
+  );
+  const rows = (o?.data?.attributes?.ohlcv_list ?? []).map((r) => ({ t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: r[5] })).filter((r) => r.c > 0).sort((a, b) => a.t - b.t);
+  if (rows.length < ZONE_H + PUMP_H + 2) return { mint, pool: pool.id, hours: rows.length, events: [], windows: 0, windows_before_pump: 0, sample: [] };
+  const events: { onset_t: number; peak_t: number; pump_x: number; move_usd: number; zone_from: number; zone_to: number; zone_range_x: number; zone_usd: number; close_at_onset: number }[] = [];
+  const used = new Set<number>();
+  const quiet = (i: number) => {
+    const w = rows.slice(i - ZONE_H + 1, i + 1);
+    if (w.length < ZONE_H || w.some((k) => k.t - w[0].t > (ZONE_H + 2) * 3600)) return null; // gaps = dead hours
+    const range = Math.max(...w.map((k) => k.c)) / Math.min(...w.map((k) => k.c));
+    const usd = w.reduce((s, k) => s + k.v, 0);
+    return range <= SIDEWAYS_X && usd >= MIN_ZONE_USD ? { range, usd } : null;
+  };
+  for (let i = ZONE_H; i < rows.length - 1; i++) {
+    if (used.has(i)) continue;
+    const fwd = rows.slice(i + 1, i + 1 + PUMP_H).filter((k) => k.t <= rows[i].t + PUMP_H * 3600);
+    if (!fwd.length) continue;
+    const best = Math.max(...fwd.map((k) => k.c));
+    if (best / rows[i].c < PUMP_X) continue;
+    const pk = i + 1 + fwd.findIndex((k) => k.c === best);
+    const move = rows.slice(i + 1, pk + 1).reduce((s, k) => s + k.v, 0);
+    for (let k = i; k <= pk; k++) used.add(k);
+    const q = move >= PUMP_MIN_USD ? quiet(i) : null;
+    if (q) events.push({ onset_t: rows[i].t, peak_t: rows[pk].t, pump_x: +(best / rows[i].c).toFixed(2), move_usd: Math.round(move), zone_from: rows[i - ZONE_H + 1].t, zone_to: rows[i].t + 3600, zone_range_x: +q.range.toFixed(2), zone_usd: Math.round(q.usd), close_at_onset: rows[i].c });
+    i = pk;
+  }
+  // Every quiet window (the blind population), its forward outcome, and a small random sample.
+  const wins: { zone_from: number; zone_to: number; fwd_x: number }[] = [];
+  for (let i = ZONE_H; i < rows.length - PUMP_H; i++) {
+    if (!quiet(i)) continue;
+    const fwd = rows.slice(i + 1, i + 1 + PUMP_H);
+    wins.push({ zone_from: rows[i - ZONE_H + 1].t, zone_to: rows[i].t + 3600, fwd_x: +(Math.max(...fwd.map((k) => k.c)) / rows[i].c).toFixed(3) });
+  }
+  let r = mint.split("").reduce((s, ch) => (s * 31 + ch.charCodeAt(0)) % 4294967296, 7);
+  const rnd = () => ((r = (r * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  return {
+    mint,
+    pool: pool.id.replace("solana_", ""),
+    hours: rows.length,
+    first_t: rows[0].t,
+    events,
+    windows: wins.length,
+    windows_before_pump: wins.filter((w) => w.fwd_x >= PUMP_X).length,
+    sample: [...wins].sort(() => rnd() - 0.5).slice(0, SAMPLE_PER_COIN),
+  };
+}
+
+async function main() {
+  const done = new Set(existsSync(OUT) ? readFileSync(OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).mint) : []);
+  const coins = (await universe()).filter((m) => !done.has(m));
+  console.log(`universe: ${coins.length + done.size} coins (${done.size} done) · ${DAYS}d hourly GeckoTerminal candles · pump ≥${PUMP_X}x in ${PUMP_H}h after a ${ZONE_H}h quiet zone`);
+  let i = 0;
+  let ev = 0;
+  for (const m of coins) {
+    i++;
+    const s = await scan(m).catch(() => null);
+    if (!s) continue;
+    appendFileSync(OUT, JSON.stringify(s) + "\n");
+    ev += s.events.length;
+    if (i % 25 === 0) console.log(`  ${i}/${coins.length} coins · ${ev} pump zones so far`);
+  }
+  const all = readFileSync(OUT, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const E = all.reduce((s, x) => s + x.events.length, 0);
+  const W = all.reduce((s, x) => s + x.windows, 0);
+  const WP = all.reduce((s, x) => s + x.windows_before_pump, 0);
+  const coinDays = all.reduce((s, x) => s + x.hours / 24, 0);
+  console.log(`done: ${all.length} coins · ${coinDays.toFixed(0)} coin-days · ${E} pre-pump zones from ${all.filter((x) => x.events.length).length} coins · ${W} quiet windows, ${WP} before a ≥${PUMP_X}x (${((WP / Math.max(1, W)) * 100).toFixed(2)}%)`);
+}
+
+if (process.argv[1]?.endsWith("gtzones.ts")) main();
