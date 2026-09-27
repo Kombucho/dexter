@@ -69,7 +69,7 @@ export async function findZones(mint: string, days = 7): Promise<{ zones: Zone[]
   // The LAST `days` of the coin's life (pumps happen at any age), never before creation.
   const cs = await candles(mint, Math.max(created, now - days * 86400), now);
   const close = cs.map((c) => Number(c.close));
-  const usd = cs.map((c) => Number(c.amount));
+  const usd = cs.map((c) => Number(c.volume)); // GMGN kline: volume = USD, amount = token units (docs have it backwards)
   const zoneN = (ZONE_H * 3600) / RES_S;
   const pumpN = (PUMP_H * 3600) / RES_S;
   const zones: Zone[] = [];
@@ -196,7 +196,7 @@ export async function sidewaysWindows(mint: string, days = 7, seed = 1) {
   const now = Math.floor(Date.now() / 1000);
   const cs = await candles(mint, Math.max(created, now - days * 86400), now);
   const close = cs.map((c) => Number(c.close));
-  const usd = cs.map((c) => Number(c.amount));
+  const usd = cs.map((c) => Number(c.volume)); // GMGN kline: volume = USD, amount = token units (docs have it backwards)
   const zoneN = (ZONE_H * 3600) / RES_S;
   const pumpN = (PUMP_H * 3600) / RES_S;
   const all: { zone_from: number; zone_to: number; fwd_x: number; range: number; usd: number }[] = [];

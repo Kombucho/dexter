@@ -78,8 +78,10 @@ export interface Candle {
   close: string;
   high: string;
   low: string;
+  /** USD traded in the candle. Verified 27 Sep 2026: close × amount ≈ volume, so the kline docs (which say the
+   *  opposite) are wrong here. */
   volume: string;
-  /** USD traded in the candle (GMGN's naming: `amount` is USD, `volume` is token units). */
+  /** Token units traded in the candle. */
   amount: string;
 }
 

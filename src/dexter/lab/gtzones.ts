@@ -3,6 +3,7 @@ import path from "node:path";
 import { cache } from "../rpc";
 import { kline, tokenInfo } from "../feeds/gmgn";
 import { onchainMultiple } from "./onchain";
+import { curveAddress } from "../chain/curve";
 
 /**
  * Scale-up: pump zones detected on GMGN hourly candles and CONFIRMED against the pool's own swaps (GMGN alone
@@ -94,7 +95,7 @@ async function hourly(mint: string, from: number, to: number) {
   const out: { t: number; o: number; h: number; l: number; c: number; v: number }[] = [];
   for (let a = from; a < to; a += 96 * 3600) {
     const page = await kline(mint, "1h", a, Math.min(to, a + 96 * 3600)).catch(() => []);
-    for (const k of page) out.push({ t: k.time > 1e12 ? Math.floor(k.time / 1000) : k.time, o: Number(k.open), h: Number(k.high), l: Number(k.low), c: Number(k.close), v: Number(k.amount) });
+    for (const k of page) out.push({ t: k.time > 1e12 ? Math.floor(k.time / 1000) : k.time, o: Number(k.open), h: Number(k.high), l: Number(k.low), c: Number(k.close), v: Number(k.volume) }); // volume = USD
   }
   const seen = new Set<number>();
   return out.filter((k) => k.c > 0 && !seen.has(k.t) && (seen.add(k.t), true)).sort((a, b) => a.t - b.t);
@@ -139,9 +140,11 @@ async function scan(mint: string) {
   }
   let r = mint.split("").reduce((s, ch) => (s * 31 + ch.charCodeAt(0)) % 4294967296, 7);
   const rnd = () => ((r = (r * 1664525 + 1013904223) % 4294967296) / 4294967296);
-  // Ground truth: the pool's own swaps must confirm each pump (≥ VERIFY_X from pre-onset to peak).
+  // Ground truth: the pool's own swaps must confirm each pump (≥ VERIFY_X from pre-onset to peak). Pumps before
+  // migration are checked on the pump.fun bonding curve instead.
+  const curveOf = mint.endsWith("pump") ? await curveAddress(mint).catch(() => null) : null;
   for (const e of events as (typeof events[number] & { onchain_x?: number | null; verified?: boolean; swaps?: number[] })[]) {
-    const m = await onchainMultiple(pool.id, mint, e.onset_t, e.peak_t).catch(() => ({ x: null, swaps_before: 0, swaps_peak: 0 }));
+    const m = await onchainMultiple(pool.id, mint, e.onset_t, e.peak_t, 3600, curveOf, info.migrated_timestamp ?? null).catch(() => ({ x: null, swaps_before: 0, swaps_peak: 0 }));
     e.onchain_x = m.x === null ? null : +m.x.toFixed(2);
     e.swaps = [m.swaps_before, m.swaps_peak];
     e.verified = (m.x ?? 0) >= VERIFY_X && m.swaps_before >= MIN_SIDE_SWAPS && m.swaps_peak >= MIN_SIDE_SWAPS;

@@ -82,7 +82,7 @@ async function peakGmgn(mint: string, createdT: number): Promise<number | null> 
   const [info, candles] = await Promise.all([tokenInfo(mint, "sol", 3600), kline(mint, "15m", createdT - 60, createdT + 24 * 3600)]);
   const supply = Number(info.circulating_supply ?? info.total_supply ?? 0);
   if (!supply || !candles.length) return null;
-  const close = candles.filter((c) => Number(c.amount) >= MIN_CANDLE_USD).reduce((m, c) => Math.max(m, Number(c.close)), 0);
+  const close = candles.filter((c) => Number(c.volume) >= MIN_CANDLE_USD).reduce((m, c) => Math.max(m, Number(c.close)), 0);
   return close > 0 ? close * supply : null;
 }
 

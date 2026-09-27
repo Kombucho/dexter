@@ -79,8 +79,14 @@ const quantile = (xs: number[], q: number) => {
 };
 
 /** On-chain multiple for a pump: median swap price in the hour before onset vs the 90th percentile around the peak. */
-export async function onchainMultiple(pool: string, mint: string, onset: number, peak: number) {
-  const [a, b] = await Promise.all([swapPrices(pool, mint, onset - 3600, onset + 300), swapPrices(pool, mint, peak - 900, peak + 900)]);
+export async function onchainMultiple(pool: string, mint: string, onset: number, peak: number, candleS = 900, curve?: string | null, migratedAt?: number | null) {
+  // A pump before migration happened on the pump.fun bonding curve, not in the pool it later moved to.
+  const venue = (t: number) => (curve && migratedAt && t < migratedAt ? curve : pool);
+  // Peak candles are stamped at their START: the top can be anywhere inside the candle.
+  const [a, b] = await Promise.all([
+    swapPrices(venue(onset), mint, onset - 3600, onset + 300),
+    swapPrices(venue(peak), mint, peak - 900, peak + candleS + 900),
+  ]);
   // The pool's dominant quote: most observations across both windows.
   const count = new Map<string, number>();
   for (const m of [a, b]) for (const [qm, ps] of m) count.set(qm, (count.get(qm) ?? 0) + ps.length);
