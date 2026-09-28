@@ -17,6 +17,7 @@ import { programOwned } from "../dossier";
 import { rpc } from "../../rpc";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, insiderSold, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
+import { sumDeltas } from "./ledger";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
 
 /**
@@ -144,6 +145,7 @@ class Runner {
   openMints: string[] = []; // tokens still inside positions: maintenance must not sell or burn them
   orphanSeen = new Set<string>(); // untracked positions seen last tick
   pmQueue: { p: LivePos; trigger: string }[] = [];
+  trail: string[] | null = null; // signatures sent by the flow in progress (open or close), for the chain ledger
 
   constructor() {
     this.bot = loadKeypair();
@@ -169,7 +171,35 @@ class Runner {
       log({ ev: "simulated", what: b.what, err: s.simulation?.err ?? null, units: s.simulation?.unitsConsumed ?? null, detail: b.detail });
       return `dry:${b.what}`;
     }
-    return send(b, this.bot!, owner, mints);
+    const sig = await send(b, this.bot!, owner, mints);
+    this.trail?.push(sig);
+    return sig;
+  }
+
+  /**
+   * THE CHAIN LEDGER (28 Sep: swordcat's cut was booked +0.023 SOL, the chain says −0.206). A flow's SOL is the sum
+   * of the bot's balance changes in the transactions that flow sent (live/ledger.ts), not two wallet snapshots that
+   * catch whatever else moved in between. Falls back to the snapshot only when a transaction can't be read, and
+   * logs both whenever they disagree.
+   */
+  async chainSol(snapshot: number, what: string, id?: string): Promise<number> {
+    const sigs = this.trail ?? [];
+    this.trail = null;
+    if (DRY || !sigs.length) return snapshot;
+    const chain = await sumDeltas(connection(), sigs, this.pub).catch(() => null);
+    if (chain === null) {
+      log({ ev: "ledger_fallback", what, id, snapshot: +snapshot.toFixed(6), sigs });
+      return snapshot;
+    }
+    if (Math.abs(chain - snapshot) > 0.002) log({ ev: "ledger_mismatch", what, id, chain: +chain.toFixed(6), snapshot: +snapshot.toFixed(6) });
+    return chain;
+  }
+
+  /** SOL that left the wallet for the open in progress (swap + rent + deposit + fees), from its own transactions. */
+  async lockedFor(before: number, id: string): Promise<{ locked: number; sigs: string[] }> {
+    const sigs = [...(this.trail ?? [])];
+    const snapshot = DRY ? 0 : before - (await solBalance(this.pub));
+    return { locked: -(await this.chainSol(-snapshot, "open", id)), sigs };
   }
 
   /**
@@ -197,6 +227,7 @@ class Runner {
           p.pnl = +pnl.toFixed(6);
           st.open = st.open.filter((q) => q !== p);
           st.closed.push(p);
+          if (p.pnl <= BAD_LOSS * p.size) this.pmQueue.push({ p, trigger: `bad_loss_${p.exitReason}` });
           log({ ev: "close", id: p.id, name: p.name, reason: p.exitReason, pnl: p.pnl, held_h: +hours.toFixed(2), sigs: p.sigs });
         }
         continue;
@@ -219,6 +250,7 @@ class Runner {
           p.pnl = +pnl.toFixed(6);
           st.open = st.open.filter((q) => q !== p);
           st.closed.push(p);
+          if (p.pnl <= BAD_LOSS * p.size) this.pmQueue.push({ p, trigger: `bad_loss_${p.exitReason}` });
           log({ ev: "close", id: p.id, name: p.name, reason: p.exitReason, pnl: p.pnl, held_h: +hours.toFixed(2), sigs: p.sigs });
         }
         continue;
@@ -249,6 +281,7 @@ class Runner {
         p.pnl = +pnl.toFixed(6);
         st.open = st.open.filter((q) => q !== p);
         st.closed.push(p);
+        if (p.pnl <= BAD_LOSS * p.size) this.pmQueue.push({ p, trigger: `bad_loss_${p.exitReason}` });
         log({ ev: "close", id: p.id, name: p.name, reason: p.exitReason, pnl: p.pnl, held_h: +hours.toFixed(2), flags, sigs: p.sigs });
       }
     }
@@ -296,13 +329,14 @@ class Runner {
       await this.closeStray(pick.x.address, f.detail.position, mint);
       return;
     }
-    const locked = before - (await solBalance(this.pub));
+    const id = `live:${pick.x.address.slice(0, 6)}:${now}`;
+    const { locked, sigs } = await this.lockedFor(before, id);
     const d = f.detail;
     const p: LivePos = {
-      id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint,
+      id, pool: pick.x.address, position: d.position, name: pick.x.name, mint,
       opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
       entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: LIVE_BINS, binsAbove: d.binsAbove, shape: "spot", peakFeeRate: feeRate30m(pick.x), holders: pick.holders,
-      why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [swapSig], conv,
+      why: { ...pick.f, score: pick.s, gmgn: veto }, sigs, conv,
     };
     st.open.push(p);
     log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, shape: "spot", locked: p.locked, sig: swapSig, score: pick.s, ...pick.f });
@@ -355,14 +389,16 @@ class Runner {
         return;
       }
     }
-    const locked = DRY ? size : before - (await solBalance(this.pub));
+    const id = `live:${pick.x.address.slice(0, 6)}:${now}`;
+    const led = await this.lockedFor(before, id);
+    const locked = DRY ? size : led.locked;
     const d = f.detail;
     const p: LivePos = {
-      id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint,
+      id, pool: pick.x.address, position: d.position, name: pick.x.name, mint,
       opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
       entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: setup.bins, binsAbove: plan.binsAbove, shape: setup.tokenShare === 0 ? "sol" : "spot",
       setup: setup.id, strategy: setup.strategy, tokenShare: setup.tokenShare, peakFeeRate: feeRate30m(pick.x), holders: pick.holders,
-      why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [swapSig, createSig].filter((x): x is string => !!x), conv,
+      why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: DRY ? [swapSig, createSig].filter((x): x is string => !!x) : led.sigs, conv,
     };
     st.open.push(p);
     log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, setup: setup.id, strategy: setup.strategy, token_share: setup.tokenShare, bins: setup.bins, locked: p.locked, sig: swapSig ?? createSig, score: pick.s, ...pick.f });
@@ -399,8 +435,22 @@ class Runner {
       log({ ev: "open_skipped", name: pick.x.name, reason: "insufficient_free_sol", free: +before.toFixed(4), need: +need.toFixed(4) });
       return;
     }
-    if (setup) return this.openSetup(st, pick, setup, size, before, veto, conv, now);
-    if (SHAPE === "spot" && !DRY) return this.openSpot(st, pick, size, before, veto, conv, now);
+    // Every transaction the open sends is collected; an open that doesn't end in a tracked position logs its real
+    // cost (swaps both ways, fees, any rent not refunded), which the per-position books never see otherwise.
+    const n0 = st.open.length;
+    this.trail = [];
+    try {
+      if (setup) await this.openSetup(st, pick, setup, size, before, veto, conv, now);
+      else if (SHAPE === "spot" && !DRY) await this.openSpot(st, pick, size, before, veto, conv, now);
+      else await this.openClassic(st, pick, size, before, veto, conv, now);
+    } finally {
+      if (this.trail?.length && st.open.length === n0) log({ ev: "open_failed_cost", name: pick.x.name, sol: +(await this.chainSol(0, "open_failed")).toFixed(6) });
+      this.trail = null;
+    }
+  }
+
+  /** The original single-shape open (SOL-sided spot, or wide when LIVE_BINS > 69). */
+  async openClassic(st: State, pick: NonNullable<Awaited<ReturnType<typeof pickPool>>["pick"]>, size: number, before: number, veto: Record<string, unknown>, conv: ConvState | undefined, now: number) {
     const wide = LIVE_BINS > 69 ? await openWide(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, LIVE_BINS) : null;
     const b = wide ? wide.create : await openSolSidedSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length });
     if (!DRY) {
@@ -424,12 +474,14 @@ class Runner {
         return;
       }
     }
-    const locked = DRY ? size : before - (await solBalance(this.pub));
+    const id = `live:${pick.x.address.slice(0, 6)}:${now}`;
+    const led = await this.lockedFor(before, id);
+    const locked = DRY ? size : led.locked;
     const d = b.detail as { position: string; minBinId: number; activeBin: number; binStep: number };
     const p: LivePos = {
-      id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint: pick.x.token_x.address,
+      id, pool: pick.x.address, position: d.position, name: pick.x.name, mint: pick.x.token_x.address,
       opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
-      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: wide ? LIVE_BINS : 69, peakFeeRate: feeRate30m(pick.x), holders: pick.holders, why: { ...pick.f, score: pick.s, gmgn: veto, mode: MODE }, sigs: [sig], conv,
+      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: wide ? LIVE_BINS : 69, peakFeeRate: feeRate30m(pick.x), holders: pick.holders, why: { ...pick.f, score: pick.s, gmgn: veto, mode: MODE }, sigs: DRY ? [sig] : led.sigs, conv,
     };
     st.open.push(p);
     log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, locked: p.locked, sig, score: pick.s, ...pick.f });
@@ -442,6 +494,7 @@ class Runner {
       return p.value - p.size - costOf(p.size);
     }
     const before = await solBalance(this.pub);
+    this.trail = [];
     for (const b of await closePosition(p.pool, p.position, this.pub)) p.sigs.push(await this.exec(b, null, [p.mint]));
     const raw = await tokenBalanceRaw(this.pub, p.mint);
     if (raw > 0n) {
@@ -466,7 +519,8 @@ class Runner {
     } catch (e) {
       log({ ev: "maintenance_failed", id: p.id, err: (e as Error).message.slice(0, 200) });
     }
-    return (await solBalance(this.pub)) - before - p.locked;
+    const back = await this.chainSol((await solBalance(this.pub)) - before, "close", p.id);
+    return back - p.locked;
   }
 
   async payout(st: State, now: number) {
@@ -511,7 +565,9 @@ class Runner {
         // Only when seen on two consecutive ticks: a manual test round trip (~1 min) is never mistaken for an orphan.
         if (!this.orphanSeen.has(c.position)) continue;
         log({ ev: "orphan_found", pool: c.pool, position: c.position, totalY: c.totalY, totalX: c.totalX });
+        this.trail = [];
         await this.closeStray(c.pool, c.position, null);
+        log({ ev: "orphan_closed_sol", position: c.position, sol: +(await this.chainSol(0, "orphan")).toFixed(6) });
       }
       this.orphanSeen = seenNow;
     }
@@ -548,6 +604,31 @@ class Runner {
       log({ ev: "daily_stop_reset", equity: st.treasury.equity, note: readFileSync(resetFile, "utf8").trim().slice(0, 200) });
       unlinkSync(resetFile);
       save(st); // persist now: a restart mid-tick (deploy) once undid a reset that was only in memory
+    }
+    // RESTATEMENT (data/lp/RESTATE.json: {"<closed id>" | "_untracked": {"pnl": sol, "note": "why"}}): a closed position's booked P&L
+    // corrected to the chain ledger (28 Sep: swordcat booked +0.023, chain −0.206). Books only: equity is already the
+    // chain's. A restated bad loss gets the post-mortem it missed.
+    const restateFile = path.join(DIR, "RESTATE.json");
+    if (existsSync(restateFile)) {
+      const fix = JSON.parse(readFileSync(restateFile, "utf8")) as Record<string, { pnl: number; note?: string }>;
+      for (const [id, r] of Object.entries(fix)) {
+        // "_untracked": SOL lost outside any tracked position (failed opens, strays), found by reconciling the wallet.
+        if (id === "_untracked") {
+          log({ ev: "untracked_cost", sol: r.pnl, note: r.note });
+          continue;
+        }
+        const p = st.closed.find((q) => q.id === id);
+        if (!p) {
+          log({ ev: "restate_skipped", id, reason: "not a closed position" });
+          continue;
+        }
+        log({ ev: "restate", id, name: p.name, was: p.pnl, pnl: r.pnl, note: r.note });
+        const bad = (p.pnl ?? 0) > BAD_LOSS * p.size && r.pnl <= BAD_LOSS * p.size;
+        p.pnl = r.pnl;
+        if (bad) this.pmQueue.push({ p, trigger: `bad_loss_${p.exitReason}_restated` });
+      }
+      unlinkSync(restateFile);
+      save(st);
     }
     // 3. Treasury risk.
     const risk = riskCheck(st.treasury, unrealized, now);

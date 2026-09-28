@@ -192,6 +192,9 @@ export function summary(): string {
   const liveEv = events("live_log.jsonl");
   const pays = liveEv.filter((e) => e.ev === "payout");
   if (pays.length) lines.push(`💸 paid to you: ${pays.map((e) => sol(e.sol)).join(", ")}`);
+  // SOL spent outside any position (failed opens, reconciled leaks; orphan refunds are only logged): real, but in no position's P&L.
+  const outside = liveEv.filter((e) => e.ev === "open_failed_cost" || e.ev === "untracked_cost");
+  if (outside.length) lines.push(`🧾 outside positions (failed opens, strays): ${sol(outside.reduce((a, e) => a + Number(e.sol ?? 0), 0))} in ${outside.length}`);
   const pms = [...liveEv, ...events("paper_log.jsonl")].filter((e) => e.ev === "postmortem");
   if (pms.length) lines.push(`🔎 post-mortems: ${pms.map((e) => `${e.cause ?? "?"}${typeof e.avoidable === "number" ? ` (avoidable ${Math.round(e.avoidable * 100)}%)` : ""}`).join(", ")}`);
   // Paper leaderboard: which brain would have done best.
