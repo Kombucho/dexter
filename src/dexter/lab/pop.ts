@@ -15,10 +15,16 @@ import { loadCandles, type C } from "./candles";
  * Output: data/lab/pop.csv (one row per window) for lab/rounds.py.
  */
 const LAB = path.join(process.cwd(), "data", "lab");
-const ZONE_H = 6;
-const H = 6;
-const PUMP_X = 3;
-const SIDEWAYS_X = 1.8;
+// Target and zone are parameters (Pedro, 28 Sep: ≥2x and longer horizons are fine targets too).
+const ZONE_H = Number(process.env.ZONE_H ?? 6);
+const H = Number(process.env.H ?? 6);
+const PUMP_X = Number(process.env.PUMP_X ?? 3);
+const SIDEWAYS_X = Number(process.env.SIDEWAYS_X ?? 1.8);
+/** verified: y=1 only for on-chain-confirmed events (gt_zones, 3x/6h only). candle: phantom-resistant candle label,
+ *  the multiple must hold on TWO consecutive hourly closes with ≥ MIN_MOVE_USD traded on the way up; a raw spike
+ *  that fails either test is y=-1 (counted as a failure). lab/labelcheck.ts measures its error rate on-chain. */
+const LABEL = process.env.LABEL ?? "verified";
+const MIN_MOVE_USD = Number(process.env.MIN_MOVE_USD ?? 10_000);
 const MIN_ZONE_USD = 2_000;
 
 const FEATS = [
@@ -156,6 +162,21 @@ function main() {
       const fwd = Math.max(...fwdC.map((k) => k.c)) / cs[i].c;
       let y: number;
       if (fwd < PUMP_X) y = 0;
+      else if (LABEL === "candle") {
+        const j0 = i + 1;
+        let held = 0;
+        let peakJ = j0;
+        for (let j = j0; j < Math.min(cs.length - 1, j0 + fwdC.length); j++) {
+          const m = Math.min(cs[j].c, cs[j + 1].c) / cs[i].c;
+          if (m > held) {
+            held = m;
+            peakJ = j;
+          }
+        }
+        const moveUsd = cs.slice(j0, peakJ + 1).reduce((s2, k) => s2 + k.v, 0);
+        y = held >= PUMP_X && moveUsd >= MIN_MOVE_USD ? 1 : -1;
+        if (y === -1) dropped++;
+      }
       else if (verified.some((o) => o >= cs[i].t && o <= cs[i].t + H * 3600)) y = 1;
       else {
         // Unconfirmed ≥3x: kept as y=-1. rounds.py counts them as FAILURES by default (live, a phantom pump
@@ -170,7 +191,7 @@ function main() {
     }
   }
   writeFileSync(path.join(LAB, process.env.POP_OUT ?? "pop.csv"), lines.join("\n") + "\n");
-  console.log(`population: ${n} quiet windows · ${pos} before a confirmed ≥3x (${((pos / n) * 100).toFixed(3)}%) · ${dropped} unconfirmed ≥3x kept as y=-1 · ${noCandles} coins without candles`);
+  console.log(`population: ${n} quiet windows · ${pos} before a ${LABEL} ≥${PUMP_X}x in ${H}h (zone ${ZONE_H}h) (${((pos / n) * 100).toFixed(3)}%) · ${dropped} spikes/unconfirmed kept as y=-1 · ${noCandles} coins without candles`);
 }
 
 main();
