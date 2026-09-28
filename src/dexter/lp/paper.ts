@@ -6,6 +6,7 @@ import { investigate } from "./postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool, type Features } from "./strategy";
 import { presence } from "./smartlp";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, newConv, type ConvState } from "./conviction";
+import { shapeRange, shapeValue, type SetupId, type Strategy as SetupStrategy } from "./setups";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "./treasury";
 
 /**
@@ -35,7 +36,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction";
+type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction" | "setups";
 interface Pos {
   id: string;
   variant: Variant;
@@ -58,6 +59,11 @@ interface Pos {
   peakFeeRate?: number;
   bins?: number; // range width (default BINS); the smart variant copies the top LPs' 120
   conv?: ConvState; // conviction variant: entry baseline, lower-bin checks, round-trip tracking
+  setup?: SetupId;
+  strategy?: SetupStrategy;
+  tokenShare?: number;
+  binsAbove?: number;
+  shape?: "sol" | "spot";
   closed?: number;
   exitReason?: string;
   pnl?: number;
@@ -66,7 +72,9 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction", "setups"] as const;
+// SETUPS (lp/setups.ts): conviction picking + Jev's phase-aware setup (curve / bid-ask / spot / token-side), 15% × 4,
+// valued with setups.shapeValue (approximate per-shape bin weights).
 // CONVICTION (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, 3 × 30% positions, 180 bins, holds
 // through the lower bins while Jev sees conviction, closes on the round trip back to the top of the range.
 // HIFEE (Pedro, 28 Sep): real positions earn +0.14%/day of capital in 0-1% base-fee pools, +0.85% in 2-5%, +2.77%
@@ -89,6 +97,7 @@ const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
 const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: Math.floor(Date.now() / 1000), ...e }) + "\n");
 
 function valueAt(p: Pos, price: number) {
+  if (p.setup) return shapeValue(p, price).value;
   const n = p.bins ?? BINS;
   const s = p.size / n;
   let v = 0;
@@ -98,7 +107,8 @@ function valueAt(p: Pos, price: number) {
   }
   return v;
 }
-const rangeLow = (p: Pos) => p.entry * (1 + p.binStep / 1e4) ** -(p.bins ?? BINS);
+const rangeLow = (p: Pos) => (p.setup ? (p.tokenShare === 1 ? 0 : shapeRange(p).low) : p.entry * (1 + p.binStep / 1e4) ** -(p.bins ?? BINS));
+const rangeHigh = (p: Pos) => (p.setup ? shapeRange(p).high : p.entry);
 let tickNo = 0;
 const pmQueue: { p: Pos; trigger: string }[] = [];
 
@@ -119,12 +129,12 @@ async function mark(st: State) {
     const price = x.current_price;
     const hours = (Date.now() / 1000 - p.opened) / 3600;
     const dtH = Math.min(1, (Date.now() - st.lastTick) / 3.6e6) || TICK_MS / 3.6e6;
-    const inRange = price <= p.entry && price >= rangeLow(p);
+    const inRange = price <= rangeHigh(p) && price >= (p.setup ? shapeRange(p).low : rangeLow(p));
     p.value = valueAt(p, price);
     if (inRange) p.fees += p.value * feeRate30m(x) * 2 * dtH * FEE_K; // 30m rate → per hour
     p.peakValue = Math.max(p.peakValue, p.value + p.fees);
     const solLeft = [...Array(p.bins ?? BINS).keys()].reduce((a, k) => a + (price < p.entry * (1 + p.binStep / 1e4) ** -(k + 1) ? 0 : p.size / (p.bins ?? BINS)), 0);
-    const tokenShare = p.value > 0 ? Math.max(0, (p.value - solLeft) / p.value) : 0;
+    const tokenShare = p.setup ? (p.value > 0 ? shapeValue(p, price).tokenValue / p.value : 0) : p.value > 0 ? Math.max(0, (p.value - solLeft) / p.value) : 0;
     const pnl = p.value + p.fees - p.size - costOf(p.size, tokenShare);
     const { crash, change_1h } = await crashCheck(p.pool);
     const feeFade = p.entryFeeRate > 0 ? feeRate30m(x) / p.entryFeeRate : 1;
@@ -135,8 +145,8 @@ async function mark(st: State) {
       vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
     };
     // Hard safety exits: never wait for Jev.
-    let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: p.variant === "conviction" ? CONVICTION.MAX_HOLD_H : undefined });
-    if (!reason && p.variant === "conviction") {
+    let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: p.variant === "conviction" || p.variant === "setups" ? CONVICTION.MAX_HOLD_H : undefined });
+    if (!reason && (p.variant === "conviction" || p.variant === "setups")) {
       reason = await convictionStep(p, { x, price, valueWithFees: p.value + p.fees, hours, tickNo }, log);
     } else if (!reason && p.variant === "jev" && hours >= MIN_HOLD_H) {
       const j = await jevClose(state);
@@ -196,7 +206,7 @@ async function mark(st: State) {
 
 async function openNew(st: State) {
   const now0 = Math.floor(Date.now() / 1000);
-  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : {});
+  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : v === "setups" ? { share: 0.15, maxOpen: 4 } : {});
   if (!VARIANTS.some((v) => sizeOf(v) > 0)) return;
   const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
   const now = Math.floor(Date.now() / 1000);
@@ -218,6 +228,20 @@ async function openNew(st: State) {
       const x = cv.c.x;
       st.open.push({ id: `conviction:${x.address.slice(0, 6)}:${now}`, variant: "conviction", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p }, holders: cv.c.holders, bins: CONVICTION.BINS, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)) });
       log({ ev: "open_conviction", name: x.name, pool: x.address, size, jev_p: cv.p });
+    }
+  }
+  if (sizeOf("setups") > 0) {
+    const mine = new Set(st.open.filter((p) => p.variant === "setups").flatMap((p) => [p.pool, p.mint]));
+    const cv = await convictionPick(mine, log, { setups: true });
+    if (cv?.setup) {
+      const su = cv.setup;
+      const size = Math.floor(sizeOf("setups") * su.sizeMult * 1e4) / 1e4;
+      const x = cv.c.x;
+      const binsAbove = su.tokenShare === 0 ? 0 : su.tokenShare === 1 ? su.bins : Math.max(1, Math.round(su.bins * su.tokenShare));
+      if (size >= 0.1) {
+        st.open.push({ id: `setups:${x.address.slice(0, 6)}:${now}`, variant: "setups", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p, setup: su.id, jev_p_setup: cv.pSetup, phase: cv.phase }, holders: cv.c.holders, bins: su.bins, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)), setup: su.id, strategy: su.strategy, tokenShare: su.tokenShare, binsAbove, shape: su.tokenShare === 0 ? "sol" : "spot" });
+        log({ ev: "open_setups", name: x.name, pool: x.address, size, setup: su.id, jev_p: cv.p, jev_p_setup: cv.pSetup });
+      }
     }
   }
   if (sizeOf("hifee") > 0) {

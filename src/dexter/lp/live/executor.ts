@@ -203,6 +203,82 @@ export async function planWideSpot(poolAddr: string, sizeSol: number, bot: Publi
   return { swap, finish, tokenMint };
 }
 
+/**
+ * ONE PLANNER FOR EVERY SETUP (lp/setups.ts): strategy shape (Spot | Curve | BidAsk) × token share × bins.
+ *   tokenShare 0   SOL-only: no swap, `bins` bins from the active bin downward (as openWide)
+ *   tokenShare 1   token-only: swap the whole size, `bins` bins strictly ABOVE the active bin (active+1 ..)
+ *   in between     two-sided: that share swapped, round(bins × share) bins above, the rest below (as planWideSpot)
+ * Phases, each confirmed before the next: swap (if any) → create extended empty position → chunked add. The add
+ * can't be built (let alone simulated) before the position exists: the SDK reads the position account.
+ */
+export type ShapeStrategy = "spot" | "curve" | "bidask";
+const STRATEGY_TYPE = (s: ShapeStrategy) => (s === "curve" ? DLMM.StrategyType.Curve : s === "bidask" ? DLMM.StrategyType.BidAsk : DLMM.StrategyType.Spot);
+
+export async function planPosition(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, shape: { strategy: ShapeStrategy; tokenShare: number; bins: number }) {
+  checkSize(sizeSol, ctx.equitySol, ctx.openCount, { test: ctx.test });
+  const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
+  if (pool.tokenY.publicKey.toBase58() !== WSOL_MINT) throw new GuardError(`pool ${poolAddr}: only SOL-as-Y pools`);
+  const tokenMint = pool.tokenX.publicKey.toBase58();
+  const ts = Math.min(1, Math.max(0, shape.tokenShare));
+  const solLamports = Math.floor(sizeSol * 1e9 * (1 - ts));
+  const tokenLamports = Math.floor(sizeSol * 1e9 * ts);
+  const binsAbove = ts === 0 ? 0 : ts === 1 ? shape.bins : Math.max(1, Math.round(shape.bins * ts));
+  const binsBelow = shape.bins - binsAbove;
+  const swap = tokenLamports > 0 ? await swapSolToToken(tokenMint, String(tokenLamports), bot, 300) : null;
+  const finish = async (tokenRaw: bigint) => {
+    const fresh = await DLMM.create(connection(), new PublicKey(poolAddr));
+    const active = await fresh.getActiveBin();
+    const [minBinId, maxBinId] =
+      ts === 0 ? [active.binId - shape.bins + 1, active.binId] : ts === 1 ? [active.binId + 1, active.binId + shape.bins] : [active.binId - binsBelow, active.binId + binsAbove - 1];
+    const position = Keypair.generate();
+    const createTx: TransactionT = await fresh.createExtendedEmptyPosition(minBinId, maxBinId, position.publicKey, bot);
+    await finalizeLegacy(createTx, bot);
+    const detail = { pool: poolAddr, position: position.publicKey.toBase58(), sizeSol, bins: shape.bins, binsAbove, tokenShare: ts, strategy: shape.strategy, minBinId, maxBinId, activeBin: active.binId, price: active.pricePerToken, binStep: fresh.lbPair.binStep, tokenMint, tokenRaw: tokenRaw.toString(), solLamports };
+    const create: Built = { what: `open_${shape.strategy}_create`, tx: createTx, signers: [position.publicKey.toBase58()], signerKeys: [position], guard: checkTransaction(createTx, bot, null, [tokenMint]), detail };
+    const addLiquidity = async (): Promise<Built[]> => {
+      const again = await DLMM.create(connection(), new PublicKey(poolAddr));
+      const txs: TransactionT[] = await again.addLiquidityByStrategyChunkable({
+        positionPubKey: position.publicKey,
+        totalXAmount: new BN(tokenRaw.toString()),
+        totalYAmount: new BN(solLamports),
+        strategy: { minBinId, maxBinId, strategyType: STRATEGY_TYPE(shape.strategy), ...(ts === 1 ? { singleSidedX: true } : {}) },
+        user: bot,
+        slippage: ADD_SLIPPAGE_PCT,
+      });
+      const out: Built[] = [];
+      for (const [i, tx] of txs.entries()) {
+        await finalizeLegacy(tx, bot);
+        out.push({ what: `open_${shape.strategy}_add_${i + 1}_of_${txs.length}`, tx, signers: [], guard: checkTransaction(tx, bot, null, [tokenMint]), detail });
+      }
+      return out;
+    };
+    return { create, addLiquidity, detail };
+  };
+  return { swap, finish, tokenMint, binsAbove, binsBelow };
+}
+
+/**
+ * One-transaction shape probe (≤ 69 bins, standard position): initialize + add in a single tx, so the WHOLE shape
+ * (strategy type, one-sided X/Y) can be simulated end to end. Used only to verify shapes; live opens use planPosition.
+ */
+export async function probeShape(poolAddr: string, sizeSol: number, actor: PublicKeyT, shape: { strategy: ShapeStrategy; side: "sol" | "token" | "both" }, tokenRaw = 0n, bins = 69): Promise<Built> {
+  const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
+  const active = await pool.getActiveBin();
+  const [minBinId, maxBinId] = shape.side === "sol" ? [active.binId - bins + 1, active.binId] : shape.side === "token" ? [active.binId + 1, active.binId + bins] : [active.binId - Math.floor(bins / 2), active.binId + Math.ceil(bins / 2) - 1];
+  const position = Keypair.generate();
+  const tx: TransactionT = await pool.initializePositionAndAddLiquidityByStrategy({
+    positionPubKey: position.publicKey,
+    totalXAmount: new BN(shape.side === "sol" ? "0" : tokenRaw.toString()),
+    totalYAmount: new BN(shape.side === "token" ? 0 : Math.floor(sizeSol * 1e9)),
+    strategy: { minBinId, maxBinId, strategyType: STRATEGY_TYPE(shape.strategy), ...(shape.side === "token" ? { singleSidedX: true } : {}) },
+    user: actor,
+    slippage: ADD_SLIPPAGE_PCT,
+  });
+  await finalizeLegacy(tx, actor);
+  const tokenMint = pool.tokenX.publicKey.toBase58();
+  return { what: `probe_${shape.strategy}_${shape.side}`, tx, signers: [position.publicKey.toBase58()], signerKeys: [position], guard: checkTransaction(tx, actor, null, [tokenMint]), detail: { minBinId, maxBinId, activeBin: active.binId } };
+}
+
 /** Remove 100% of a position, claim its fees and close it (rent comes back). May take several transactions. */
 export async function closePosition(poolAddr: string, positionAddr: string, owner: PublicKeyT): Promise<Built[]> {
   const pool = await DLMM.create(connection(), new PublicKey(poolAddr));

@@ -3,6 +3,7 @@ import path from "node:path";
 import { buildDossier, jevAsk, summary, type Dossier } from "./dossier";
 import type { Pool } from "./meteora";
 import { features, feeRate30m, vettedCandidates, type Candidate } from "./strategy";
+import { chooseSetup, phaseSignals, SETUPS, type PhaseSignals, type Setup, type SetupId } from "./setups";
 
 /**
  * CONVICTION LP (Pedro, 28 Sep): "Jev should decide, based on the whole data, where to open an LP with high fees;
@@ -65,7 +66,7 @@ function medians(ds: Dossier[]): Record<string, number> {
 }
 
 export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null }
-export interface ConvState { baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null }
+export interface ConvState { baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
 
 const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
@@ -81,8 +82,11 @@ export const baselineOf = (d: Dossier, x: Pool): Baseline => ({
   c72: d.callouts?.c72 ?? null,
 });
 
-/** Jev picks one pool (or none) from full dossiers. */
-export async function convictionPick(held: Set<string>, log: (e: Record<string, unknown>) => void): Promise<{ c: Candidate; d: Dossier; p: number } | null> {
+/**
+ * Jev picks one pool (or none) from full dossiers. With `setups` (LP_SETUPS=1), Jev then picks the SETUP for that
+ * pool from its phase signals (lp/setups.ts); no setup that fits = no open.
+ */
+export async function convictionPick(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { setups?: boolean } = {}): Promise<{ c: Candidate; d: Dossier; p: number; setup?: Setup; pSetup?: number; phase?: PhaseSignals } | null> {
   const cands = await vettedCandidates(held, log, { minBaseFee: CONVICTION.MIN_BASE_FEE, n: CONVICTION.CANDIDATES });
   if (!cands.length) {
     log({ ev: "conviction_pick", result: "no_candidates" });
@@ -115,13 +119,18 @@ export async function convictionPick(held: Set<string>, log: (e: Record<string, 
   const ok = !!chosen && p >= CONVICTION.PICK_MIN;
   log({ ev: "conviction_pick", result: ok ? "open" : chosen ? "below_threshold" : j ? "none" : "jev_unavailable", choice, p_choice: p, probs, choice_probs: j?.answers.pick?.probabilities ?? null, cost: j?.usage?.cost ?? null, dossiers: dossiers.map(compact) });
   if (!ok) return null;
-  return { c: cands.find((c) => c.x.address.slice(0, 6) === chosen!.id)!, d: chosen!, p };
+  const c = cands.find((q) => q.x.address.slice(0, 6) === chosen!.id)!;
+  if (!opts.setups) return { c, d: chosen!, p };
+  const phase = await phaseSignals(c.x, chosen!);
+  const su = await chooseSetup(chosen!, phase, log, p);
+  if (!su) return null;
+  return { c, d: chosen!, p, setup: su.setup, pSetup: su.p, phase };
 }
 
 export const newConv = (b: Baseline | null): ConvState => ({ baseline: b, wasLow: false, minRatio: 1, holdActive: false, lastCheckTick: -1e9, checks: 0, lastPCut: null });
 
 /** The fields a step reads and updates (paper's Pos and the live runner's LivePos both have them). */
-interface PosView { id: string; name: string; entry: number; binStep: number; bins?: number; binsAbove?: number; shape?: "sol" | "spot"; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
+interface PosView { id: string; name: string; entry: number; binStep: number; bins?: number; binsAbove?: number; shape?: "sol" | "spot"; setup?: SetupId; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
 
 /**
  * One conviction step for an open position, after the hard exits. Returns the exit reason or null.
@@ -186,6 +195,18 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // Hold engine: no momentum stop (a quiet pool is not a reason to leave a conviction hold).
   const gain = m.valueWithFees - p.size;
   const peakGain = p.peakValue - p.size;
+  // PULLBACK setup exit (lp/setups.ts): the cheap tokens bought on the dip sold back up: armed once the position is
+  // ≥ +minGain and price is back near the top of the range, then trails (keeps `keep` of the peak gain).
+  const su = p.setup ? SETUPS[p.setup] : null;
+  if (su && su.exit.kind === "pullback") {
+    const ex = su.exit;
+    if (!conv.pullArmed && gain >= ex.minGain * p.size && m.price >= p.entry * ex.topRatio) conv.pullArmed = true;
+    if (conv.pullArmed) {
+      conv.pullPeak = Math.max(conv.pullPeak ?? 0, gain);
+      if (gain < ex.keep * conv.pullPeak) return "pullback_take";
+    }
+    return null;
+  }
   // TAKE PROFIT (Pedro: "profit triggers at 50% at least"): armed once the gain reaches +50% of size, then trails:
   // close when it falls back to +50% or gives back 15% of the peak gain, whichever comes first.
   if (peakGain >= CONVICTION.TAKE_PROFIT * p.size && gain < Math.max(CONVICTION.TAKE_PROFIT * p.size, 0.85 * peakGain)) return "take_profit";
