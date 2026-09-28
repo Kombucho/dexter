@@ -31,6 +31,10 @@ export const CONVICTION = {
   MAX_OPEN: 3,
   MAX_HOLD_H: 96, // round trips take days; the 24h time limit would cut them short
   LOW_RATIO: 0.8,
+  // Out of range ABOVE (price rose past the top bin): the position is all SOL and earns nothing. After this long,
+  // close it (nothing to swap, ~0.0003 SOL) and give the slot back to Jev, which may re-pick the same pool at the
+  // new price. Pedro, 28 Sep: LEVERAGE and GO sat idle above range right after opening.
+  IDLE_ABOVE_MIN: 90,
   TOP_RATIO: 0.98,
 };
 
@@ -60,7 +64,7 @@ function medians(ds: Dossier[]): Record<string, number> {
 }
 
 export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null }
-export interface ConvState { baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null }
+export interface ConvState { baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null }
 
 const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
@@ -131,6 +135,12 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   const lowerHalf = m.price < midPrice || m.valueWithFees < p.size * 0.9;
   if (lowerHalf || ratio <= CONVICTION.LOW_RATIO) conv.wasLow = true;
   if (conv.wasLow && m.price >= p.entry * CONVICTION.TOP_RATIO) return "round_trip";
+  const above = m.price > p.entry * (1 + p.binStep / 1e4);
+  if (!above) conv.aboveSince = null;
+  else {
+    conv.aboveSince ??= Math.floor(Date.now() / 1000);
+    if (Date.now() / 1000 - conv.aboveSince >= CONVICTION.IDLE_ABOVE_MIN * 60) return "out_above_idle";
+  }
   if (lowerHalf) {
     if (m.tickNo - conv.lastCheckTick < CONVICTION.CHECK_EVERY) return null;
     conv.lastCheckTick = m.tickNo;
