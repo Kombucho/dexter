@@ -13,8 +13,8 @@ import { shapeRange, shapeValue, type Setup, type SetupId, type Strategy as Setu
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
 import { get as blGet } from "../blacklist";
-import { topLps } from "../smartlp";
-import { baselineOf, CONVICTION, convictionPick, convictionStep, newConv, type ConvState } from "../conviction";
+import { programOwned } from "../dossier";
+import { baselineOf, CONVICTION, convictionPick, convictionStep, insiderSold, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
 
@@ -181,17 +181,17 @@ class Runner {
     for (const p of [...st.open]) {
       const x = await poolInfo(p.pool).catch(() => null);
       if (!x) continue;
-      // IN PROFIT (Pedro, 28 Sep: signals must follow the decision timeline): the last 2 minutes of flow, labelled.
-      // Smart-side selling (entry top-10 holders, top LPs, blacklisted) of ≥ 1 SOL forces the exit check now instead
-      // of at the next 5-min tick; the exit check then reads the flow since its previous check.
+      // IN PROFIT (Pedro, 28 Sep: signals must follow the decision timeline): insiders' balances vs a minute ago
+      // (entry top-10 people, pools excluded; one RPC call). ≥ 1 SOL sold forces the exit check now instead of at
+      // the next 5-min tick.
       if (x.current_price >= p.entry) {
         if (!p.conv || p.value <= p.size) continue;
-        const flows = await poolFlows(p.pool, p.mint, now - 120, now, { full: true }).catch(() => null);
-        if (!flows) continue;
-        const smart = new Set([...(p.conv.baseline?.top10 ?? []).map((h) => h.owner), ...topLps()]);
-        const smartSold = [...flows.net].filter(([w, d]) => d < 0 && (smart.has(w) || !!blGet(w))).reduce((a, [w]) => a + Math.max(0, flows.solNet.get(w) ?? 0), 0);
-        if (smartSold < 1) continue;
-        log({ ev: "watch", id: p.id, name: p.name, price_vs_entry: +(x.current_price / p.entry).toFixed(3), flags: [`smart_side_sold_${smartSold.toFixed(1)}_sol_2m`] });
+        const ins = await insiderSold(p.conv, p.mint, x.current_price, p.conv.watchUi).catch(() => null);
+        if (!ins) continue;
+        const first = !p.conv.watchUi;
+        p.conv.watchUi = ins.now;
+        if (first || ins.soldSol < 1) continue;
+        log({ ev: "watch", id: p.id, name: p.name, price_vs_entry: +(x.current_price / p.entry).toFixed(3), flags: [`insiders_sold_${ins.soldSol}_sol_1m`] });
         p.conv.lastExitCheckTick = -1e9; // force the exit check now
         const hours = (now - p.opened) / 3600;
         const reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log).catch(() => null);
@@ -207,10 +207,13 @@ class Runner {
         continue;
       }
       if (p.shape !== "spot" && (p.conv?.wasLow ?? false) === false) continue;
-      const flows = await poolFlows(p.pool, p.mint, now - 120, now, { full: true }).catch(() => null);
+      const flows = await poolFlows(p.pool, p.mint, now - 120, now, { full: true, maxPages: 3 }).catch(() => null);
       if (!flows) continue;
       const reserve = Number((x as unknown as { token_x_amount?: number }).token_x_amount ?? 0);
-      const sells = [...flows.net].filter(([, d]) => d < 0).sort((a, b) => a[1] - b[1]);
+      const raw = [...flows.net].filter(([, d]) => d < 0).sort((a, b) => a[1] - b[1]);
+      // AMM pools/vaults (program-owned) aren't sellers: their token balance falls when people BUY through them.
+      const programs = await programOwned(raw.slice(0, 5).map(([w]) => w)).catch(() => new Set<string>());
+      const sells = raw.filter(([w]) => !programs.has(w));
       const banned = sells.filter(([w]) => blGet(w)?.level === "ban").map(([w]) => w);
       const bigDump = reserve > 0 && sells.length > 0 && -sells[0][1] >= reserve * 0.05;
       const lastPrice = p.lastWatchPrice ?? p.entry;

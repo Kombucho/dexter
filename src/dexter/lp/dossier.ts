@@ -40,21 +40,68 @@ export interface Dossier {
   flow_recent?: Record<string, number | boolean> | null;
   callouts: { c24: number; c72: number; x_callers_24h: number; truncated: boolean } | null;
   age_h: number | null;
-  top10: { owner: string; ui: number }[];
+  top10: { owner: string; ui: number; account?: string }[];
   missing: string[];
 }
 
 const pct = (x: number) => +(x * 100).toFixed(3);
 
-/** The 10 largest holders with their balances (owner wallets, not token accounts). */
-export async function topHolderBalances(mint: string): Promise<{ owner: string; ui: number }[]> {
+const SYSTEM = "11111111111111111111111111111111";
+/** Owners that are programs' accounts (AMM pools, vaults, bonding curves), not people. */
+export async function programOwned(owners: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const uniq = [...new Set(owners)];
+  if (!uniq.length) return out;
+  const r = await rpc.call<{ value: ({ owner: string } | null)[] }>("getMultipleAccounts", [uniq, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }]).catch(() => ({ value: [] as ({ owner: string } | null)[] }));
+  uniq.forEach((o, i) => {
+    const a = r.value[i];
+    if (a && a.owner !== SYSTEM) out.add(o);
+  });
+  return out;
+}
+
+/**
+ * The 10 largest PEOPLE holding the token (owner wallets + their token account), with balances. Program-owned
+ * holders are dropped (Pedro, 28 Sep: FROINK's #1 "holder" was its PumpSwap pool; people buying there looked like
+ * a top holder selling 22 SOL).
+ */
+export async function topHolderBalances(mint: string): Promise<{ owner: string; ui: number; account: string }[]> {
   const r = await rpc.call<{ value: { address: string; uiAmount: number | null }[] }>("getTokenLargestAccounts", [mint]).catch(() => ({ value: [] }));
-  const accts = r.value.slice(0, 10);
+  const accts = r.value.slice(0, 20);
   if (!accts.length) return [];
   const m = await rpc
     .call<{ value: ({ data: { parsed?: { info?: { owner?: string } } } } | null)[] }>("getMultipleAccounts", [accts.map((a) => a.address), { encoding: "jsonParsed" }])
     .catch(() => ({ value: [] }));
-  return accts.map((a, i) => ({ owner: m.value[i]?.data?.parsed?.info?.owner ?? a.address, ui: a.uiAmount ?? 0 }));
+  const rows = accts.map((a, i) => ({ owner: m.value[i]?.data?.parsed?.info?.owner ?? a.address, ui: a.uiAmount ?? 0, account: a.address }));
+  const programs = await programOwned(rows.map((h) => h.owner));
+  return rows.filter((h) => !programs.has(h.owner)).slice(0, 10);
+}
+
+/**
+ * Insiders' current balances, read straight from their token accounts: exact, one call, and independent of how busy
+ * the pool is (FROINK: ~2,600 txs/min of arbitrage; scanning trades can't keep up). Closed account = 0.
+ * `resolve` fills token accounts for baselines saved before accounts were stored, and flags program-owned holders.
+ */
+export async function insiderBalances(mint: string, holders: { owner: string; ui: number; account?: string; program?: boolean }[]): Promise<Map<string, number>> {
+  const missing = holders.filter((h) => !h.account && !h.program);
+  if (missing.length) {
+    const programs = await programOwned(missing.map((h) => h.owner));
+    for (const h of missing) {
+      if (programs.has(h.owner)) {
+        h.program = true;
+        continue;
+      }
+      const r = await rpc.call<{ value: { pubkey: string; account: { data: { parsed: { info: { tokenAmount: { uiAmount: number | null } } } } } }[] }>("getTokenAccountsByOwner", [h.owner, { mint }, { encoding: "jsonParsed" }]).catch(() => ({ value: [] }));
+      const best = r.value.sort((a, b) => (b.account.data.parsed.info.tokenAmount.uiAmount ?? 0) - (a.account.data.parsed.info.tokenAmount.uiAmount ?? 0))[0];
+      if (best) h.account = best.pubkey;
+    }
+  }
+  const people = holders.filter((h) => h.account && !h.program);
+  const out = new Map<string, number>();
+  if (!people.length) return out;
+  const r = await rpc.call<{ value: ({ data: { parsed?: { info?: { tokenAmount?: { uiAmount: number | null } } } } } | null)[] }>("getMultipleAccounts", [people.map((h) => h.account!), { encoding: "jsonParsed" }]);
+  people.forEach((h, i) => out.set(h.owner, r.value[i]?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0));
+  return out;
 }
 
 /** pump.fun callouts, ONE page (newest 50), 10s timeout, no retries: a dossier must never stall on it. */
@@ -136,7 +183,7 @@ export async function buildDossier(x: Pool, f: Features, score: number, opts: { 
     opt("top10", topHolderBalances(mint)),
     opt("flow_2h", poolFlows(x.address, mint, now - 2 * 3600, now)),
     opt("callouts", callouts(mint)),
-    opts.recentFrom ? opt("flow_recent", poolFlows(x.address, mint, opts.recentFrom, now, { full: true })) : Promise.resolve(null),
+    opts.recentFrom ? opt("flow_recent", poolFlows(x.address, mint, opts.recentFrom, now, { full: true, maxPages: 5 })) : Promise.resolve(null),
   ]);
   if (load === null && !missing.includes("loading")) missing.push("loading(no read)");
   if (calls === null && !missing.includes("callouts")) missing.push("callouts(unreachable)");

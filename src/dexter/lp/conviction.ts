@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { buildDossier, jevAsk, summary, type Dossier } from "./dossier";
+import { buildDossier, insiderBalances, jevAsk, summary, type Dossier } from "./dossier";
 import type { Pool } from "./meteora";
 import { features, feeRate30m, vettedCandidates, type Candidate } from "./strategy";
 import { chooseSetup, phaseSignals, SETUPS, type PhaseSignals, type Setup, type SetupId } from "./setups";
@@ -72,10 +72,24 @@ function medians(ds: Dossier[]): Record<string, number> {
   return out;
 }
 
-export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null; bundlerPct?: number | null; smartWallets?: number | null; flow?: Record<string, number | boolean> | null }
+export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number; account?: string; program?: boolean }[]; smart: number | null; feeRate: number; c72: number | null; bundlerPct?: number | null; smartWallets?: number | null; flow?: Record<string, number | boolean> | null }
 /** What the previous exit check saw: each check's hard signals are CHANGES since then (Pedro, 28 Sep). */
-export interface ExitSnap { t: number; top10Pct: number | null; smart: number | null; smartWallets: number | null; bundler: number | null }
-export interface ConvState { lastExitCheckTick?: number; exitStreak?: number; exitPrev?: ExitSnap; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
+export interface ExitSnap { t: number; top10Pct: number | null; smart: number | null; smartWallets: number | null; bundler: number | null; insiderUi?: Record<string, number> }
+
+/**
+ * INSIDER SELLING between two reads, from the entry top-10 PEOPLE's balances (program-owned pools excluded):
+ * tokens they hold less of now than at `prev` (default: their entry balances), valued at `price` SOL per token.
+ */
+export async function insiderSold(conv: ConvState, mint: string, price: number, prev?: Record<string, number>) {
+  const hs = conv.baseline?.top10 ?? [];
+  const now = await insiderBalances(mint, hs);
+  const before = prev ?? Object.fromEntries(hs.filter((h) => !h.program).map((h) => [h.owner, h.ui]));
+  let tok = 0;
+  for (const [o, ui] of now) tok += Math.max(0, (before[o] ?? ui) - ui);
+  const entryTotal = hs.filter((h) => !h.program).reduce((a, h) => a + h.ui, 0);
+  return { soldSol: +(tok * price).toFixed(2), soldPctOfEntry: entryTotal > 0 ? +((tok / entryTotal) * 100).toFixed(1) : 0, now: Object.fromEntries(now) };
+}
+export interface ConvState { watchUi?: Record<string, number>; lastExitCheckTick?: number; exitStreak?: number; exitPrev?: ExitSnap; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
 
 const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
@@ -101,13 +115,15 @@ export const baselineOf = (d: Dossier, x: Pool): Baseline => ({
  * state as the change since the previous check (or since entry, for the first check). A sale an hour ago can't keep
  * confirming an exit; the 2-check confirmation needs new evidence both times. Entry-relative deltas stay as context.
  */
-export function exitSignals(s: ReturnType<typeof sinceEntry>, recent: Record<string, number | boolean> | null | undefined, prev: ExitSnap | undefined): string[] {
+export function exitSignals(s: ReturnType<typeof sinceEntry>, recent: Record<string, number | boolean> | null | undefined, prev: ExitSnap | undefined, ins?: { soldSol: number; soldPctOfEntry: number }): string[] {
   if (!s) return [];
   const out: string[] = [];
+  // Insiders (entry top-10 people) by their BALANCES since the previous check: exact, whatever the pool's traffic.
+  if (ins && (ins.soldSol >= 1 || ins.soldPctOfEntry >= 3)) out.push(`insiders_sold_${ins.soldSol}_sol_${ins.soldPctOfEntry}pct_since_last_check`);
   const f = recent;
   if (f) {
-    const smartSold = ["sold_sol_by_top_holders", "sold_sol_by_smart_lps", "sold_sol_by_creator", "sold_sol_by_blacklisted"].reduce((a, k) => a + (Number(f[k]) || 0), 0);
-    if (smartSold >= Math.max(1, 0.1 * (Number(f.sol_sold) || 0))) out.push(`smart_side_sold_${smartSold.toFixed(1)}_sol_in_${f.window_min}min`);
+    const smartSold = ["sold_sol_by_smart_lps", "sold_sol_by_creator", "sold_sol_by_blacklisted"].reduce((a, k) => a + (Number(f[k]) || 0), 0);
+    if (smartSold >= Math.max(1, 0.1 * (Number(f.sol_sold) || 0))) out.push(`smart_lps_creator_blacklisted_sold_${smartSold.toFixed(1)}_sol_in_${f.window_min}min`);
     if (f.creator_selling) out.push("creator_selling");
     if (Number(f.banned_selling) > 0) out.push("blacklisted_selling");
   }
@@ -115,7 +131,6 @@ export function exitSignals(s: ReturnType<typeof sinceEntry>, recent: Record<str
   if (p.smart && s.smart_lps_now !== null && s.smart_lps_now < p.smart) out.push(`smart_lps_${p.smart}_to_${s.smart_lps_now}`);
   if (p.smartWallets && s.smart_wallets_now !== null && s.smart_wallets_now < 0.9 * p.smartWallets) out.push(`smart_wallets_${p.smartWallets}_to_${s.smart_wallets_now}`);
   if (p.bundler && p.bundler > 0.02 && s.bundler_pct_now !== null && s.bundler_pct_now < 0.7 * p.bundler) out.push("bundlers_stopped_pushing");
-  if (p.top10Pct !== null && s.entry_top10_balance_change_pct !== null && s.entry_top10_balance_change_pct - p.top10Pct <= -3) out.push(`top10_sold_${(p.top10Pct - s.entry_top10_balance_change_pct).toFixed(1)}pct_more`);
   return out;
 }
 
@@ -125,11 +140,12 @@ const snapOf = (s: ReturnType<typeof sinceEntry>): ExitSnap => ({ t: Math.floor(
 function sinceEntry(d: Dossier, b: Baseline | null, x: Pool, hours: number) {
   if (!b) return null;
   const top10Now = new Map(d.top10.map((h) => [h.owner, h.ui]));
-  const top10Entry = b.top10.reduce((a, h) => a + h.ui, 0);
+  const people = b.top10.filter((h) => !h.program);
+  const top10Entry = people.reduce((a, h) => a + h.ui, 0);
   return {
     hours_since_entry: +hours.toFixed(1),
     holders_change_pct: b.holders && d.holders?.count ? +(((Number(d.holders.count) - b.holders) / b.holders) * 100).toFixed(1) : null,
-    entry_top10_balance_change_pct: b.top10.length ? +(((b.top10.reduce((a, h) => a + (top10Now.get(h.owner) ?? 0), 0) - top10Entry) / Math.max(1, top10Entry)) * 100).toFixed(1) : null,
+    entry_top10_balance_change_pct: people.length ? +(((people.reduce((a, h) => a + (top10Now.get(h.owner) ?? 0), 0) - top10Entry) / Math.max(1, top10Entry)) * 100).toFixed(1) : null,
     smart_lps_entry: b.smart,
     smart_lps_now: d.smart_lps,
     smart_wallets_entry: b.smartWallets ?? null,
@@ -192,7 +208,7 @@ export async function convictionPick(held: Set<string>, log: (e: Record<string, 
 export const newConv = (b: Baseline | null): ConvState => ({ baseline: b, wasLow: false, minRatio: 1, holdActive: false, lastCheckTick: -1e9, checks: 0, lastPCut: null });
 
 /** The fields a step reads and updates (paper's Pos and the live runner's LivePos both have them). */
-interface PosView { id: string; name: string; entry: number; binStep: number; bins?: number; binsAbove?: number; shape?: "sol" | "spot"; setup?: SetupId; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
+interface PosView { id: string; name: string; mint?: string; entry: number; binStep: number; bins?: number; binsAbove?: number; shape?: "sol" | "spot"; setup?: SetupId; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
 
 /**
  * One conviction step for an open position, after the hard exits. Returns the exit reason or null.
@@ -257,13 +273,14 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from, entryHolders: conv.baseline?.top10.map((h) => h.owner) });
     const since = sinceEntry(d, conv.baseline, m.x, m.hours);
     const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
-    const hard = exitSignals(since, d.flow_recent, conv.exitPrev);
-    conv.exitPrev = snapOf(since);
+    const ins = p.mint ? await insiderSold(conv, p.mint, m.price, conv.exitPrev?.insiderUi).catch(() => undefined) : undefined;
+    const hard = exitSignals(since, d.flow_recent, conv.exitPrev, ins);
+    conv.exitPrev = { ...snapOf(since), insiderUi: ins?.now ?? conv.exitPrev?.insiderUi };
     if (!hard.length) {
       conv.exitStreak = 0;
       log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "hold(no_hard_signal)", position, flow_recent: d.flow_recent, since_entry: since, cost: 0 });
     } else {
-    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, hard_signals: hard, flow_since_last_check: d.flow_recent, since_entry: since, dossier_now: compact(d) }, {
+    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, hard_signals: hard, insiders_since_last_check: ins ? { sold_sol: ins.soldSol, sold_pct_of_entry_holdings: ins.soldPctOfEntry } : null, flow_since_last_check: d.flow_recent, since_entry: since, dossier_now: compact(d) }, {
       exit: {
         type: "noul",
         instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. `hard_signals` lists the FRESH smart-side evidence since the previous check (flow_since_last_check covers only those minutes; holder/smart/bundler changes are since the previous check): insiders/smart LPs/creator/blacklisted selling, smart money or bundlers leaving. Judge whether it is strong enough to end the move NOW; the 2h flow and since-entry deltas are background, not new evidence. Retail selling, a flat price and fading fees are context only: memecoins chop and come back, and leaving a good pool early for a thin profit is a real cost. Exit only if the smart side is clearly leaving.",
