@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { lpOwners, pools, WSOL } from "../meteora";
-import { closePosition, connection, getPositions, openSolSidedSpot, openWide, simulate, swapTokenToSol, type Built } from "./executor";
+import { closePosition, connection, getPositions, openSolSidedSpot, openWide, planWideSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { botPubkey, generate, loadKeypair, ownerAddress } from "./wallet";
 import { send } from "./send";
 import { TEST_MAX_SOL } from "./guard";
@@ -85,7 +85,32 @@ async function main() {
     const bal = async () => (await c.getBalance(bot, "confirmed")) / 1e9;
     const before = await bal();
     console.log(`test-roundtrip on ${pool} · ${TEST_MAX_SOL} SOL · bot ${bot.toBase58()} · balance ${before} SOL · ${sendIt ? "SENDING" : "simulate only"}`);
-    console.log(`range ${bins} bins`);
+    console.log(`range ${bins} bins${a.includes("--spot") ? " · TWO-SIDED spot" : ""}`);
+    if (a.includes("--spot")) {
+      const plan = await planWideSpot(pool, TEST_MAX_SOL, bot, { equitySol: before, openCount: 0, test: true }, bins);
+      if (!sendIt) return show(await simulate(plan.swap));
+      const kp = loadKeypair();
+      if (!kp) throw new Error("no bot keypair loaded (DEXTER_BOT_KEYFILE)");
+      const owner = ownerAddress();
+      console.log(`swap SOL→token: https://solscan.io/tx/${await send(plan.swap, kp, owner, [plan.tokenMint])}`);
+      await new Promise((r) => setTimeout(r, 5_000));
+      const accts = await c.getParsedTokenAccountsByOwner(bot, { mint: new PublicKey(plan.tokenMint) });
+      const tokenRaw = accts.value.reduce((s2, x) => s2 + BigInt(x.account.data.parsed.info.tokenAmount.amount), 0n);
+      console.log(`token received: ${tokenRaw} raw · balance ${await bal()} SOL`);
+      const f = await plan.finish(tokenRaw);
+      console.log(`create: https://solscan.io/tx/${await send(f.create, kp, owner, [plan.tokenMint])}`);
+      for (const b of await f.addLiquidity()) console.log(`${b.what}: https://solscan.io/tx/${await send(b, kp, owner, [plan.tokenMint])}`);
+      await new Promise((r) => setTimeout(r, 15_000));
+      const mine = (await getPositions(bot)).filter((p) => p.position === f.detail.position);
+      console.log(`test position found: ${mine.length} · ${JSON.stringify(mine[0] ?? {}).slice(0, 200)} · balance ${await bal()} SOL`);
+      for (const p of mine) for (const b of await closePosition(pool, p.position, bot)) console.log(`closed: https://solscan.io/tx/${await send(b, kp, owner, [plan.tokenMint])}`);
+      await new Promise((r) => setTimeout(r, 10_000));
+      const left = (await c.getParsedTokenAccountsByOwner(bot, { mint: new PublicKey(plan.tokenMint) })).value.reduce((s2, x) => s2 + BigInt(x.account.data.parsed.info.tokenAmount.amount), 0n);
+      if (left > 0n) console.log(`swapped leftover: https://solscan.io/tx/${await send(await swapTokenToSol(plan.tokenMint, left.toString(), bot), kp, owner, [plan.tokenMint])}`);
+      const after = await bal();
+      console.log(`DONE · balance ${before} → ${after} SOL · round-trip cost ${(before - after).toFixed(6)} SOL (swaps both ways + fees + unrecovered rent)`);
+      return;
+    }
     const wide = bins > 69 ? await openWide(pool, TEST_MAX_SOL, bot, { equitySol: before, openCount: 0, test: true }, bins) : null;
     const open = wide ? wide.create : await openSolSidedSpot(pool, TEST_MAX_SOL, bot, { equitySol: before, openCount: 0, test: true }, bins);
     if (!sendIt) return show(await simulate(open));

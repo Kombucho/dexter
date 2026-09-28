@@ -127,6 +127,72 @@ export async function openWide(poolAddr: string, sizeSol: number, bot: PublicKey
   return { create, addLiquidity, detail };
 }
 
+/** SOL → token through Jupiter (the token half of a two-sided position). Same caps and mint checks as the sell side. */
+export async function swapSolToToken(mint: string, lamports: string, bot: PublicKeyT, slippageBps = 100): Promise<Built> {
+  if (slippageBps > MAX_SLIPPAGE_BPS) throw new GuardError(`slippage ${slippageBps} bps > cap ${MAX_SLIPPAGE_BPS}`);
+  const q = await (await fetch(`${JUP}/quote?inputMint=${WSOL_MINT}&outputMint=${mint}&amount=${lamports}&slippageBps=${slippageBps}`, { signal: AbortSignal.timeout(20_000) })).json();
+  if (q.error || !q.outAmount) throw new Error(`jupiter quote: ${JSON.stringify(q).slice(0, 200)}`);
+  if (q.inputMint !== WSOL_MINT || q.outputMint !== mint) throw new GuardError(`jupiter quote mints ${q.inputMint}→${q.outputMint} don't match SOL→${mint}`);
+  const s = await (
+    await fetch(`${JUP}/swap`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ quoteResponse: q, userPublicKey: bot.toBase58(), wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true, prioritizationFeeLamports: "auto" }),
+      signal: AbortSignal.timeout(20_000),
+    })
+  ).json();
+  if (!s.swapTransaction) throw new Error(`jupiter swap: ${JSON.stringify(s).slice(0, 200)}`);
+  const tx = VersionedTransaction.deserialize(Buffer.from(s.swapTransaction, "base64"));
+  return { what: "swap_sol_to_token", tx, signers: [], guard: checkTransaction(tx, bot, null, [mint]), detail: { mint, lamports, outRaw: q.outAmount, priceImpactPct: q.priceImpactPct } };
+}
+
+/**
+ * TWO-SIDED SPOT (Pedro, 28 Sep: "the model was built to open spot positions, not SOL only: pick if the price comes
+ * up or down and close on profit"). The loading model predicts pumps; a SOL-only range below price earns nothing on
+ * the way up. Here half the size is swapped to the token, and a `bins`-wide range is centred on the active bin: the
+ * token half sells into a pump (fees + profit), the SOL half buys a dip. Three phases, each confirmed before the next:
+ *   swap    SOL → token for half the size
+ *   create  extended empty position centred on the (fresh) active bin
+ *   add     chunked add-liquidity with the token actually received + the SOL half
+ */
+export async function planWideSpot(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, bins: number) {
+  checkSize(sizeSol, ctx.equitySol, ctx.openCount, { test: ctx.test });
+  const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
+  if (pool.tokenY.publicKey.toBase58() !== WSOL_MINT) throw new GuardError(`pool ${poolAddr}: two-sided spot only for SOL-as-Y pools`);
+  const tokenMint = pool.tokenX.publicKey.toBase58();
+  const half = Math.floor((sizeSol * 1e9) / 2);
+  const swap = await swapSolToToken(tokenMint, String(half), bot);
+  const finish = async (tokenRaw: bigint) => {
+    const fresh = await DLMM.create(connection(), new PublicKey(poolAddr));
+    const active = await fresh.getActiveBin();
+    const [minBinId, maxBinId] = [active.binId - Math.floor(bins / 2), active.binId + Math.ceil(bins / 2) - 1];
+    const position = Keypair.generate();
+    const createTx: TransactionT = await fresh.createExtendedEmptyPosition(minBinId, maxBinId, position.publicKey, bot);
+    await finalizeLegacy(createTx, bot);
+    const detail = { pool: poolAddr, position: position.publicKey.toBase58(), sizeSol, bins, shape: "spot_two_sided", minBinId, maxBinId, activeBin: active.binId, price: active.pricePerToken, binStep: fresh.lbPair.binStep, tokenMint, tokenRaw: tokenRaw.toString(), solLamports: half };
+    const create: Built = { what: "open_spot_create", tx: createTx, signers: [position.publicKey.toBase58()], signerKeys: [position], guard: checkTransaction(createTx, bot, null, [tokenMint]), detail };
+    const addLiquidity = async (): Promise<Built[]> => {
+      const again = await DLMM.create(connection(), new PublicKey(poolAddr));
+      const txs: TransactionT[] = await again.addLiquidityByStrategyChunkable({
+        positionPubKey: position.publicKey,
+        totalXAmount: new BN(tokenRaw.toString()),
+        totalYAmount: new BN(half),
+        strategy: { minBinId, maxBinId, strategyType: DLMM.StrategyType.Spot },
+        user: bot,
+        slippage: 1,
+      });
+      const out: Built[] = [];
+      for (const [i, tx] of txs.entries()) {
+        await finalizeLegacy(tx, bot);
+        out.push({ what: `open_spot_add_${i + 1}_of_${txs.length}`, tx, signers: [], guard: checkTransaction(tx, bot, null, [tokenMint]), detail });
+      }
+      return out;
+    };
+    return { create, addLiquidity, detail };
+  };
+  return { swap, finish, tokenMint };
+}
+
 /** Remove 100% of a position, claim its fees and close it (rent comes back). May take several transactions. */
 export async function closePosition(poolAddr: string, positionAddr: string, owner: PublicKeyT): Promise<Built[]> {
   const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
