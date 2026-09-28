@@ -32,7 +32,11 @@ export const CONVICTION = {
   MAX_OPEN: 3,
   MAX_HOLD_H: 336, // hold engine: up to 14 days
   TAKE_PROFIT: 0.5, // Pedro: profit triggers at +50% at least
-  EXIT_MIN: 0.6, // in-profit signal exit: Jev P(exit) bar
+  // Pedro, 28 Sep ("we just killed possible more profits again"): OP was closed at +1.1% on retail selling + fee fade
+  // alone. A thin-profit exit now needs (1) a HARD smart-side signal in the data (exitSignals), (2) Jev ≥ EXIT_MIN
+  // (3) on EXIT_CONFIRM consecutive checks. Retail flow, flat price and fading fees are context, never a trigger.
+  EXIT_MIN: 0.7, // in-profit signal exit: Jev P(exit) bar
+  EXIT_CONFIRM: 2, // consecutive checks at/above the bar
   EXIT_MIN_GAIN: 0.003, // "thin profit" floor: at least +0.3% so the close + swap back doesn't turn it into a loss
   EXIT_CHECK_EVERY: 1, // ticks (5 min)
   LOW_RATIO: 0.8,
@@ -69,7 +73,7 @@ function medians(ds: Dossier[]): Record<string, number> {
 }
 
 export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null; bundlerPct?: number | null; smartWallets?: number | null; flow?: Record<string, number | boolean> | null }
-export interface ConvState { lastExitCheckTick?: number; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
+export interface ConvState { lastExitCheckTick?: number; exitStreak?: number; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
 
 const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
@@ -87,6 +91,27 @@ export const baselineOf = (d: Dossier, x: Pool): Baseline => ({
   smartWallets: (d.holders?.smart_wallets as number | null) ?? null,
   flow: d.flow_2h,
 });
+
+/**
+ * HARD exit signals: the only evidence that may close a position in profit before take-profit. Each is a concrete,
+ * sized fact about insiders/smart money/bundlers, measured against entry where an entry baseline exists.
+ */
+export function exitSignals(s: ReturnType<typeof sinceEntry>): string[] {
+  if (!s) return [];
+  const out: string[] = [];
+  const f = s.flow_2h_now as Record<string, number | boolean> | null;
+  if (f) {
+    const smartSold = ["sold_sol_by_top_holders", "sold_sol_by_smart_lps", "sold_sol_by_creator", "sold_sol_by_blacklisted"].reduce((a, k) => a + (Number(f[k]) || 0), 0);
+    if (smartSold >= Math.max(2, 0.1 * (Number(f.sol_sold) || 0))) out.push(`smart_side_sold_${smartSold.toFixed(1)}_sol`);
+    if (f.creator_selling) out.push("creator_selling");
+    if (Number(f.banned_selling) > 0) out.push("blacklisted_selling");
+  }
+  if (s.smart_lps_entry && s.smart_lps_now !== null && s.smart_lps_now < s.smart_lps_entry) out.push(`smart_lps_${s.smart_lps_entry}_to_${s.smart_lps_now}`);
+  if (s.smart_wallets_entry && s.smart_wallets_now !== null && s.smart_wallets_now < 0.7 * s.smart_wallets_entry) out.push("smart_wallets_down_30pct");
+  if (s.bundler_pct_entry && s.bundler_pct_entry > 0.02 && s.bundler_pct_now !== null && s.bundler_pct_now < 0.5 * s.bundler_pct_entry) out.push("bundlers_stopped_pushing");
+  if (s.entry_top10_balance_change_pct !== null && s.entry_top10_balance_change_pct <= -10) out.push(`top10_sold_${-s.entry_top10_balance_change_pct}pct`);
+  return out;
+}
 
 /** What changed since entry: the evidence for both the lower-bin cut and the in-profit exit. */
 function sinceEntry(d: Dossier, b: Baseline | null, x: Pool, hours: number) {
@@ -221,15 +246,23 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const d = await buildDossier(m.x, await features(m.x), 0);
     const since = sinceEntry(d, conv.baseline, m.x, m.hours);
     const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
-    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, since_entry: since, dossier_now: compact(d) }, {
+    const hard = exitSignals(since);
+    if (!hard.length) {
+      conv.exitStreak = 0;
+      log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "hold(no_hard_signal)", position, since_entry: since, cost: 0 });
+    } else {
+    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, hard_signals: hard, since_entry: since, dossier_now: compact(d) }, {
       exit: {
         type: "noul",
-        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. But for a memecoin FLAT is weakness, not neutral (Pedro): a healthy position needs buyers clearly dominating in SOL; balanced or fading net SOL buying after entry means nobody is pushing and the next move is usually down, so lean toward EXIT when in profit. Hold only if buying pressure is still clearly positive.",
+        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. `hard_signals` lists the concrete smart-side evidence found (insiders/smart LPs/creator/blacklisted selling, smart money or bundlers leaving vs entry): judge whether it is strong enough to end the move. Retail selling, a flat price and fading fees are context only: memecoins chop and come back, and leaving a good pool early for a thin profit is a real cost. Exit only if the smart side is clearly leaving.",
       },
     });
     const pExit = j?.answers.exit?.noul ?? null;
-    log({ ev: "exit_check", id: p.id, name: p.name, p_exit: pExit, verdict: pExit !== null && pExit >= CONVICTION.EXIT_MIN ? "exit" : "hold", position, since_entry: since, cost: j?.usage?.cost ?? null });
-    if (pExit !== null && pExit >= CONVICTION.EXIT_MIN) return `signal_exit_${pExit.toFixed(2)}`;
+    conv.exitStreak = pExit !== null && pExit >= CONVICTION.EXIT_MIN ? (conv.exitStreak ?? 0) + 1 : 0;
+    const out = conv.exitStreak >= CONVICTION.EXIT_CONFIRM;
+    log({ ev: "exit_check", id: p.id, name: p.name, p_exit: pExit, hard_signals: hard, streak: conv.exitStreak, verdict: out ? "exit" : "hold", position, since_entry: since, cost: j?.usage?.cost ?? null });
+    if (out) return `signal_exit_${pExit!.toFixed(2)}`;
+    }
   }
   // PULLBACK setup exit (lp/setups.ts): the cheap tokens bought on the dip sold back up: armed once the position is
   // ≥ +minGain and price is back near the top of the range, then trails (keeps `keep` of the peak gain).
