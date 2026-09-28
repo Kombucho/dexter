@@ -13,6 +13,7 @@ import { shapeRange, shapeValue, type Setup, type SetupId, type Strategy as Setu
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
 import { get as blGet } from "../blacklist";
+import { topLps } from "../smartlp";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
@@ -178,9 +179,34 @@ class Runner {
   async watch(st: State) {
     const now = Math.floor(Date.now() / 1000);
     for (const p of [...st.open]) {
-      if (p.shape !== "spot" && (p.conv?.wasLow ?? false) === false) continue;
       const x = await poolInfo(p.pool).catch(() => null);
-      if (!x || x.current_price >= p.entry) continue;
+      if (!x) continue;
+      // IN PROFIT (Pedro, 28 Sep: signals must follow the decision timeline): the last 2 minutes of flow, labelled.
+      // Smart-side selling (entry top-10 holders, top LPs, blacklisted) of ≥ 1 SOL forces the exit check now instead
+      // of at the next 5-min tick; the exit check then reads the flow since its previous check.
+      if (x.current_price >= p.entry) {
+        if (!p.conv || p.value <= p.size) continue;
+        const flows = await poolFlows(p.pool, p.mint, now - 120, now).catch(() => null);
+        if (!flows) continue;
+        const smart = new Set([...(p.conv.baseline?.top10 ?? []).map((h) => h.owner), ...topLps()]);
+        const smartSold = [...flows.net].filter(([w, d]) => d < 0 && (smart.has(w) || !!blGet(w))).reduce((a, [w]) => a + Math.max(0, flows.solNet.get(w) ?? 0), 0);
+        if (smartSold < 1) continue;
+        log({ ev: "watch", id: p.id, name: p.name, price_vs_entry: +(x.current_price / p.entry).toFixed(3), flags: [`smart_side_sold_${smartSold.toFixed(1)}_sol_2m`] });
+        p.conv.lastExitCheckTick = -1e9; // force the exit check now
+        const hours = (now - p.opened) / 3600;
+        const reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log).catch(() => null);
+        if (reason) {
+          const pnl = await this.closeFlow(p, `${reason}_watch`);
+          p.closed = Math.floor(Date.now() / 1000);
+          p.exitReason = `${reason}_watch`;
+          p.pnl = +pnl.toFixed(6);
+          st.open = st.open.filter((q) => q !== p);
+          st.closed.push(p);
+          log({ ev: "close", id: p.id, name: p.name, reason: p.exitReason, pnl: p.pnl, held_h: +hours.toFixed(2), sigs: p.sigs });
+        }
+        continue;
+      }
+      if (p.shape !== "spot" && (p.conv?.wasLow ?? false) === false) continue;
       const flows = await poolFlows(p.pool, p.mint, now - 120, now).catch(() => null);
       if (!flows) continue;
       const reserve = Number((x as unknown as { token_x_amount?: number }).token_x_amount ?? 0);

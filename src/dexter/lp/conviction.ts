@@ -73,7 +73,9 @@ function medians(ds: Dossier[]): Record<string, number> {
 }
 
 export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null; bundlerPct?: number | null; smartWallets?: number | null; flow?: Record<string, number | boolean> | null }
-export interface ConvState { lastExitCheckTick?: number; exitStreak?: number; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
+/** What the previous exit check saw: each check's hard signals are CHANGES since then (Pedro, 28 Sep). */
+export interface ExitSnap { t: number; top10Pct: number | null; smart: number | null; smartWallets: number | null; bundler: number | null }
+export interface ConvState { lastExitCheckTick?: number; exitStreak?: number; exitPrev?: ExitSnap; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
 
 const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
@@ -93,25 +95,31 @@ export const baselineOf = (d: Dossier, x: Pool): Baseline => ({
 });
 
 /**
- * HARD exit signals: the only evidence that may close a position in profit before take-profit. Each is a concrete,
- * sized fact about insiders/smart money/bundlers, measured against entry where an entry baseline exists.
+ * HARD exit signals: the only evidence that may close a position in profit before take-profit. Concrete, sized facts
+ * about insiders/smart money/bundlers, and all of them FRESH (Pedro, 28 Sep: "if a decision is made every few minutes,
+ * the signals should cover those minutes"): selling is read from the flow since the previous check, holder/smart/bundler
+ * state as the change since the previous check (or since entry, for the first check). A sale an hour ago can't keep
+ * confirming an exit; the 2-check confirmation needs new evidence both times. Entry-relative deltas stay as context.
  */
-export function exitSignals(s: ReturnType<typeof sinceEntry>): string[] {
+export function exitSignals(s: ReturnType<typeof sinceEntry>, recent: Record<string, number | boolean> | null | undefined, prev: ExitSnap | undefined): string[] {
   if (!s) return [];
   const out: string[] = [];
-  const f = s.flow_2h_now as Record<string, number | boolean> | null;
+  const f = recent;
   if (f) {
     const smartSold = ["sold_sol_by_top_holders", "sold_sol_by_smart_lps", "sold_sol_by_creator", "sold_sol_by_blacklisted"].reduce((a, k) => a + (Number(f[k]) || 0), 0);
-    if (smartSold >= Math.max(2, 0.1 * (Number(f.sol_sold) || 0))) out.push(`smart_side_sold_${smartSold.toFixed(1)}_sol`);
+    if (smartSold >= Math.max(1, 0.1 * (Number(f.sol_sold) || 0))) out.push(`smart_side_sold_${smartSold.toFixed(1)}_sol_in_${f.window_min}min`);
     if (f.creator_selling) out.push("creator_selling");
     if (Number(f.banned_selling) > 0) out.push("blacklisted_selling");
   }
-  if (s.smart_lps_entry && s.smart_lps_now !== null && s.smart_lps_now < s.smart_lps_entry) out.push(`smart_lps_${s.smart_lps_entry}_to_${s.smart_lps_now}`);
-  if (s.smart_wallets_entry && s.smart_wallets_now !== null && s.smart_wallets_now < 0.7 * s.smart_wallets_entry) out.push("smart_wallets_down_30pct");
-  if (s.bundler_pct_entry && s.bundler_pct_entry > 0.02 && s.bundler_pct_now !== null && s.bundler_pct_now < 0.5 * s.bundler_pct_entry) out.push("bundlers_stopped_pushing");
-  if (s.entry_top10_balance_change_pct !== null && s.entry_top10_balance_change_pct <= -10) out.push(`top10_sold_${-s.entry_top10_balance_change_pct}pct`);
+  const p = prev ?? { t: 0, top10Pct: 0, smart: s.smart_lps_entry, smartWallets: s.smart_wallets_entry, bundler: s.bundler_pct_entry };
+  if (p.smart && s.smart_lps_now !== null && s.smart_lps_now < p.smart) out.push(`smart_lps_${p.smart}_to_${s.smart_lps_now}`);
+  if (p.smartWallets && s.smart_wallets_now !== null && s.smart_wallets_now < 0.9 * p.smartWallets) out.push(`smart_wallets_${p.smartWallets}_to_${s.smart_wallets_now}`);
+  if (p.bundler && p.bundler > 0.02 && s.bundler_pct_now !== null && s.bundler_pct_now < 0.7 * p.bundler) out.push("bundlers_stopped_pushing");
+  if (p.top10Pct !== null && s.entry_top10_balance_change_pct !== null && s.entry_top10_balance_change_pct - p.top10Pct <= -3) out.push(`top10_sold_${(p.top10Pct - s.entry_top10_balance_change_pct).toFixed(1)}pct_more`);
   return out;
 }
+
+const snapOf = (s: ReturnType<typeof sinceEntry>): ExitSnap => ({ t: Math.floor(Date.now() / 1000), top10Pct: s?.entry_top10_balance_change_pct ?? null, smart: s?.smart_lps_now ?? null, smartWallets: s?.smart_wallets_now ?? null, bundler: s?.bundler_pct_now ?? null });
 
 /** What changed since entry: the evidence for both the lower-bin cut and the in-profit exit. */
 function sinceEntry(d: Dossier, b: Baseline | null, x: Pool, hours: number) {
@@ -243,24 +251,28 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // whether the move is over; at P(exit) ≥ EXIT_MIN it closes with whatever profit there is.
   if (gain > CONVICTION.EXIT_MIN_GAIN * p.size && m.tickNo - (conv.lastExitCheckTick ?? -1e9) >= CONVICTION.EXIT_CHECK_EVERY) {
     conv.lastExitCheckTick = m.tickNo;
-    const d = await buildDossier(m.x, await features(m.x), 0);
+    // Window = since the previous exit check (first check: last 5 min), clamped to 2..15 min.
+    const nowS = Math.floor(Date.now() / 1000);
+    const from = Math.min(nowS - 120, Math.max(nowS - 900, conv.exitPrev?.t ?? nowS - 300));
+    const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from });
     const since = sinceEntry(d, conv.baseline, m.x, m.hours);
     const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
-    const hard = exitSignals(since);
+    const hard = exitSignals(since, d.flow_recent, conv.exitPrev);
+    conv.exitPrev = snapOf(since);
     if (!hard.length) {
       conv.exitStreak = 0;
-      log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "hold(no_hard_signal)", position, since_entry: since, cost: 0 });
+      log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "hold(no_hard_signal)", position, flow_recent: d.flow_recent, since_entry: since, cost: 0 });
     } else {
-    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, hard_signals: hard, since_entry: since, dossier_now: compact(d) }, {
+    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, hard_signals: hard, flow_since_last_check: d.flow_recent, since_entry: since, dossier_now: compact(d) }, {
       exit: {
         type: "noul",
-        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. `hard_signals` lists the concrete smart-side evidence found (insiders/smart LPs/creator/blacklisted selling, smart money or bundlers leaving vs entry): judge whether it is strong enough to end the move. Retail selling, a flat price and fading fees are context only: memecoins chop and come back, and leaving a good pool early for a thin profit is a real cost. Exit only if the smart side is clearly leaving.",
+        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. `hard_signals` lists the FRESH smart-side evidence since the previous check (flow_since_last_check covers only those minutes; holder/smart/bundler changes are since the previous check): insiders/smart LPs/creator/blacklisted selling, smart money or bundlers leaving. Judge whether it is strong enough to end the move NOW; the 2h flow and since-entry deltas are background, not new evidence. Retail selling, a flat price and fading fees are context only: memecoins chop and come back, and leaving a good pool early for a thin profit is a real cost. Exit only if the smart side is clearly leaving.",
       },
     });
     const pExit = j?.answers.exit?.noul ?? null;
     conv.exitStreak = pExit !== null && pExit >= CONVICTION.EXIT_MIN ? (conv.exitStreak ?? 0) + 1 : 0;
     const out = conv.exitStreak >= CONVICTION.EXIT_CONFIRM;
-    log({ ev: "exit_check", id: p.id, name: p.name, p_exit: pExit, hard_signals: hard, streak: conv.exitStreak, verdict: out ? "exit" : "hold", position, since_entry: since, cost: j?.usage?.cost ?? null });
+    log({ ev: "exit_check", id: p.id, name: p.name, p_exit: pExit, hard_signals: hard, streak: conv.exitStreak, verdict: out ? "exit" : "hold", position, flow_recent: d.flow_recent, since_entry: since, cost: j?.usage?.cost ?? null });
     if (out) return `signal_exit_${pExit!.toFixed(2)}`;
     }
   }

@@ -36,6 +36,8 @@ export interface Dossier {
   holders: Record<string, number | boolean | null> | null;
   blacklist: { veto: boolean; hits: number; bans: number };
   flow_2h: Record<string, number | boolean> | null;
+  // Same labelled flow over the window since the previous decision (exit checks): signals match the decision cadence.
+  flow_recent?: Record<string, number | boolean> | null;
   callouts: { c24: number; c72: number; x_callers_24h: number; truncated: boolean } | null;
   age_h: number | null;
   top10: { owner: string; ui: number }[];
@@ -71,7 +73,45 @@ async function callouts(mint: string): Promise<Dossier["callouts"]> {
   return { c24: within(24).length, c72: within(72).length, x_callers_24h: new Set(within(24).filter((c) => c.x).map((c) => c.w)).size, truncated: !!j.hasMore && oldest > now - 72 * 3600 };
 }
 
-export async function buildDossier(x: Pool, f: Features, score: number): Promise<Dossier> {
+type Flows = Awaited<ReturnType<typeof poolFlows>>;
+/** Label a raw pool flow by SIZE (SOL) and by WHO traded: top holders, smart LPs, creator, blacklisted, retail. */
+function labelFlow(flows: Flows, pool: string, top10: { owner: string }[], creator: string | null, supply: number): Record<string, number | boolean> {
+  const net = [...flows.net].filter(([w]) => w !== pool);
+  const buys = net.filter(([, d]) => d > 0);
+  const sells = net.filter(([, d]) => d < 0);
+  const bought = buys.reduce((a, [, d]) => a + d, 0);
+  const sold = -sells.reduce((a, [, d]) => a + d, 0);
+  // Size, not headcount (Pedro, 28 Sep): SOL actually spent buying vs received selling, and WHO is selling.
+  const solOf = (w: string) => flows.solNet.get(w) ?? 0;
+  const solIn = buys.reduce((a, [w]) => a + Math.max(0, -solOf(w)), 0);
+  const solOut = sells.reduce((a, [w]) => a + Math.max(0, solOf(w)), 0);
+  const topHolders = new Set(top10.map((h) => h.owner));
+  const smart = new Set(topLps());
+  const soldBy = (f: (w: string) => boolean) => +sells.filter(([w]) => f(w)).reduce((a, [w]) => a + Math.max(0, solOf(w)), 0).toFixed(3);
+  return {
+    txs: flows.txs,
+    lp_txs_excluded: flows.lpTxs,
+    buyers: buys.length,
+    sellers: sells.length,
+    sol_bought: +solIn.toFixed(3),
+    sol_sold: +solOut.toFixed(3),
+    net_sol: +(solIn - solOut).toFixed(3),
+    sold_sol_by_top_holders: soldBy((w) => topHolders.has(w)),
+    sold_sol_by_smart_lps: soldBy((w) => smart.has(w)),
+    sold_sol_by_creator: soldBy((w) => w === creator),
+    sold_sol_by_blacklisted: soldBy((w) => !!blGet(w)),
+    sold_sol_by_retail: +(solOut - soldBy((w) => topHolders.has(w) || smart.has(w) || w === creator || !!blGet(w))).toFixed(3),
+    net_pct_supply: pct((bought - sold) / supply),
+    top_buyer_pct_supply: buys.length ? pct(Math.max(...buys.map(([, d]) => d)) / supply) : 0,
+    top_seller_pct_supply: sells.length ? pct(-Math.min(...sells.map(([, d]) => d)) / supply) : 0,
+    creator_selling: !!creator && sells.some(([w]) => w === creator),
+    banned_selling: sells.filter(([w]) => blGet(w)?.level === "ban").length,
+    lp_pullers: [...flows.pullers.values()].filter((n) => n >= 2).length,
+  };
+}
+
+/** `recentFrom`: also label the flow since that time (the previous decision), as `flow_recent`. */
+export async function buildDossier(x: Pool, f: Features, score: number, opts: { recentFrom?: number } = {}): Promise<Dossier> {
   const missing: string[] = [];
   const now = Math.floor(Date.now() / 1000);
   const mint = x.token_x.address;
@@ -86,53 +126,21 @@ export async function buildDossier(x: Pool, f: Features, score: number): Promise
   // Token info first: gmgnSnapshot reads the same GMGN record, so it then comes from cache (two concurrent
   // gmgn-cli calls per coin tripped GMGN's rate limit in the first dry run).
   const info = await opt("token_info", tokenInfo(mint, "sol", 3600));
-  const [load, smart, gm, top10, flows, calls] = await Promise.all([
+  const [load, smart, gm, top10, flows, calls, recent] = await Promise.all([
     opt("loading", loadingScore(x.address, mint)),
     opt("smart_lps", presence()),
     opt("gmgn", gmgnSnapshot(mint)),
     opt("top10", topHolderBalances(mint)),
     opt("flow_2h", poolFlows(x.address, mint, now - 2 * 3600, now)),
     opt("callouts", callouts(mint)),
+    opts.recentFrom ? opt("flow_recent", poolFlows(x.address, mint, opts.recentFrom, now)) : Promise.resolve(null),
   ]);
   if (load === null && !missing.includes("loading")) missing.push("loading(no read)");
   if (calls === null && !missing.includes("callouts")) missing.push("callouts(unreachable)");
   const supply = Number(info?.total_supply ?? 0) || 1e9;
   const creator = ((info?.dev as { creator_address?: string } | undefined)?.creator_address ?? null) as string | null;
-  let flow: Dossier["flow_2h"] = null;
-  if (flows) {
-    const net = [...flows.net].filter(([w]) => w !== x.address);
-    const buys = net.filter(([, d]) => d > 0);
-    const sells = net.filter(([, d]) => d < 0);
-    const bought = buys.reduce((a, [, d]) => a + d, 0);
-    const sold = -sells.reduce((a, [, d]) => a + d, 0);
-    // Size, not headcount (Pedro, 28 Sep): SOL actually spent buying vs received selling, and WHO is selling.
-    const solOf = (w: string) => flows.solNet.get(w) ?? 0;
-    const solIn = buys.reduce((a, [w]) => a + Math.max(0, -solOf(w)), 0);
-    const solOut = sells.reduce((a, [w]) => a + Math.max(0, solOf(w)), 0);
-    const topHolders = new Set((top10 ?? []).map((h) => h.owner));
-    const smart = new Set(topLps());
-    const soldBy = (f: (w: string) => boolean) => +sells.filter(([w]) => f(w)).reduce((a, [w]) => a + Math.max(0, solOf(w)), 0).toFixed(3);
-    flow = {
-      txs: flows.txs,
-      lp_txs_excluded: flows.lpTxs,
-      buyers: buys.length,
-      sellers: sells.length,
-      sol_bought: +solIn.toFixed(3),
-      sol_sold: +solOut.toFixed(3),
-      net_sol: +(solIn - solOut).toFixed(3),
-      sold_sol_by_top_holders: soldBy((w) => topHolders.has(w)),
-      sold_sol_by_smart_lps: soldBy((w) => smart.has(w)),
-      sold_sol_by_creator: soldBy((w) => w === creator),
-      sold_sol_by_blacklisted: soldBy((w) => !!blGet(w)),
-      sold_sol_by_retail: +(solOut - soldBy((w) => topHolders.has(w) || smart.has(w) || w === creator || !!blGet(w))).toFixed(3),
-      net_pct_supply: pct((bought - sold) / supply),
-      top_buyer_pct_supply: buys.length ? pct(Math.max(...buys.map(([, d]) => d)) / supply) : 0,
-      top_seller_pct_supply: sells.length ? pct(-Math.min(...sells.map(([, d]) => d)) / supply) : 0,
-      creator_selling: !!creator && sells.some(([w]) => w === creator),
-      banned_selling: sells.filter(([w]) => blGet(w)?.level === "ban").length,
-      lp_pullers: [...flows.pullers.values()].filter((n) => n >= 2).length,
-    };
-  }
+  const flow = flows ? labelFlow(flows, x.address, top10 ?? [], creator, supply) : null;
+  const flowRecent = recent && opts.recentFrom ? { window_min: +((now - opts.recentFrom) / 60).toFixed(1), ...labelFlow(recent, x.address, top10 ?? [], creator, supply) } : null;
   const bl = blScreen(creator, (top10 ?? []).map((h) => h.owner));
   return {
     id: x.address.slice(0, 6),
@@ -181,6 +189,7 @@ export async function buildDossier(x: Pool, f: Features, score: number): Promise
       : null,
     blacklist: { veto: bl.veto, hits: bl.hits.length, bans: bl.hits.filter((h) => h.level === "ban").length },
     flow_2h: flow,
+    ...(opts.recentFrom ? { flow_recent: flowRecent } : {}),
     callouts: calls,
     age_h: info?.creation_timestamp ? +((now - info.creation_timestamp) / 3600).toFixed(1) : null,
     top10: top10 ?? [],
