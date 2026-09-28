@@ -23,7 +23,8 @@ export const MAX_SLIPPAGE_BPS = 300; // 3%: a swap that can't clear this waits i
 
 let conn: ConnectionT | null = null;
 export function connection(): ConnectionT {
-  conn ??= new Connection(`https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, "confirmed");
+  // SOLANA_RPC_URL overrides Helius (28 Sep: Helius plan hit "max usage reached"; public RPC as fallback).
+  conn ??= new Connection(process.env.SOLANA_RPC_URL || `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, "confirmed");
   return conn;
 }
 
