@@ -75,7 +75,7 @@ async function callouts(mint: string): Promise<Dossier["callouts"]> {
 
 type Flows = Awaited<ReturnType<typeof poolFlows>>;
 /** Label a raw pool flow by SIZE (SOL) and by WHO traded: top holders, smart LPs, creator, blacklisted, retail. */
-function labelFlow(flows: Flows, pool: string, top10: { owner: string }[], creator: string | null, supply: number): Record<string, number | boolean> {
+function labelFlow(flows: Flows, pool: string, top10: { owner: string }[], creator: string | null, supply: number, entryHolders: string[] = []): Record<string, number | boolean> {
   const net = [...flows.net].filter(([w]) => w !== pool);
   const buys = net.filter(([, d]) => d > 0);
   const sells = net.filter(([, d]) => d < 0);
@@ -85,11 +85,14 @@ function labelFlow(flows: Flows, pool: string, top10: { owner: string }[], creat
   const solOf = (w: string) => flows.solNet.get(w) ?? 0;
   const solIn = buys.reduce((a, [w]) => a + Math.max(0, -solOf(w)), 0);
   const solOut = sells.reduce((a, [w]) => a + Math.max(0, solOf(w)), 0);
-  const topHolders = new Set(top10.map((h) => h.owner));
+  // Top holders = today's top 10 AND the top 10 at entry: an insider who sold enough to drop out of the top 10 is
+  // still an insider, not retail (FROINK, 28 Sep: 5 of the 10 entry holders had left the top 10).
+  const topHolders = new Set([...top10.map((h) => h.owner), ...entryHolders]);
   const smart = new Set(topLps());
   const soldBy = (f: (w: string) => boolean) => +sells.filter(([w]) => f(w)).reduce((a, [w]) => a + Math.max(0, solOf(w)), 0).toFixed(3);
   return {
     txs: flows.txs,
+    complete: flows.complete,
     lp_txs_excluded: flows.lpTxs,
     buyers: buys.length,
     sellers: sells.length,
@@ -111,7 +114,7 @@ function labelFlow(flows: Flows, pool: string, top10: { owner: string }[], creat
 }
 
 /** `recentFrom`: also label the flow since that time (the previous decision), as `flow_recent`. */
-export async function buildDossier(x: Pool, f: Features, score: number, opts: { recentFrom?: number } = {}): Promise<Dossier> {
+export async function buildDossier(x: Pool, f: Features, score: number, opts: { recentFrom?: number; entryHolders?: string[] } = {}): Promise<Dossier> {
   const missing: string[] = [];
   const now = Math.floor(Date.now() / 1000);
   const mint = x.token_x.address;
@@ -133,14 +136,14 @@ export async function buildDossier(x: Pool, f: Features, score: number, opts: { 
     opt("top10", topHolderBalances(mint)),
     opt("flow_2h", poolFlows(x.address, mint, now - 2 * 3600, now)),
     opt("callouts", callouts(mint)),
-    opts.recentFrom ? opt("flow_recent", poolFlows(x.address, mint, opts.recentFrom, now)) : Promise.resolve(null),
+    opts.recentFrom ? opt("flow_recent", poolFlows(x.address, mint, opts.recentFrom, now, { full: true })) : Promise.resolve(null),
   ]);
   if (load === null && !missing.includes("loading")) missing.push("loading(no read)");
   if (calls === null && !missing.includes("callouts")) missing.push("callouts(unreachable)");
   const supply = Number(info?.total_supply ?? 0) || 1e9;
   const creator = ((info?.dev as { creator_address?: string } | undefined)?.creator_address ?? null) as string | null;
-  const flow = flows ? labelFlow(flows, x.address, top10 ?? [], creator, supply) : null;
-  const flowRecent = recent && opts.recentFrom ? { window_min: +((now - opts.recentFrom) / 60).toFixed(1), ...labelFlow(recent, x.address, top10 ?? [], creator, supply) } : null;
+  const flow = flows ? labelFlow(flows, x.address, top10 ?? [], creator, supply, opts.entryHolders) : null;
+  const flowRecent = recent && opts.recentFrom ? { window_min: +((now - opts.recentFrom) / 60).toFixed(1), ...labelFlow(recent, x.address, top10 ?? [], creator, supply, opts.entryHolders) } : null;
   const bl = blScreen(creator, (top10 ?? []).map((h) => h.owner));
   return {
     id: x.address.slice(0, 6),

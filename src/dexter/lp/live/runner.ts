@@ -186,7 +186,7 @@ class Runner {
       // of at the next 5-min tick; the exit check then reads the flow since its previous check.
       if (x.current_price >= p.entry) {
         if (!p.conv || p.value <= p.size) continue;
-        const flows = await poolFlows(p.pool, p.mint, now - 120, now).catch(() => null);
+        const flows = await poolFlows(p.pool, p.mint, now - 120, now, { full: true }).catch(() => null);
         if (!flows) continue;
         const smart = new Set([...(p.conv.baseline?.top10 ?? []).map((h) => h.owner), ...topLps()]);
         const smartSold = [...flows.net].filter(([w, d]) => d < 0 && (smart.has(w) || !!blGet(w))).reduce((a, [w]) => a + Math.max(0, flows.solNet.get(w) ?? 0), 0);
@@ -207,7 +207,7 @@ class Runner {
         continue;
       }
       if (p.shape !== "spot" && (p.conv?.wasLow ?? false) === false) continue;
-      const flows = await poolFlows(p.pool, p.mint, now - 120, now).catch(() => null);
+      const flows = await poolFlows(p.pool, p.mint, now - 120, now, { full: true }).catch(() => null);
       if (!flows) continue;
       const reserve = Number((x as unknown as { token_x_amount?: number }).token_x_amount ?? 0);
       const sells = [...flows.net].filter(([, d]) => d < 0).sort((a, b) => a[1] - b[1]);

@@ -49,19 +49,37 @@ export interface Subject { id: string; pool: string; mint: string; name: string;
  */
 const LP_IX = /Instruction: (AddLiquidity\w*|RemoveLiquidity\w*|RemoveAllLiquidity|ClosePosition\w*|InitializePosition\w*|RebalanceLiquidity|ClaimFee\w*|ClaimReward\w*)/;
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
-export async function poolFlows(pool: string, mint: string, from: number, to: number) {
-  const slice = Math.max(60, Math.floor((to - from) / PAGES));
+/**
+ * `full`: read EVERY transaction in [from, to) (one slice, following pagination up to maxPages × 100 txs). Without
+ * it the window is SAMPLED (the first 100 txs of each of PAGES slices): fine for 2h context, wrong for decisions:
+ * a busy pool (FROINK ~120 txs/min) lost most of its trades that way (Pedro, 28 Sep: insider selling the watch saw
+ * was missing from the exit check). `complete` says whether every page was read.
+ */
+export async function poolFlows(pool: string, mint: string, from: number, to: number, opts: { full?: boolean; maxPages?: number } = {}) {
+  const slice = opts.full ? to - from : Math.max(60, Math.floor((to - from) / PAGES));
+  let complete = true;
   const net = new Map<string, number>(); // token delta per owner (negative = sold)
   const solNet = new Map<string, number>(); // SOL delta per owner on swaps
   const pullers = new Map<string, number>(); // signer → remove-liquidity tx count
   const sigs = new Map<string, string[]>();
   let txs = 0;
   let lpTxs = 0;
+  const pageTxs: RawTx[][] = [];
   for (let a = from; a < to; a += slice) {
-    const r = await rpc
-      .call<{ data: RawTx[] }>("getTransactionsForAddress", [pool, { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: a, lt: Math.min(to, a + slice) } } }])
-      .catch(() => ({ data: [] as RawTx[] }));
-    for (const tx of r.data) {
+    let token: string | null | undefined = undefined;
+    let pages = 0;
+    do {
+      const r: { data: RawTx[]; paginationToken?: string | null } = await rpc
+        .call<{ data: RawTx[]; paginationToken?: string | null }>("getTransactionsForAddress", [pool, { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: a, lt: Math.min(to, a + slice) } }, ...(token ? { paginationToken: token } : {}) }])
+        .catch(() => ({ data: [] as RawTx[], paginationToken: null }));
+      pageTxs.push(r.data);
+      token = r.paginationToken;
+      pages++;
+    } while (opts.full && token && pages < (opts.maxPages ?? 30));
+    if (token) complete = false;
+  }
+  for (const data of pageTxs) {
+    for (const tx of data) {
       if (!tx.meta || tx.meta.err) continue;
       txs++;
       const sig = tx.transaction?.signatures?.[0] ?? "";
@@ -96,7 +114,7 @@ export async function poolFlows(pool: string, mint: string, from: number, to: nu
       }
     }
   }
-  return { net, solNet, pullers, sigs, txs, lpTxs };
+  return { net, solNet, pullers, sigs, txs, lpTxs, complete };
 }
 
 async function jevVerdict(summary: Record<string, unknown>) {

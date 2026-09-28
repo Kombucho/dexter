@@ -223,7 +223,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     if (m.tickNo - conv.lastCheckTick < CONVICTION.CHECK_EVERY) return null;
     conv.lastCheckTick = m.tickNo;
     conv.checks++;
-    const d = await buildDossier(m.x, await features(m.x), 0);
+    const d = await buildDossier(m.x, await features(m.x), 0, { entryHolders: conv.baseline?.top10.map((h) => h.owner) });
     const b = conv.baseline;
     const since = sinceEntry(d, b, m.x, m.hours);
     const position = { name: p.name, price_vs_entry: +ratio.toFixed(3), lowest_vs_entry: +conv.minRatio.toFixed(3), value_vs_size: +(m.valueWithFees / p.size).toFixed(3), range_bottom_vs_entry: +((1 + p.binStep / 1e4) ** -bins).toFixed(3), checks_so_far: conv.checks };
@@ -254,7 +254,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     // Window = since the previous exit check (first check: last 5 min), clamped to 2..15 min.
     const nowS = Math.floor(Date.now() / 1000);
     const from = Math.min(nowS - 120, Math.max(nowS - 900, conv.exitPrev?.t ?? nowS - 300));
-    const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from });
+    const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from, entryHolders: conv.baseline?.top10.map((h) => h.owner) });
     const since = sinceEntry(d, conv.baseline, m.x, m.hours);
     const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
     const hard = exitSignals(since, d.flow_recent, conv.exitPrev);
