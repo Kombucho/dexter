@@ -38,7 +38,7 @@ interface RawTx {
 }
 
 /** Pure SOL transfers into `wallet` in [from, to): { funder, sol, t }. Same rules as the funding graph. */
-async function fundersOf(wallet: string, from: number, to: number): Promise<{ from: string; sol: number; t: number }[]> {
+export async function fundersOf(wallet: string, from: number, to: number): Promise<{ from: string; sol: number; t: number }[]> {
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const r = await rpc.call<{ data: RawTx[] }>("getTransactionsForAddress", [

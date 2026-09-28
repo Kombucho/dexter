@@ -2,6 +2,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { gmgnSnapshot } from "../feeds/gmgn";
 import { ohlcv, pool, pools, WSOL, type Pool } from "./meteora";
+import { get as blGet, screen as blScreen, all as blAll, seedFromKarma } from "./blacklist";
+import { blacklistedSellers, investigate, topHolders } from "./postmortem";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "./treasury";
 
 /**
@@ -56,6 +58,7 @@ interface Pos {
   closed?: number;
   exitReason?: string;
   pnl?: number;
+  holders?: string[];
   why: Record<string, unknown>;
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
@@ -145,7 +148,12 @@ async function jevClose(p: Pos, now: Record<string, unknown>): Promise<{ close: 
   return { close: pr !== null && pr >= 0.6, p: pr };
 }
 
+let tickNo = 0;
+const BAD_LOSS = -0.15; // a closed position losing ≥15% of its size gets a post-mortem
+const pmQueue: { p: Pos; trigger: string }[] = [];
+
 async function mark(st: State) {
+  tickNo++;
   const now = Math.floor(Date.now() / 1000);
   const closeAll = new Set<Variant>();
   for (const v of VARIANTS) {
@@ -181,6 +189,7 @@ async function mark(st: State) {
     else if (p.value + p.fees < p.size * 0.65) reason = "stop_-35%";
     else if (closeAll.has(p.variant)) reason = "treasury_risk_stop";
     else if (crash) reason = "crash_1h";
+    else if (tickNo % 6 === 0 && (await blacklistedSellers(p.pool, p.mint, Math.floor(Date.now() / 1000) - 1800, (w) => blGet(w)?.level === "ban").catch(() => [])).length) reason = "blacklist_seller";
     else if (hours >= MAX_HOLD_H) reason = "time_limit";
     else if (p.variant === "jev") {
       const j = await jevClose(p, state);
@@ -198,6 +207,7 @@ async function mark(st: State) {
       st.open = st.open.filter((q) => q !== p);
       st.closed.push(p);
       realize(st.treasury[p.variant], p.pnl);
+      if (p.pnl <= BAD_LOSS * p.size || closeAll.has(p.variant)) pmQueue.push({ p, trigger: closeAll.has(p.variant) ? (st.treasury[p.variant].killed ? "KILL" : "daily_stop") : `bad_loss_${reason}` });
       log({ ev: "close", id: p.id, variant: p.variant, name: p.name, reason, pnl: p.pnl, fees: +p.fees.toFixed(4), held_h: +hours.toFixed(2) });
     }
   }
@@ -224,6 +234,13 @@ async function openNew(st: State) {
   for (const c of scored.slice(0, 8)) {
     if (seen.has(c.x.token_x.address)) continue;
     seen.add(c.x.token_x.address);
+    const holders = await topHolders(c.x.token_x.address).catch(() => []);
+    const bl = blScreen(null, holders);
+    if (bl.veto) {
+      log({ ev: "veto_blacklist", name: c.x.name, hits: bl.hits.map((h) => ({ a: h.address, level: h.level, roles: h.roles })) });
+      continue;
+    }
+    (c as { holders?: string[] }).holders = holders;
     const v = await rugVeto(c.x.token_x.address);
     if (!v.veto) {
       pick = c;
@@ -236,7 +253,7 @@ async function openNew(st: State) {
   const mk = (c: { x: Pool; f: Record<string, unknown> }, variant: Variant, why: Record<string, unknown>): Pos => ({
     id: `${variant}:${c.x.address.slice(0, 6)}:${now}`, variant, pool: c.x.address, name: c.x.name, mint: c.x.token_x.address, opened: now, size: sizeOf(variant),
     entry: c.x.current_price, binStep: c.x.pool_config.bin_step, fees: 0, value: sizeOf(variant), lastPrice: c.x.current_price,
-    entryFeeRate: feeRate30m(c.x), peakValue: sizeOf(variant), why,
+    entryFeeRate: feeRate30m(c.x), peakValue: sizeOf(variant), why, holders: (c as { holders?: string[] }).holders,
   });
   if (pick) {
     for (const v of ["jev", "rules"] as const) if (sizeOf(v) > 0) st.open.push(mk(pick, v, { ...pick.f, score: pick.s, gmgn: veto }));
@@ -249,6 +266,23 @@ async function openNew(st: State) {
     st.open.push(mk(c, "control", { ...c.f, score: c.s }));
     log({ ev: "open_control", name: c.x.name, pool: c.x.address, score: c.s, ...c.f });
   }
+}
+
+async function runPostmortems(st: State) {
+  const recent = new Set<string>(); // one investigation per pool per run (jev and rules share picks)
+  while (pmQueue.length) {
+    const { p, trigger } = pmQueue.shift()!;
+    if (recent.has(p.pool)) continue;
+    recent.add(p.pool);
+    const pm = await investigate({ id: p.id, pool: p.pool, mint: p.mint, name: p.name, opened: p.opened, closed: p.closed!, pnl: p.pnl!, size: p.size, exitReason: p.exitReason!, holdersAtEntry: p.holders }, trigger).catch((e) => ({ error: (e as Error).message }));
+    log({ ev: "postmortem", id: p.id, trigger, cause: (pm as { verdict?: { cause?: string } }).verdict?.cause ?? null, avoidable: (pm as { verdict?: { avoidable?: number } }).verdict?.avoidable ?? null });
+  }
+  for (const v of VARIANTS)
+    if (st.treasury[v].killed && !existsSync(path.join(DIR, `ALERT_${v}.json`))) {
+      // Kill switch: the bot stops until Pedro restarts it. The alert file is what the notifier (Telegram, later) sends.
+      writeFileSync(path.join(DIR, `ALERT_${v}.json`), JSON.stringify({ t: Date.now(), variant: v, treasury: st.treasury[v], blacklist_size: blAll().length, message: "KILL SWITCH: −30% from high-water mark. Post-mortems in data/lp/postmortems/. Restart by hand after review." }, null, 1));
+      log({ ev: "ALERT", variant: v });
+    }
 }
 
 export function report() {
@@ -276,11 +310,13 @@ export function report() {
 async function main() {
   mkdirSync(DIR, { recursive: true });
   if (process.argv.includes("report")) return report();
+  if (!blAll().length) console.log(`blacklist seeded with ${seedFromKarma()} Karma D/F callers (watch level)`);
   console.log(`paper LP running: tick ${TICK_MS / 60000}m, ${START_SOL} SOL paper bankroll per variant, ≤${POLICY.MAX_POSITION_SHARE * 100}% per position, ≤${POLICY.MAX_OPEN} open`);
   for (;;) {
     const st = load();
     try {
       await mark(st);
+      await runPostmortems(st);
       for (const v of VARIANTS) {
         const { paid } = settle(st.treasury[v], Math.floor(Date.now() / 1000));
         if (paid) log({ ev: "payout", variant: v, sol: paid, equity: st.treasury[v].equity });

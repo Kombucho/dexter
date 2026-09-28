@@ -68,7 +68,18 @@ export async function pools(opts: { sortBy?: string; filterBy?: string; pageSize
 export const pool = (address: string) => get<Pool>(`/pools/${address}`);
 
 export interface Candle { timestamp: number; open: number; high: number; low: number; close: number; volume: number }
-export async function ohlcv(address: string, timeframe: "5m" | "30m" | "1h" | "4h", from: number, to?: number) {
+/** 5m candles are refused for long ranges ("time range too large"), so they're fetched in 6h chunks. */
+export async function ohlcv(address: string, timeframe: "5m" | "30m" | "1h" | "4h", from: number, to?: number): Promise<Candle[]> {
+  const end = to ?? Math.floor(Date.now() / 1000);
+  if (timeframe === "5m" && end - from > 6 * 3600) {
+    const out: Candle[] = [];
+    for (let a = from; a < end; a += 6 * 3600) out.push(...(await ohlcvOnce(address, "5m", a, Math.min(end, a + 6 * 3600 - 1))));
+    const seen = new Set<number>();
+    return out.filter((c) => !seen.has(c.timestamp) && (seen.add(c.timestamp), true));
+  }
+  return ohlcvOnce(address, timeframe, from, to);
+}
+async function ohlcvOnce(address: string, timeframe: "5m" | "30m" | "1h" | "4h", from: number, to?: number) {
   // end_time must be explicit: without it the API returns a truncated window (10 of 26 hourly candles).
   const q = new URLSearchParams({ timeframe, start_time: String(from), end_time: String(to ?? Math.floor(Date.now() / 1000)) });
   return (await get<{ data: Candle[] }>(`/pools/${address}/ohlcv?${q}`, to && to < Date.now() / 1000 - 3600 ? 86_400 : 0)).data ?? [];
