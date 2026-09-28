@@ -1,0 +1,266 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { gmgnSnapshot } from "../feeds/gmgn";
+import { ohlcv, pool, pools, WSOL, type Pool } from "./meteora";
+
+/**
+ * PAPER LP: Dexter picks Meteora DLMM pools and runs imaginary SOL-sided Spot positions on live data. No wallet,
+ * no transactions. Every 5 minutes it marks open positions, decides exits, and maybe opens one new position.
+ *
+ * Position model (SOL-sided Spot, the Eys / Evil Panda default): SIZE_SOL spread evenly over BINS bins BELOW the
+ * entry price. A bin converts SOL → token when price falls through it, and back when price rises through it
+ * (DLMM bins trade at their own price), so value is path-independent:
+ *   value(P) = Σ bins [ P < p_k ? s·P/p_k : s ]           s = SIZE_SOL / BINS, p_k = entry·(1+binStep)^-k
+ * Fees: while price is inside the range, the position earns the pool's live fee/TVL rate (30m window) on its
+ * in-range value, times FEE_K. FEE_K = 1 is the naive guess; lab calibration against real positions
+ * (data/lp/positions.jsonl: fees per SOL per hour vs pool fee/TVL) replaces it.
+ *
+ * Every pick is run twice, so the exit brain is tested head to head:
+ *   jev    Jev (TypeSafe Decisions API) answers "close now?" each mark, after the hard safety exits
+ *   rules  fixed exits only (volume fade, out of range, time limit)
+ * plus a CONTROL position on a random eligible pool with rules exits, so the PICKER is tested too.
+ * Hard safety exits apply to all variants and never wait for Jev: price below the range, −35% value, or a
+ * −40% 1h crash.
+ */
+const DIR = path.join(process.cwd(), "data", "lp");
+const STATE = path.join(DIR, "paper_state.json");
+const LOG = path.join(DIR, "paper_log.jsonl");
+const TICK_MS = 5 * 60_000;
+const SIZE_SOL = 1;
+const BINS = 69; // Meteora's default Spot width
+const MAX_OPEN = Number(process.env.MAX_OPEN ?? 12);
+const MAX_HOLD_H = 24;
+const FEE_K = Number(process.env.FEE_K ?? 1);
+const COST_SOL = 0.01; // round-trip tx + swap slippage on the token side, rough
+// Pedro's universe for LPing: established coins, real flow.
+const FILTER = `tvl>=10000 && volume_24h>=200000 && is_blacklisted=false && token_y=${WSOL}`;
+const MIN_MCAP = 300_000;
+const MAX_MCAP = 20_000_000;
+
+type Variant = "jev" | "rules" | "control";
+interface Pos {
+  id: string;
+  variant: Variant;
+  pool: string;
+  name: string;
+  mint: string;
+  opened: number;
+  entry: number;
+  binStep: number;
+  fees: number;
+  value: number;
+  lastPrice: number;
+  entryFeeRate: number;
+  peakValue: number;
+  closed?: number;
+  exitReason?: string;
+  pnl?: number;
+  why: Record<string, unknown>;
+}
+interface State { open: Pos[]; closed: Pos[]; lastTick: number }
+
+const load = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { open: [], closed: [], lastTick: 0 });
+const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
+const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: Math.floor(Date.now() / 1000), ...e }) + "\n");
+
+function valueAt(p: Pos, price: number) {
+  const s = SIZE_SOL / BINS;
+  let v = 0;
+  for (let k = 1; k <= BINS; k++) {
+    const pk = p.entry * (1 + p.binStep / 1e4) ** -k;
+    v += price < pk ? (s * price) / pk : s;
+  }
+  return v;
+}
+const rangeLow = (p: Pos) => p.entry * (1 + p.binStep / 1e4) ** -BINS;
+const feeRate30m = (x: Pool) => (x.tvl > 0 ? x.fees["30m"] / x.tvl : 0); // fees per $ of TVL per 30 min
+
+/** Candidate features: live pool stats + 24h of 1h candles from Meteora. */
+async function features(x: Pool) {
+  const now = Math.floor(Date.now() / 1000);
+  const cs = await ohlcv(x.address, "1h", now - 25 * 3600).catch(() => []);
+  const closes = cs.map((c) => c.close).filter((c) => c > 0);
+  const last6 = closes.slice(-6);
+  return {
+    mcap: x.token_x.market_cap ?? null,
+    tvl: Math.round(x.tvl),
+    fee_rate_30m: +feeRate30m(x).toFixed(5),
+    fee_tvl_24h: +x.fee_tvl_ratio["24h"].toFixed(3),
+    vol_decay: x.volume["24h"] > 0 ? +((x.volume["1h"] * 24) / x.volume["24h"]).toFixed(2) : null,
+    range_6h: last6.length >= 4 ? +(Math.max(...last6) / Math.min(...last6)).toFixed(2) : null,
+    change_24h: closes.length >= 12 ? +(closes.at(-1)! / closes[0]).toFixed(2) : null,
+    change_1h: closes.length >= 2 ? +(closes.at(-1)! / closes.at(-2)!).toFixed(2) : null,
+    bin_step: x.pool_config.bin_step,
+    base_fee: x.pool_config.base_fee_pct,
+    launchpad: x.launchpad || null,
+  };
+}
+
+/** v0 picker, straight from the strategists: fee yield, sideways chop, flow not dying, no falling knife. */
+function score(f: Awaited<ReturnType<typeof features>>) {
+  let s = f.fee_rate_30m;
+  if (f.range_6h !== null && f.range_6h <= 1.5) s *= 1.5; // chop = LP heaven
+  if (f.change_24h !== null && f.change_24h < 0.7) s *= 0.3; // one-way dump
+  if (f.vol_decay !== null && f.vol_decay < 0.5) s *= 0.5; // flow fading
+  return s;
+}
+
+/** v0 rug veto from GMGN's holder stats (thresholds are starting guesses; the lab replaces them). */
+async function rugVeto(mint: string): Promise<{ veto: boolean; stats: Record<string, unknown> }> {
+  const g = await gmgnSnapshot(mint).catch(() => null);
+  if (!g) return { veto: false, stats: { gmgn: "unavailable" } };
+  // GMGN's bundler % is high on nearly every busy coin (GP: 46% with 23k holders), so it isn't a veto.
+  const bad = (g.gmgn_top10_rate as number) > 0.35 || (g.gmgn_dev_team_hold_rate as number) > 0.1;
+  return { veto: bad, stats: g };
+}
+
+async function jevClose(p: Pos, now: Record<string, unknown>): Promise<{ close: boolean; p: number | null }> {
+  if (!process.env.JEV_API_KEY) return { close: false, p: null };
+  const r = await fetch("https://openrouter.ai/api/alpha/decisions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${process.env.JEV_API_KEY}`, "content-type": "application/json", "x-title": "Dexter LP exits" },
+    body: JSON.stringify({
+      model: "typesafe/jev-1.13",
+      state: {
+        strategy: "SOL-sided Spot liquidity on a Meteora DLMM meme pool: earns fees while price is inside the range, holds the token if price falls through the range (impermanent loss). Closing banks current value + fees.",
+        position: now,
+      },
+      questions: { close: { type: "noul", instructions: "Should this LP position be closed now to maximise expected final PnL (fees earned minus impermanent loss), considering fee flow, drawdown, trend and time held?" } },
+    }),
+    signal: AbortSignal.timeout(20_000),
+  }).catch(() => null);
+  if (!r?.ok) return { close: false, p: null };
+  const j = (await r.json()) as { answers: { close?: { noul?: number } } };
+  const pr = j.answers.close?.noul ?? null;
+  return { close: pr !== null && pr >= 0.6, p: pr };
+}
+
+async function mark(st: State) {
+  for (const p of [...st.open]) {
+    const x = await pool(p.pool).catch(() => null);
+    if (!x) continue;
+    const price = x.current_price;
+    const hours = (Date.now() / 1000 - p.opened) / 3600;
+    const dtH = Math.min(1, (Date.now() - st.lastTick) / 3.6e6) || TICK_MS / 3.6e6;
+    const inRange = price <= p.entry && price >= rangeLow(p);
+    p.value = valueAt(p, price);
+    if (inRange) p.fees += p.value * feeRate30m(x) * 2 * dtH * FEE_K; // 30m rate → per hour
+    p.peakValue = Math.max(p.peakValue, p.value + p.fees);
+    const pnl = p.value + p.fees - SIZE_SOL - COST_SOL;
+    const h1 = await ohlcv(p.pool, "1h", Math.floor(Date.now() / 1000) - 2 * 3600).catch(() => []);
+    const crash = h1.length >= 2 && h1.at(-1)!.close / h1.at(-2)!.open < 0.6;
+    const feeFade = p.entryFeeRate > 0 ? feeRate30m(x) / p.entryFeeRate : 1;
+    const state = {
+      held_h: +hours.toFixed(2), pnl_sol: +pnl.toFixed(4), fees_sol: +p.fees.toFixed(4), value_sol: +p.value.toFixed(4),
+      price_vs_entry: +(price / p.entry).toFixed(3), in_range: inRange, out_above: price > p.entry,
+      fee_rate_now_vs_entry: +feeFade.toFixed(2), drawdown_from_peak: +((p.value + p.fees) / p.peakValue - 1).toFixed(3),
+      vol_1h_usd: Math.round(x.volume["1h"]), change_1h: h1.length >= 2 ? +(h1.at(-1)!.close / h1.at(-2)!.close).toFixed(3) : null,
+    };
+    // Hard safety exits: never wait for Jev.
+    let reason: string | null = null;
+    if (price < rangeLow(p)) reason = "below_range";
+    else if (p.value + p.fees < SIZE_SOL * 0.65) reason = "stop_-35%";
+    else if (crash) reason = "crash_1h";
+    else if (hours >= MAX_HOLD_H) reason = "time_limit";
+    else if (p.variant === "jev") {
+      const j = await jevClose(p, state);
+      log({ ev: "jev", id: p.id, p_close: j.p, ...state });
+      if (j.close) reason = `jev_${j.p?.toFixed(2)}`;
+    } else {
+      if (price > p.entry * 1.02 && hours >= 1) reason = "out_above"; // all SOL again, fees banked
+      else if (feeFade < 0.25 && hours >= 1) reason = "fee_fade";
+    }
+    p.lastPrice = price;
+    if (reason) {
+      p.closed = Math.floor(Date.now() / 1000);
+      p.exitReason = reason;
+      p.pnl = +pnl.toFixed(4);
+      st.open = st.open.filter((q) => q !== p);
+      st.closed.push(p);
+      log({ ev: "close", id: p.id, variant: p.variant, name: p.name, reason, pnl: p.pnl, fees: +p.fees.toFixed(4), held_h: +hours.toFixed(2) });
+    }
+  }
+}
+
+async function openNew(st: State) {
+  if (st.open.length + 3 > MAX_OPEN) return;
+  const r = await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: FILTER, pageSize: 100 }).catch(() => null);
+  if (!r) return;
+  const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
+  const eligible = r.data.filter((x) => !held.has(x.address) && !held.has(x.token_x.address) && (x.token_x.market_cap ?? 0) >= MIN_MCAP && (x.token_x.market_cap ?? 0) <= MAX_MCAP);
+  if (!eligible.length) return;
+  const scored: { x: Pool; f: Awaited<ReturnType<typeof features>>; s: number }[] = [];
+  for (const x of eligible.slice(0, 30)) {
+    const f = await features(x);
+    scored.push({ x, f, s: score(f) });
+  }
+  scored.sort((a, b) => b.s - a.s);
+  let pick: (typeof scored)[number] | null = null;
+  let veto: Record<string, unknown> = {};
+  const seen = new Set<string>();
+  for (const c of scored.slice(0, 8)) {
+    if (seen.has(c.x.token_x.address)) continue;
+    seen.add(c.x.token_x.address);
+    const v = await rugVeto(c.x.token_x.address);
+    if (!v.veto) {
+      pick = c;
+      veto = v.stats;
+      break;
+    }
+    log({ ev: "veto", name: c.x.name, stats: v.stats });
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const mk = (c: { x: Pool; f: Record<string, unknown> }, variant: Variant, why: Record<string, unknown>): Pos => ({
+    id: `${variant}:${c.x.address.slice(0, 6)}:${now}`, variant, pool: c.x.address, name: c.x.name, mint: c.x.token_x.address, opened: now,
+    entry: c.x.current_price, binStep: c.x.pool_config.bin_step, fees: 0, value: SIZE_SOL, lastPrice: c.x.current_price,
+    entryFeeRate: feeRate30m(c.x), peakValue: SIZE_SOL, why,
+  });
+  if (pick) {
+    for (const v of ["jev", "rules"] as const) st.open.push(mk(pick, v, { ...pick.f, score: pick.s, gmgn: veto }));
+    log({ ev: "open", name: pick.x.name, pool: pick.x.address, score: pick.s, ...pick.f });
+  }
+  // Control: a random eligible pool, same position, rules exits. Tests whether the picker adds anything.
+  const rest = scored.filter((c) => c !== pick);
+  if (rest.length) {
+    const c = rest[Math.floor(Math.random() * rest.length)];
+    st.open.push(mk(c, "control", { ...c.f, score: c.s }));
+    log({ ev: "open_control", name: c.x.name, pool: c.x.address, score: c.s, ...c.f });
+  }
+}
+
+export function report() {
+  const st = load();
+  const by = (v: Variant) => st.closed.filter((p) => p.variant === v);
+  console.log(`PAPER LP · open ${st.open.length} · closed ${st.closed.length} · size ${SIZE_SOL} SOL each · FEE_K ${FEE_K}`);
+  for (const v of ["jev", "rules", "control"] as const) {
+    const xs = by(v);
+    if (!xs.length) {
+      console.log(`  ${v.padEnd(8)} no closed positions yet`);
+      continue;
+    }
+    const pn = xs.map((p) => p.pnl ?? 0);
+    const win = pn.filter((x) => x > 0).length;
+    console.log(`  ${v.padEnd(8)} ${xs.length} closed · win ${((win / xs.length) * 100).toFixed(0)}% · total ${pn.reduce((s, x) => s + x, 0).toFixed(3)} SOL · mean ${((pn.reduce((s, x) => s + x, 0) / xs.length) * 100).toFixed(1)}% · worst ${(Math.min(...pn) * 100).toFixed(1)}%`);
+  }
+  for (const p of st.open) console.log(`  open ${p.variant.padEnd(8)} ${p.name.padEnd(18)} value ${p.value.toFixed(3)} + fees ${p.fees.toFixed(3)} · ${((Date.now() / 1000 - p.opened) / 3600).toFixed(1)}h`);
+}
+
+async function main() {
+  mkdirSync(DIR, { recursive: true });
+  if (process.argv.includes("report")) return report();
+  console.log(`paper LP running: tick ${TICK_MS / 60000}m, ${SIZE_SOL} SOL per position, max ${MAX_OPEN} open`);
+  for (;;) {
+    const st = load();
+    try {
+      await mark(st);
+      await openNew(st);
+    } catch (e) {
+      log({ ev: "error", msg: (e as Error).message.slice(0, 200) });
+    }
+    st.lastTick = Date.now();
+    save(st);
+    await new Promise((r) => setTimeout(r, TICK_MS));
+  }
+}
+
+if (process.argv[1]?.endsWith("paper.ts")) main();

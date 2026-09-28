@@ -1,8 +1,69 @@
 {
-  "t": 1790576534,
+  "t": 1790585082,
   "model": {
     "feats": 29,
     "blind_auc": 0.767
   },
-  "coins": []
+  "coins": [
+    {
+      "symbol": "OP",
+      "mint": "5PiBn5JdjJDnRGziiSfsu2affgBR3DyTTCR3CHpcode",
+      "mcap": 1789200,
+      "platform": "meteora_virtual_curve",
+      "score": 0.727,
+      "pct": 91.3,
+      "zone_range": 1.77,
+      "zone_usd": 192200,
+      "price": 0.0018457504,
+      "entry": 0.0018457504,
+      "hard_stop": 0.0011997377600000002,
+      "absorb_top10_pct": 1.008,
+      "traders": 225
+    },
+    {
+      "symbol": "PURR",
+      "mint": "8RNUw4N655VSrZKuhGdywhbSMDTrheguFPfxbpE2NZHQ",
+      "mcap": 4999980,
+      "platform": "stonkfun",
+      "score": 0.411,
+      "pct": 85.8,
+      "zone_range": 1.33,
+      "zone_usd": 105452,
+      "price": 0.0051838416,
+      "entry": 0.0051838416,
+      "hard_stop": 0.0033694970400000002,
+      "absorb_top10_pct": 0.242,
+      "traders": 133
+    },
+    {
+      "symbol": "OTC",
+      "mint": "MukLDtJ8Cx9DxLbeyLRSWPSposTMWuwHANbuaudpump",
+      "mcap": 4244490,
+      "platform": "Pump.fun",
+      "score": 0.34,
+      "pct": 83.8,
+      "zone_range": 1.2,
+      "zone_usd": 154826,
+      "price": 0.0062068256,
+      "entry": 0.00619727748,
+      "hard_stop": 0.004028230362,
+      "absorb_top10_pct": 0.537,
+      "traders": 243
+    },
+    {
+      "symbol": "KITTY",
+      "mint": "4N4DnNo3qpPks9aQCkcWkzoir8tnvT6diS4TnnZibonk",
+      "mcap": 5419370,
+      "platform": "letsbonk",
+      "score": -0.135,
+      "pct": 69.6,
+      "zone_range": 1.12,
+      "zone_usd": 65684,
+      "price": 0.005422053,
+      "entry": 0.005422053,
+      "hard_stop": 0.00352433445,
+      "absorb_top10_pct": 0.252,
+      "traders": 128
+    }
+  ]
 }
