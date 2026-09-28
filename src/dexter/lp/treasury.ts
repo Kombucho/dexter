@@ -110,8 +110,11 @@ export function riskCheck(tr: Treasury, unrealized: number, now: number): "ok" |
   }
   if (now >= tr.pausedUntil && mtm <= tr.dayStart.equityMtm * (1 - POLICY.DAILY_LOSS)) {
     tr.pausedUntil = now + 86400;
-    tr.events.push({ t: now, ev: "daily_stop", sol: mtm, note: `−${(POLICY.DAILY_LOSS * 100).toFixed(0)}% on the day, paused 24h` });
-    return "close_all";
+    // HOLD ENGINE (Pedro, 28 Sep: swordcat was sold at −20% by the daily stop and was +5% above entry 15 min later):
+    // the daily stop only pauses NEW opens; open positions stay with Jev's conviction checks. The kill switch
+    // (−KILL_DRAWDOWN from the high-water mark) is the only rule that closes everything.
+    tr.events.push({ t: now, ev: "daily_stop", sol: mtm, note: `−${(POLICY.DAILY_LOSS * 100).toFixed(0)}% on the day: no new opens for 24h, open positions held` });
+    return "ok";
   }
   return "ok";
 }

@@ -180,9 +180,11 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // Upper half: trail exits; the profit lock stays off while an active hold rides back up from the lower bins.
   const rate = feeRate30m(m.x);
   p.peakFeeRate = Math.max(p.peakFeeRate ?? 0, rate);
-  if (m.hours >= 1 && p.peakFeeRate > 0 && rate < 0.4 * p.peakFeeRate) return "momentum_fade";
+  // Hold engine: give a position time (3h) before a fee-flow fade may end it, and only on a deep fade.
+  if (m.hours >= 3 && p.peakFeeRate > 0 && rate < 0.25 * p.peakFeeRate) return "momentum_fade";
   const gain = m.valueWithFees - p.size;
   const peakGain = p.peakValue - p.size;
-  if (!(conv.wasLow && conv.holdActive) && peakGain >= 0.01 * p.size && gain < 0.75 * peakGain) return "trail_lock";
+  // Profit lock only once a real gain exists (≥3% of size), keeping half of it: small wiggles never close a hold.
+  if (!(conv.wasLow && conv.holdActive) && peakGain >= 0.03 * p.size && gain < 0.5 * peakGain) return "trail_lock";
   return null;
 }
