@@ -14,6 +14,7 @@ import { closePosition, connection, getPositions, openSolSidedSpot, simulate, sw
 import { checkTransaction } from "./guard";
 import { get as blGet } from "../blacklist";
 import { programOwned } from "../dossier";
+import { rpc } from "../../rpc";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, insiderSold, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
@@ -687,6 +688,17 @@ async function main() {
       verdict = await r.tick(st);
     } catch (e) {
       log({ ev: "error", where: "tick", msg: (e as Error).message.slice(0, 300) });
+      // Helius plan exhausted (seen through any client, e.g. web3's Connection): fail everything over for an hour
+      // and run the tick again now on the fallback, so no decisions are skipped.
+      if (/max usage/i.test((e as Error).message) && rpc.exhaustedUntil < Date.now()) {
+        rpc.exhaustedUntil = Date.now() + 3600_000;
+        log({ ev: "rpc_failover", note: "Helius max usage reached: public RPC for 1h, then Helius is tried again" });
+        try {
+          verdict = await r.tick(st);
+        } catch (e2) {
+          log({ ev: "error", where: "tick_retry", msg: (e2 as Error).message.slice(0, 300) });
+        }
+      }
     }
     st.lastTick = Date.now();
     save(st);
