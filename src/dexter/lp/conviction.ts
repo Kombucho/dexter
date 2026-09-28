@@ -254,11 +254,14 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     if (m.tickNo - conv.lastCheckTick < CONVICTION.CHECK_EVERY) return null;
     conv.lastCheckTick = m.tickNo;
     conv.checks++;
-    const d = await buildDossier(m.x, await features(m.x), 0, { entryHolders: conv.baseline?.top10.map((h) => h.owner) });
+    // Insider balances first: this also flags program-owned (pool) accounts in the entry top 10, so the since-entry
+    // holder change isn't faked by pools (swordcat showed "top 10 −26%" from its two pool accounts; real: −0.8%).
+    const ins = p.mint ? await insiderSold(conv, p.mint, m.price).catch(() => undefined) : undefined;
+    const d = await buildDossier(m.x, await features(m.x), 0, { entryHolders: conv.baseline?.top10.filter((h) => !h.program).map((h) => h.owner) });
     const b = conv.baseline;
     const since = sinceEntry(d, b, m.x, m.hours);
     const position = { name: p.name, price_vs_entry: +ratio.toFixed(3), lowest_vs_entry: +conv.minRatio.toFixed(3), value_vs_size: +(m.valueWithFees / p.size).toFixed(3), range_bottom_vs_entry: +((1 + p.binStep / 1e4) ** -bins).toFixed(3), checks_so_far: conv.checks };
-    const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, since_entry: since, dossier_now: compact(d) }, {
+    const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, insiders_since_entry: ins ? { entry_top10_people_sold_pct_of_holdings: ins.cumPct } : null, since_entry: since, dossier_now: compact(d) }, {
       cut: {
         type: "noul",
         instructions: "The position is in the lower half of its range. Is conviction broken (insiders/creator/blacklisted wallets selling, holders or top holders leaving, smart LPs gone, fee flow dead, attention gone) so that the price is unlikely to come back up the range, and the position should be CUT now rather than held for the return? Judge flow by SOL size (2h swaps, LP transactions excluded), not wallet counts. For a memecoin a FLAT market is weakness (Pedro): balanced or declining net SOL buying means no one is supporting the price; a recovery needs buyers clearly dominating again.",
@@ -285,7 +288,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     // Window = since the previous exit check (first check: last 5 min), clamped to 2..15 min.
     const nowS = Math.floor(Date.now() / 1000);
     const from = Math.min(nowS - 120, Math.max(nowS - 900, conv.exitPrev?.t ?? nowS - 300));
-    const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from, entryHolders: conv.baseline?.top10.map((h) => h.owner) });
+    const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from, entryHolders: conv.baseline?.top10.filter((h) => !h.program).map((h) => h.owner) });
     const since = sinceEntry(d, conv.baseline, m.x, m.hours);
     const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
     const ins = p.mint ? await insiderSold(conv, p.mint, m.price, conv.exitPrev?.insiderUi).catch(() => undefined) : undefined;
