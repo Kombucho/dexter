@@ -21,6 +21,9 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   LP_BET_CAP_SOL = "1.41"
   LP_POSITION_SHARE = "0.3"
   LP_MAX_OPEN = "30"
+  # Two-sided Spot centred on the price (Pedro, 28 Sep: the loading model predicts pumps; SOL-only earns nothing on
+  # the way up). Half is swapped to the token on open; above the range = banked into the pump, close at once.
+  LP_SHAPE = "spot"
 
 [[mounts]]
   source = "dexter_data"

@@ -120,7 +120,7 @@ export async function convictionPick(held: Set<string>, log: (e: Record<string, 
 export const newConv = (b: Baseline | null): ConvState => ({ baseline: b, wasLow: false, minRatio: 1, holdActive: false, lastCheckTick: -1e9, checks: 0, lastPCut: null });
 
 /** The fields a step reads and updates (paper's Pos and the live runner's LivePos both have them). */
-interface PosView { id: string; name: string; entry: number; binStep: number; bins?: number; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
+interface PosView { id: string; name: string; entry: number; binStep: number; bins?: number; shape?: "sol" | "spot"; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
 
 /**
  * One conviction step for an open position, after the hard exits. Returns the exit reason or null.
@@ -131,11 +131,15 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   const ratio = m.price / p.entry;
   conv.minRatio = Math.min(conv.minRatio, ratio);
   const bins = p.bins ?? CONVICTION.BINS;
-  const midPrice = p.entry * (1 + p.binStep / 1e4) ** -(bins / 2);
+  const spot = p.shape === "spot";
+  // SOL-only ranges sit entirely below the entry; two-sided spot ranges are centred on it.
+  const midPrice = spot ? p.entry : p.entry * (1 + p.binStep / 1e4) ** -(bins / 2);
+  // Two-sided: above the top bin the token half has all sold into the pump: bank it now.
+  if (spot && m.price > p.entry * (1 + p.binStep / 1e4) ** (bins / 2)) return "out_above_profit";
   const lowerHalf = m.price < midPrice || m.valueWithFees < p.size * 0.9;
   if (lowerHalf || ratio <= CONVICTION.LOW_RATIO) conv.wasLow = true;
   if (conv.wasLow && m.price >= p.entry * CONVICTION.TOP_RATIO) return "round_trip";
-  const above = m.price > p.entry * (1 + p.binStep / 1e4);
+  const above = !spot && m.price > p.entry * (1 + p.binStep / 1e4);
   if (!above) conv.aboveSince = null;
   else {
     conv.aboveSince ??= Math.floor(Date.now() / 1000);

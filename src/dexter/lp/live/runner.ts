@@ -8,7 +8,7 @@ import { investigate } from "../postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "../treasury";
 import { plan as maintenancePlan } from "./maintain";
-import { openWide } from "./executor";
+import { openWide, planWideSpot } from "./executor";
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, newConv, type ConvState } from "../conviction";
@@ -46,6 +46,9 @@ const TICK_MS = 5 * 60_000;
 // Range width for new positions. 180 bins won the exit-lab replay (worst 1% −14% vs −28% at 69 bins) and matches
 // the most consistent real LPs (~116); rent is 0.105 SOL per position (measured on-chain 28 Sep), refunded on close.
 const LIVE_BINS = Number(process.env.LIVE_BINS ?? 180);
+// LP_SHAPE=spot: two-sided Spot centred on the price (Pedro, 28 Sep: the loading model predicts pumps, which a
+// SOL-only range below the price can't earn from). Default "sol": SOL-only below the price.
+const SHAPE = process.env.LP_SHAPE === "spot" ? "spot" : "sol";
 const DRY_START_SOL = Number(process.env.DRY_START_SOL ?? 5); // Pedro's pilot: 4-5 SOL
 // LP_MODE=conviction (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, holds through the lower bins
 // while conviction lasts, exits on the round trip. Pair it with LP_MAX_OPEN=3 LP_POSITION_SHARE=0.3 (treasury.ts).
@@ -68,6 +71,7 @@ interface LivePos {
   entryFeeRate: number;
   peakValue: number;
   bins?: number;
+  shape?: "sol" | "spot";
   peakFeeRate?: number; // trail: highest pool fee rate seen since entry
   conv?: ConvState; // conviction mode: entry baseline, lower-bin checks, round-trip tracking
   value: number; // latest SOL value incl. unclaimed fees
@@ -166,6 +170,46 @@ class Runner {
     }
   }
 
+  /** Two-sided open: swap half to the token, create a centred extended position, fund it; any failure unwinds. */
+  async openSpot(st: State, pick: NonNullable<Awaited<ReturnType<typeof pickPool>>["pick"]>, size: number, before: number, veto: Record<string, unknown>, conv: ConvState | undefined, now: number) {
+    const mint = pick.x.token_x.address;
+    const plan = await planWideSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, LIVE_BINS);
+    const sim = await simulate(plan.swap);
+    if (sim.simulation?.err) {
+      log({ ev: "open_skipped", name: pick.x.name, reason: "swap_simulation_failed", err: sim.simulation.err });
+      return;
+    }
+    const swapSig = await this.exec(plan.swap, null, [mint]);
+    await new Promise((r) => setTimeout(r, 4_000));
+    const tokenRaw = await tokenBalanceRaw(this.pub, mint);
+    let f: Awaited<ReturnType<typeof plan.finish>>;
+    try {
+      f = await plan.finish(tokenRaw);
+      await this.exec(f.create, null, [mint]);
+    } catch (e) {
+      log({ ev: "open_failed_rollback", name: pick.x.name, stage: "create", err: (e as Error).message.slice(0, 200) });
+      if (tokenRaw > 0n) await this.exec(await swapTokenToSol(mint, tokenRaw.toString(), this.pub), null, [mint]).catch(() => {});
+      return;
+    }
+    try {
+      for (const add of await f.addLiquidity()) await this.exec(add, null, [mint]);
+    } catch (e) {
+      log({ ev: "open_failed_rollback", name: pick.x.name, stage: "add", position: f.detail.position, err: (e as Error).message.slice(0, 200) });
+      await this.closeStray(pick.x.address, f.detail.position, mint);
+      return;
+    }
+    const locked = before - (await solBalance(this.pub));
+    const d = f.detail;
+    const p: LivePos = {
+      id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint,
+      opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
+      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: LIVE_BINS, shape: "spot", peakFeeRate: feeRate30m(pick.x), holders: pick.holders,
+      why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [swapSig], conv,
+    };
+    st.open.push(p);
+    log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, shape: "spot", locked: p.locked, sig: swapSig, score: pick.s, ...pick.f });
+  }
+
   async openFlow(st: State) {
     const now = Math.floor(Date.now() / 1000);
     const size = positionSize(st.treasury, st.open.length, now);
@@ -190,6 +234,7 @@ class Runner {
       log({ ev: "open_skipped", name: pick.x.name, reason: "insufficient_free_sol", free: +before.toFixed(4), need: +need.toFixed(4) });
       return;
     }
+    if (SHAPE === "spot" && !DRY) return this.openSpot(st, pick, size, before, veto, conv, now);
     const wide = LIVE_BINS > 69 ? await openWide(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, LIVE_BINS) : null;
     const b = wide ? wide.create : await openSolSidedSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length });
     if (!DRY) {
