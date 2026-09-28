@@ -86,6 +86,47 @@ export async function openSolSidedSpot(poolAddr: string, sizeSol: number, bot: P
   };
 }
 
+/**
+ * WIDE SOL-sided Spot (> 69 bins; the backtest's winner was 180, the best real LPs run ~116). A standard position
+ * can't grow past ~70 bins ("InvalidRealloc"), so this is two phases:
+ *   create       an extended EMPTY position over the whole range (bot + new position keypair sign)
+ *   addLiquidity after `create` confirms: the SDK's chunked add-liquidity transactions (it reads the position
+ *                account, so they can't be built before it exists)
+ * Every transaction passes the guard like any other.
+ */
+export async function openWide(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, bins: number) {
+  checkSize(sizeSol, ctx.equitySol, ctx.openCount, { test: ctx.test });
+  const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
+  const solIsY = pool.tokenY.publicKey.toBase58() === WSOL_MINT;
+  if (!solIsY) throw new GuardError(`pool ${poolAddr}: wide positions only for SOL-as-Y pools (all busy pools)`);
+  const active = await pool.getActiveBin();
+  const [minBinId, maxBinId] = [active.binId - bins + 1, active.binId];
+  const position = Keypair.generate();
+  const tokenMint = pool.tokenX.publicKey.toBase58();
+  const createTx: TransactionT = await pool.createExtendedEmptyPosition(minBinId, maxBinId, position.publicKey, bot);
+  await finalizeLegacy(createTx, bot);
+  const detail = { pool: poolAddr, position: position.publicKey.toBase58(), sizeSol, bins, minBinId, maxBinId, activeBin: active.binId, price: active.pricePerToken, binStep: pool.lbPair.binStep, tokenMint };
+  const create: Built = { what: "open_wide_create", tx: createTx, signers: [position.publicKey.toBase58()], signerKeys: [position], guard: checkTransaction(createTx, bot, null, [tokenMint]), detail };
+  const addLiquidity = async (): Promise<Built[]> => {
+    const fresh = await DLMM.create(connection(), new PublicKey(poolAddr));
+    const txs: TransactionT[] = await fresh.addLiquidityByStrategyChunkable({
+      positionPubKey: position.publicKey,
+      totalXAmount: new BN(0),
+      totalYAmount: new BN(Math.floor(sizeSol * 1e9)),
+      strategy: { minBinId, maxBinId, strategyType: DLMM.StrategyType.Spot },
+      user: bot,
+      slippage: 1,
+    });
+    const out: Built[] = [];
+    for (const [i, tx] of txs.entries()) {
+      await finalizeLegacy(tx, bot);
+      out.push({ what: `open_wide_add_${i + 1}_of_${txs.length}`, tx, signers: [], guard: checkTransaction(tx, bot, null, [tokenMint]), detail });
+    }
+    return out;
+  };
+  return { create, addLiquidity, detail };
+}
+
 /** Remove 100% of a position, claim its fees and close it (rent comes back). May take several transactions. */
 export async function closePosition(poolAddr: string, positionAddr: string, owner: PublicKeyT): Promise<Built[]> {
   const pool = await DLMM.create(connection(), new PublicKey(poolAddr));

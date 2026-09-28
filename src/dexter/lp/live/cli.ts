@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { lpOwners, pools, WSOL } from "../meteora";
-import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
+import { closePosition, connection, getPositions, openSolSidedSpot, openWide, simulate, swapTokenToSol, type Built } from "./executor";
 import { botPubkey, generate, loadKeypair, ownerAddress } from "./wallet";
 import { send } from "./send";
 import { TEST_MAX_SOL } from "./guard";
@@ -76,23 +76,32 @@ async function main() {
   }
   if (cmd === "test-roundtrip") {
     const sendIt = a.includes("--send");
-    const pool = a.filter((x) => !x.startsWith("--"))[0] || (await busiestPool()).address;
+    const bi = a.indexOf("--bins");
+    const bins = bi >= 0 ? Number(a[bi + 1]) : 69;
+    const pool = a.filter((x, i) => !x.startsWith("--") && i !== bi + 1)[0] || (await busiestPool()).address;
     const bot = botPubkey();
     const c = connection();
     const bal = async () => (await c.getBalance(bot, "confirmed")) / 1e9;
     const before = await bal();
     console.log(`test-roundtrip on ${pool} · ${TEST_MAX_SOL} SOL · bot ${bot.toBase58()} · balance ${before} SOL · ${sendIt ? "SENDING" : "simulate only"}`);
-    const open = await openSolSidedSpot(pool, TEST_MAX_SOL, bot, { equitySol: before, openCount: 0, test: true });
+    console.log(`range ${bins} bins`);
+    const wide = bins > 69 ? await openWide(pool, TEST_MAX_SOL, bot, { equitySol: before, openCount: 0, test: true }, bins) : null;
+    const open = wide ? wide.create : await openSolSidedSpot(pool, TEST_MAX_SOL, bot, { equitySol: before, openCount: 0, test: true }, bins);
     if (!sendIt) return show(await simulate(open));
     const kp = loadKeypair();
     if (!kp) throw new Error("no bot keypair loaded (DEXTER_BOT_KEYFILE)");
     const owner = ownerAddress();
-    const sigOpen = await send(open, kp, owner);
-    console.log(`opened: https://solscan.io/tx/${sigOpen}`);
+    console.log(`opened: https://solscan.io/tx/${await send(open, kp, owner)}`);
+    if (wide) {
+      const afterCreate = await bal();
+      console.log(`empty ${bins}-bin position created · rent ${(before - afterCreate).toFixed(6)} SOL`);
+      for (const b of await wide.addLiquidity()) console.log(`${b.what}: https://solscan.io/tx/${await send(b, kp, owner)}`);
+    }
     await new Promise((r) => setTimeout(r, 15_000));
-    const mine = (await getPositions(bot)).filter((p) => p.pool === pool);
+    // Only the position this test opened: the live bot may hold real positions, even in the same pool.
+    const mine = (await getPositions(bot)).filter((p) => p.position === open.detail.position);
     const afterOpen = await bal();
-    console.log(`positions in pool: ${mine.length} · balance after open ${afterOpen} SOL (${(afterOpen - before).toFixed(6)})`);
+    console.log(`test position found: ${mine.length} · balance after open ${afterOpen} SOL (${(afterOpen - before).toFixed(6)})`);
     for (const p of mine) for (const b of await closePosition(pool, p.position, bot)) console.log(`closed: https://solscan.io/tx/${await send(b, kp, owner)}`);
     await new Promise((r) => setTimeout(r, 10_000));
     const mintX = open.detail.tokenMint as string | undefined; // the non-SOL side
