@@ -611,6 +611,13 @@ async function main() {
   mkdirSync(DIR, { recursive: true });
   const r = new Runner();
   const st = await load(async () => (DRY ? DRY_START_SOL : solBalance(r.pub)));
+  // Tick numbers restart at 0 with the process, but positions remember the tick of their last Jev check: after a
+  // restart that silenced conviction and exit checks until the counter caught up (28 Sep, after several deploys).
+  // Every open position is due for its checks at start.
+  for (const p of st.open) if (p.conv) {
+    p.conv.lastCheckTick = -1e9;
+    p.conv.lastExitCheckTick = -1e9;
+  }
   console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} · mode ${MODE} · ≤${POLICY.MAX_OPEN} × ${POLICY.MAX_POSITION_SHARE * 100}% as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
   let lastFull = 0;
   for (;;) {
