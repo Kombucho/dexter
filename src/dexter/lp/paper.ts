@@ -33,7 +33,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control";
+type Variant = "jev" | "rules" | "control" | "trail";
 interface Pos {
   id: string;
   variant: Variant;
@@ -49,6 +49,11 @@ interface Pos {
   lastPrice: number;
   entryFeeRate: number;
   peakValue: number;
+  // trail variant: re-anchors bank the segment's PnL and restart the range at the new price
+  banked?: number;
+  reanchors?: number;
+  aboveTicks?: number;
+  peakFeeRate?: number;
   closed?: number;
   exitReason?: string;
   pnl?: number;
@@ -57,12 +62,13 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail"] as const;
 const load = (): State => {
   const now = Math.floor(Date.now() / 1000);
   const st: State = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { open: [], closed: [], lastTick: 0 };
   // Each variant runs its own paper bankroll under Pedro's treasury rules, so payouts are tested per brain.
   st.treasury ??= Object.fromEntries(VARIANTS.map((v) => [v, newTreasury(START_SOL, now)])) as Record<Variant, Treasury>;
+  for (const v of VARIANTS) st.treasury[v] ??= newTreasury(START_SOL, now); // variants added later start fresh
   for (const p of st.open) p.size ??= 1;
   for (const p of st.closed) p.size ??= 1;
   return st;
@@ -119,6 +125,32 @@ async function mark(st: State) {
       const j = await jevClose(state);
       log({ ev: "jev", id: p.id, p_close: j.p, ...state });
       if (j.close) reason = `jev_${j.p?.toFixed(2)}`;
+    } else if (!reason && p.variant === "trail") {
+      /**
+       * TRAIL (Pedro, 28 Sep: "ride up and stop once the trend is inverted"), three LP-native pieces:
+       *   follow up   price left the range above for ≥2 ticks while fee flow is alive (≥50% of its peak) →
+       *               bank this segment and re-anchor the range at the new price (a round trip is ~0.0002 SOL)
+       *   momentum    fee flow falls under 40% of its peak since entry (after 1h) → the trend is over, close
+       *   profit lock once up ≥1% of size, close if it gives back 40% of the peak gain (keeps 60%)
+       * Hard safety exits above still apply first.
+       */
+      const rate = feeRate30m(x);
+      p.peakFeeRate = Math.max(p.peakFeeRate ?? 0, rate);
+      p.aboveTicks = price > p.entry ? (p.aboveTicks ?? 0) + 1 : 0;
+      const gain = p.value + p.fees - p.size;
+      const peakGain = p.peakValue - p.size;
+      if (p.aboveTicks >= 2 && rate >= 0.5 * p.peakFeeRate) {
+        const seg = gain - costOf(p.size);
+        p.banked = (p.banked ?? 0) + seg;
+        p.reanchors = (p.reanchors ?? 0) + 1;
+        log({ ev: "reanchor", id: p.id, name: p.name, segment_pnl: +seg.toFixed(4), banked: +p.banked.toFixed(4), from: p.entry, to: price });
+        p.entry = price;
+        p.fees = 0;
+        p.value = p.size;
+        p.peakValue = p.size;
+        p.aboveTicks = 0;
+      } else if (hours >= 1 && p.peakFeeRate > 0 && rate < 0.4 * p.peakFeeRate) reason = "momentum_fade";
+      else if (peakGain >= 0.01 * p.size && gain < 0.6 * peakGain) reason = "trail_lock";
     } else if (!reason && p.variant !== "jev") {
       if (price > p.entry * 1.02 && hours >= MIN_HOLD_H) reason = "out_above"; // all SOL again, fees banked
       else if (feeFade < 0.25 && hours >= MIN_HOLD_H) reason = "fee_fade";
@@ -127,7 +159,7 @@ async function mark(st: State) {
     if (reason) {
       p.closed = Math.floor(Date.now() / 1000);
       p.exitReason = reason;
-      p.pnl = +pnl.toFixed(4);
+      p.pnl = +(pnl + (p.banked ?? 0)).toFixed(4);
       st.open = st.open.filter((q) => q !== p);
       st.closed.push(p);
       realize(st.treasury[p.variant], p.pnl);
@@ -151,7 +183,7 @@ async function openNew(st: State) {
     entryFeeRate: feeRate30m(c.x), peakValue: sizeOf(variant), why, holders: c.holders,
   });
   if (pick) {
-    for (const v of ["jev", "rules"] as const) if (sizeOf(v) > 0) st.open.push(mk(pick, v, { ...pick.f, score: pick.s, gmgn: veto }));
+    for (const v of ["jev", "rules", "trail"] as const) if (sizeOf(v) > 0) st.open.push(mk(pick, v, { ...pick.f, score: pick.s, gmgn: veto }));
     log({ ev: "open", name: pick.x.name, pool: pick.x.address, score: pick.s, ...pick.f });
   }
   // Control: a random eligible pool, same position, rules exits. Tests whether the picker adds anything.
@@ -189,7 +221,7 @@ export function report() {
     const unreal = st.open.filter((p) => p.variant === v).reduce((a, p) => a + p.value + p.fees - p.size, 0);
     console.log(`  treasury ${v.padEnd(8)} equity ${t.equity.toFixed(3)} (+${unreal.toFixed(3)} open) · paid to Pedro ${t.swept.toFixed(3)} · infra ${t.costs.toFixed(3)} · high-water ${t.hwm.toFixed(3)}${t.killed ? " · KILLED" : ""}${t.pausedUntil > Date.now() / 1000 ? " · paused" : ""}`);
   }
-  for (const v of ["jev", "rules", "control"] as const) {
+  for (const v of VARIANTS) {
     const xs = by(v);
     if (!xs.length) {
       console.log(`  ${v.padEnd(8)} no closed positions yet`);
