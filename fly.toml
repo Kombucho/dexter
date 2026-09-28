@@ -1,0 +1,16 @@
+# Dexter: always-on Fly Machine (no HTTP service, so nothing auto-stops it). Paper mode by default.
+app = "dexter-lp"
+primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun is not geo-blocked there
+
+[build]
+
+[env]
+  DEXTER_SERVICES = "paper,notify"
+
+[[mounts]]
+  source = "dexter_data"
+  destination = "/app/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
