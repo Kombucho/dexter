@@ -13,6 +13,14 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   # Payouts: weekly, 50% of profit above the high-water mark (Pedro, 28 Sep: back from compounding mode).
   # Compounding mode stays available: set COMPOUND_UNTIL_SOL = "<milestone>" to reinvest everything until then.
   COMPOUND_UNTIL_SOL = "0"
+  # CONVICTION LP (Pedro, 28 Sep): Jev picks from full dossiers of ≥2%-fee pools, 2-3 big positions, holds through
+  # the lower bins while conviction lasts, out on the round trip. Size ladder: bets ≤ LP_BET_CAP_SOL until they are
+  # 5-10% of the wallet, then 5%, then 1% "safe" mode (treasury.ts ladder). The two LP_* limits are guard ceilings.
+  LP_MODE = "conviction"
+  LP_SIZE_LADDER = "1"
+  LP_BET_CAP_SOL = "1.41"
+  LP_POSITION_SHARE = "0.3"
+  LP_MAX_OPEN = "30"
 
 [[mounts]]
   source = "dexter_data"

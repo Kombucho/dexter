@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, unlinkSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Keypair as KeypairT, PublicKey as PublicKeyT } from "@solana/web3.js";
@@ -291,11 +291,28 @@ class Runner {
     const risk = riskCheck(st.treasury, unrealized, now);
     if (risk === "close_all") log({ ev: "treasury", action: "close_all", last: st.treasury.events.at(-1) });
     // 4. Exits.
+    // Pedro's manual close request (data/lp/CLOSE_REQUEST.json: {"which": "profitable" | "all" | [position ids]}),
+    // executed through the normal close flow so state, swaps, maintenance and logs stay consistent.
+    const reqFile = path.join(DIR, "CLOSE_REQUEST.json");
+    const req = existsSync(reqFile) ? (JSON.parse(readFileSync(reqFile, "utf8")) as { which: "profitable" | "all" | string[] }) : null;
+    if (req) log({ ev: "close_request", which: req.which });
     for (const p of [...st.open]) {
       const x = pools.get(p.pool);
       if (!x) continue;
       try {
         const hours = (now - p.opened) / 3600;
+        const manual = req && (req.which === "all" || (req.which === "profitable" && p.value - p.size > 0) || (Array.isArray(req.which) && req.which.includes(p.id)));
+        if (manual) {
+          const pnl = await this.closeFlow(p, "pedro_close");
+          p.closed = Math.floor(Date.now() / 1000);
+          p.exitReason = "pedro_close";
+          p.pnl = +pnl.toFixed(6);
+          st.open = st.open.filter((q) => q !== p);
+          st.closed.push(p);
+          if (DRY) realize(st.treasury, p.pnl);
+          log({ ev: "close", id: p.id, name: p.name, reason: "pedro_close", pnl: p.pnl, held_h: +hours.toFixed(2), sigs: p.sigs });
+          continue;
+        }
         const { crash, change_1h } = await crashCheck(p.pool);
         const feeFade = p.entryFeeRate > 0 ? feeRate30m(x) / p.entryFeeRate : 1;
         const pnlNow = p.value - p.locked;
@@ -339,6 +356,11 @@ class Runner {
       } catch (e) {
         log({ ev: "error", where: "exit", id: p.id, msg: (e as Error).message.slice(0, 300) });
       }
+    }
+    if (req) {
+      try {
+        unlinkSync(reqFile);
+      } catch {}
     }
     // Post-mortems (one per pool per tick).
     const seen = new Set<string>();

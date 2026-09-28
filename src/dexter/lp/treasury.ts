@@ -59,7 +59,29 @@ export function newTreasury(startSol: number, now: number): Treasury {
  * 3 × 30% beside the 8 × 10% variants in one process). The rent-aware cap keeps maxOpen full-size positions
  * affordable: size ≤ (equity − buffer) / maxOpen − rent.
  */
+/**
+ * SIZE LADDER (Pedro, 28 Sep): big conviction bets now, but never bigger than today's bet in absolute terms until
+ * the wallet has grown enough that such a bet is only 5-10% of it; then 5%; and once a bet that size would be 1%
+ * of the wallet, go safe (small positions, spread).
+ *   equity × 30% ≤ cap        → 30% (today: 4.7 SOL → ~1.41 SOL bets)
+ *   cap is 30%..5% of equity  → fixed cap (the bet stops growing while the wallet grows ~4.7 → ~28 SOL)
+ *   cap < 5% of equity        → 5% of equity, up to 100 × cap (~141 SOL)
+ *   beyond                    → SAFE: 1% positions, up to 30 open
+ * On with LP_SIZE_LADDER=1; the cap is LP_BET_CAP_SOL.
+ */
+export function ladder(equity: number): { share: number; maxOpen: number; phase: string } {
+  const cap = Number(process.env.LP_BET_CAP_SOL ?? 1.41);
+  if (equity * 0.3 <= cap) return { share: 0.3, maxOpen: 3, phase: "conviction_30pct" };
+  if (cap / equity >= 0.05) return { share: cap / equity, maxOpen: Math.min(10, Math.floor(0.9 / (cap / equity))), phase: "fixed_cap" };
+  if (equity < cap * 100) return { share: 0.05, maxOpen: 10, phase: "5pct" };
+  return { share: 0.01, maxOpen: 30, phase: "safe_1pct" };
+}
+
 export function positionSize(tr: Treasury, openCount: number, now: number, opts: { share?: number; maxOpen?: number } = {}): number {
+  if (process.env.LP_SIZE_LADDER === "1") {
+    const l = ladder(tr.equity);
+    opts = { share: l.share, maxOpen: l.maxOpen };
+  }
   const maxOpen = opts.maxOpen ?? POLICY.MAX_OPEN;
   if (tr.killed || now < tr.pausedUntil || openCount >= maxOpen) return 0;
   const s = Math.min(tr.equity * (opts.share ?? POLICY.MAX_POSITION_SHARE), (tr.equity - POLICY.FEE_BUFFER_SOL) / maxOpen - POLICY.RENT_PER_POSITION_SOL);
