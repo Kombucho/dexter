@@ -151,6 +151,20 @@ class Runner {
     return send(b, this.bot!, owner, mints);
   }
 
+  /** Close a position the books don't hold (failed open, or anything else untracked) and sell its token back. */
+  async closeStray(pool: string, position: string, mint: string | null) {
+    try {
+      for (const b of await closePosition(pool, position, this.pub)) await this.exec(b, null, mint ? [mint] : []);
+      if (mint) {
+        const raw = await tokenBalanceRaw(this.pub, mint);
+        if (raw > 0n) await this.exec(await swapTokenToSol(mint, raw.toString(), this.pub), null, [mint]);
+      }
+      log({ ev: "stray_closed", pool, position });
+    } catch (e) {
+      log({ ev: "stray_close_failed", pool, position, err: (e as Error).message.slice(0, 200) });
+    }
+  }
+
   async openFlow(st: State) {
     const now = Math.floor(Date.now() / 1000);
     const size = positionSize(st.treasury, st.open.length, now);
@@ -187,7 +201,17 @@ class Runner {
     }
     const sig = await this.exec(b, null, [pick.x.token_x.address]);
     // Wide: the position exists empty now; fund it (chunked). In dry mode the position doesn't exist, so skip.
-    if (wide && !DRY) for (const add of await wide.addLiquidity()) await this.exec(add, null, [pick.x.token_x.address]);
+    if (wide && !DRY) {
+      // ROLLBACK (28 Sep incident): if funding fails after the position exists, close it at once, so no untracked,
+      // half-funded position is left behind (one holding 0.548 SOL made equity look −13% and tripped the daily stop).
+      try {
+        for (const add of await wide.addLiquidity()) await this.exec(add, null, [pick.x.token_x.address]);
+      } catch (e) {
+        log({ ev: "open_failed_rollback", name: pick.x.name, position: wide.detail.position, err: (e as Error).message.slice(0, 200) });
+        await this.closeStray(pick.x.address, wide.detail.position, pick.x.token_x.address);
+        return;
+      }
+    }
     const locked = DRY ? size : before - (await solBalance(this.pub));
     const d = b.detail as { position: string; minBinId: number; activeBin: number; binStep: number };
     const p: LivePos = {
@@ -265,6 +289,15 @@ class Runner {
       if (x) pools.set(p.pool, x);
     }
     const chain = DRY ? [] : await getPositions(this.pub);
+    // ORPHANS: any on-chain bot position the books don't track is a failed open (opens finish within one tick, and
+    // marking runs before opening), so it's closed now and its SOL comes back before equity is measured.
+    if (!DRY) {
+      const tracked = new Set(st.open.map((p) => p.position));
+      for (const c of chain.filter((q) => !tracked.has(q.position))) {
+        log({ ev: "orphan_found", pool: c.pool, position: c.position, totalY: c.totalY, totalX: c.totalX });
+        await this.closeStray(c.pool, c.position, null);
+      }
+    }
     for (const p of st.open) {
       const x = pools.get(p.pool);
       if (!x) continue;
@@ -287,6 +320,16 @@ class Runner {
     // 2. Equity from the chain (live); dry keeps the treasury's own books.
     const unrealized = st.open.reduce((a, p) => a + p.value - p.locked, 0);
     if (!DRY) st.treasury.equity = +((await solBalance(this.pub)) + st.open.reduce((a, p) => a + p.locked, 0) - st.treasury.costs).toFixed(6);
+    // Pedro-approved reset of a FALSE daily stop (data/lp/RESET_DAILY_STOP): unpause and restart the day's baseline
+    // from the real equity. Never clears a kill switch (only a human restart does).
+    const resetFile = path.join(DIR, "RESET_DAILY_STOP");
+    if (!DRY && existsSync(resetFile) && !st.treasury.killed) {
+      st.treasury.pausedUntil = 0;
+      st.treasury.dayStart = { t: now, equityMtm: st.treasury.equity + unrealized };
+      st.treasury.events.push({ t: now, ev: "daily_stop_reset", sol: st.treasury.equity, note: readFileSync(resetFile, "utf8").trim().slice(0, 200) });
+      log({ ev: "daily_stop_reset", equity: st.treasury.equity, note: readFileSync(resetFile, "utf8").trim().slice(0, 200) });
+      unlinkSync(resetFile);
+    }
     // 3. Treasury risk.
     const risk = riskCheck(st.treasury, unrealized, now);
     if (risk === "close_all") log({ ev: "treasury", action: "close_all", last: st.treasury.events.at(-1) });

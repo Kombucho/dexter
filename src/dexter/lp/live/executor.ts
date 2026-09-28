@@ -94,6 +94,10 @@ export async function openSolSidedSpot(poolAddr: string, sizeSol: number, bot: P
  *                account, so they can't be built before it exists)
  * Every transaction passes the guard like any other.
  */
+// Chunked adds span several transactions while meme pools move fast: 1% failed mid-way twice on 28 Sep (bin and
+// amount slippage). 5% still bounds a bad fill; a failure after create is rolled back by the runner.
+const ADD_SLIPPAGE_PCT = 5;
+
 export async function openWide(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, bins: number) {
   checkSize(sizeSol, ctx.equitySol, ctx.openCount, { test: ctx.test });
   const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
@@ -115,7 +119,7 @@ export async function openWide(poolAddr: string, sizeSol: number, bot: PublicKey
       totalYAmount: new BN(Math.floor(sizeSol * 1e9)),
       strategy: { minBinId, maxBinId, strategyType: DLMM.StrategyType.Spot },
       user: bot,
-      slippage: 1,
+      slippage: ADD_SLIPPAGE_PCT,
     });
     const out: Built[] = [];
     for (const [i, tx] of txs.entries()) {
@@ -179,7 +183,7 @@ export async function planWideSpot(poolAddr: string, sizeSol: number, bot: Publi
         totalYAmount: new BN(half),
         strategy: { minBinId, maxBinId, strategyType: DLMM.StrategyType.Spot },
         user: bot,
-        slippage: 1,
+        slippage: ADD_SLIPPAGE_PCT,
       });
       const out: Built[] = [];
       for (const [i, tx] of txs.entries()) {
