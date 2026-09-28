@@ -2,15 +2,16 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { gmgnSnapshot } from "../feeds/gmgn";
 import { ohlcv, pool, pools, WSOL, type Pool } from "./meteora";
+import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "./treasury";
 
 /**
  * PAPER LP: Dexter picks Meteora DLMM pools and runs imaginary SOL-sided Spot positions on live data. No wallet,
  * no transactions. Every 5 minutes it marks open positions, decides exits, and maybe opens one new position.
  *
- * Position model (SOL-sided Spot, the Eys / Evil Panda default): SIZE_SOL spread evenly over BINS bins BELOW the
+ * Position model (SOL-sided Spot, the Eys / Evil Panda default): the position size (≤10% of the variant's bankroll) spread evenly over BINS bins BELOW the
  * entry price. A bin converts SOL → token when price falls through it, and back when price rises through it
  * (DLMM bins trade at their own price), so value is path-independent:
- *   value(P) = Σ bins [ P < p_k ? s·P/p_k : s ]           s = SIZE_SOL / BINS, p_k = entry·(1+binStep)^-k
+ *   value(P) = Σ bins [ P < p_k ? s·P/p_k : s ]           s = size / BINS, p_k = entry·(1+binStep)^-k
  * Fees: while price is inside the range, the position earns the pool's live fee/TVL rate (30m window) on its
  * in-range value, times FEE_K. FEE_K = 1 is the naive guess; lab calibration against real positions
  * (data/lp/positions.jsonl: fees per SOL per hour vs pool fee/TVL) replaces it.
@@ -26,9 +27,8 @@ const DIR = path.join(process.cwd(), "data", "lp");
 const STATE = path.join(DIR, "paper_state.json");
 const LOG = path.join(DIR, "paper_log.jsonl");
 const TICK_MS = 5 * 60_000;
-const SIZE_SOL = 1;
+const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 const BINS = 69; // Meteora's default Spot width
-const MAX_OPEN = Number(process.env.MAX_OPEN ?? 12);
 const MAX_HOLD_H = 24;
 const FEE_K = Number(process.env.FEE_K ?? 1);
 const COST_SOL = 0.01; // round-trip tx + swap slippage on the token side, rough
@@ -45,6 +45,7 @@ interface Pos {
   name: string;
   mint: string;
   opened: number;
+  size: number;
   entry: number;
   binStep: number;
   fees: number;
@@ -57,14 +58,23 @@ interface Pos {
   pnl?: number;
   why: Record<string, unknown>;
 }
-interface State { open: Pos[]; closed: Pos[]; lastTick: number }
+interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const load = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { open: [], closed: [], lastTick: 0 });
+const VARIANTS = ["jev", "rules", "control"] as const;
+const load = (): State => {
+  const now = Math.floor(Date.now() / 1000);
+  const st: State = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { open: [], closed: [], lastTick: 0 };
+  // Each variant runs its own paper bankroll under Pedro's treasury rules, so payouts are tested per brain.
+  st.treasury ??= Object.fromEntries(VARIANTS.map((v) => [v, newTreasury(START_SOL, now)])) as Record<Variant, Treasury>;
+  for (const p of st.open) p.size ??= 1;
+  for (const p of st.closed) p.size ??= 1;
+  return st;
+};
 const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
 const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: Math.floor(Date.now() / 1000), ...e }) + "\n");
 
 function valueAt(p: Pos, price: number) {
-  const s = SIZE_SOL / BINS;
+  const s = p.size / BINS;
   let v = 0;
   for (let k = 1; k <= BINS; k++) {
     const pk = p.entry * (1 + p.binStep / 1e4) ** -k;
@@ -136,6 +146,15 @@ async function jevClose(p: Pos, now: Record<string, unknown>): Promise<{ close: 
 }
 
 async function mark(st: State) {
+  const now = Math.floor(Date.now() / 1000);
+  const closeAll = new Set<Variant>();
+  for (const v of VARIANTS) {
+    const unreal = st.open.filter((p) => p.variant === v).reduce((a, p) => a + p.value + p.fees - p.size, 0);
+    if (riskCheck(st.treasury[v], unreal, now) === "close_all") {
+      closeAll.add(v);
+      log({ ev: "treasury", variant: v, action: "close_all", last: st.treasury[v].events.at(-1) });
+    }
+  }
   for (const p of [...st.open]) {
     const x = await pool(p.pool).catch(() => null);
     if (!x) continue;
@@ -146,7 +165,7 @@ async function mark(st: State) {
     p.value = valueAt(p, price);
     if (inRange) p.fees += p.value * feeRate30m(x) * 2 * dtH * FEE_K; // 30m rate → per hour
     p.peakValue = Math.max(p.peakValue, p.value + p.fees);
-    const pnl = p.value + p.fees - SIZE_SOL - COST_SOL;
+    const pnl = p.value + p.fees - p.size - COST_SOL * p.size;
     const h1 = await ohlcv(p.pool, "1h", Math.floor(Date.now() / 1000) - 2 * 3600).catch(() => []);
     const crash = h1.length >= 2 && h1.at(-1)!.close / h1.at(-2)!.open < 0.6;
     const feeFade = p.entryFeeRate > 0 ? feeRate30m(x) / p.entryFeeRate : 1;
@@ -159,7 +178,8 @@ async function mark(st: State) {
     // Hard safety exits: never wait for Jev.
     let reason: string | null = null;
     if (price < rangeLow(p)) reason = "below_range";
-    else if (p.value + p.fees < SIZE_SOL * 0.65) reason = "stop_-35%";
+    else if (p.value + p.fees < p.size * 0.65) reason = "stop_-35%";
+    else if (closeAll.has(p.variant)) reason = "treasury_risk_stop";
     else if (crash) reason = "crash_1h";
     else if (hours >= MAX_HOLD_H) reason = "time_limit";
     else if (p.variant === "jev") {
@@ -177,13 +197,16 @@ async function mark(st: State) {
       p.pnl = +pnl.toFixed(4);
       st.open = st.open.filter((q) => q !== p);
       st.closed.push(p);
+      realize(st.treasury[p.variant], p.pnl);
       log({ ev: "close", id: p.id, variant: p.variant, name: p.name, reason, pnl: p.pnl, fees: +p.fees.toFixed(4), held_h: +hours.toFixed(2) });
     }
   }
 }
 
 async function openNew(st: State) {
-  if (st.open.length + 3 > MAX_OPEN) return;
+  const now0 = Math.floor(Date.now() / 1000);
+  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0);
+  if (!VARIANTS.some((v) => sizeOf(v) > 0)) return;
   const r = await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: FILTER, pageSize: 100 }).catch(() => null);
   if (!r) return;
   const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
@@ -211,17 +234,17 @@ async function openNew(st: State) {
   }
   const now = Math.floor(Date.now() / 1000);
   const mk = (c: { x: Pool; f: Record<string, unknown> }, variant: Variant, why: Record<string, unknown>): Pos => ({
-    id: `${variant}:${c.x.address.slice(0, 6)}:${now}`, variant, pool: c.x.address, name: c.x.name, mint: c.x.token_x.address, opened: now,
-    entry: c.x.current_price, binStep: c.x.pool_config.bin_step, fees: 0, value: SIZE_SOL, lastPrice: c.x.current_price,
-    entryFeeRate: feeRate30m(c.x), peakValue: SIZE_SOL, why,
+    id: `${variant}:${c.x.address.slice(0, 6)}:${now}`, variant, pool: c.x.address, name: c.x.name, mint: c.x.token_x.address, opened: now, size: sizeOf(variant),
+    entry: c.x.current_price, binStep: c.x.pool_config.bin_step, fees: 0, value: sizeOf(variant), lastPrice: c.x.current_price,
+    entryFeeRate: feeRate30m(c.x), peakValue: sizeOf(variant), why,
   });
   if (pick) {
-    for (const v of ["jev", "rules"] as const) st.open.push(mk(pick, v, { ...pick.f, score: pick.s, gmgn: veto }));
+    for (const v of ["jev", "rules"] as const) if (sizeOf(v) > 0) st.open.push(mk(pick, v, { ...pick.f, score: pick.s, gmgn: veto }));
     log({ ev: "open", name: pick.x.name, pool: pick.x.address, score: pick.s, ...pick.f });
   }
   // Control: a random eligible pool, same position, rules exits. Tests whether the picker adds anything.
   const rest = scored.filter((c) => c !== pick);
-  if (rest.length) {
+  if (rest.length && sizeOf("control") > 0) {
     const c = rest[Math.floor(Math.random() * rest.length)];
     st.open.push(mk(c, "control", { ...c.f, score: c.s }));
     log({ ev: "open_control", name: c.x.name, pool: c.x.address, score: c.s, ...c.f });
@@ -231,7 +254,12 @@ async function openNew(st: State) {
 export function report() {
   const st = load();
   const by = (v: Variant) => st.closed.filter((p) => p.variant === v);
-  console.log(`PAPER LP · open ${st.open.length} · closed ${st.closed.length} · size ${SIZE_SOL} SOL each · FEE_K ${FEE_K}`);
+  console.log(`PAPER LP · open ${st.open.length} · closed ${st.closed.length} · bankroll ${START_SOL} SOL per variant · payout ${POLICY.SWEEP_SHARE * 100}% of profit above high-water mark · FEE_K ${FEE_K}`);
+  for (const v of VARIANTS) {
+    const t = st.treasury[v];
+    const unreal = st.open.filter((p) => p.variant === v).reduce((a, p) => a + p.value + p.fees - p.size, 0);
+    console.log(`  treasury ${v.padEnd(8)} equity ${t.equity.toFixed(3)} (+${unreal.toFixed(3)} open) · paid to Pedro ${t.swept.toFixed(3)} · infra ${t.costs.toFixed(3)} · high-water ${t.hwm.toFixed(3)}${t.killed ? " · KILLED" : ""}${t.pausedUntil > Date.now() / 1000 ? " · paused" : ""}`);
+  }
   for (const v of ["jev", "rules", "control"] as const) {
     const xs = by(v);
     if (!xs.length) {
@@ -242,17 +270,21 @@ export function report() {
     const win = pn.filter((x) => x > 0).length;
     console.log(`  ${v.padEnd(8)} ${xs.length} closed · win ${((win / xs.length) * 100).toFixed(0)}% · total ${pn.reduce((s, x) => s + x, 0).toFixed(3)} SOL · mean ${((pn.reduce((s, x) => s + x, 0) / xs.length) * 100).toFixed(1)}% · worst ${(Math.min(...pn) * 100).toFixed(1)}%`);
   }
-  for (const p of st.open) console.log(`  open ${p.variant.padEnd(8)} ${p.name.padEnd(18)} value ${p.value.toFixed(3)} + fees ${p.fees.toFixed(3)} · ${((Date.now() / 1000 - p.opened) / 3600).toFixed(1)}h`);
+  for (const p of st.open) console.log(`  open ${p.variant.padEnd(8)} ${p.name.padEnd(18)} size ${p.size.toFixed(2)} · value ${p.value.toFixed(3)} + fees ${p.fees.toFixed(4)} · ${((Date.now() / 1000 - p.opened) / 3600).toFixed(1)}h`);
 }
 
 async function main() {
   mkdirSync(DIR, { recursive: true });
   if (process.argv.includes("report")) return report();
-  console.log(`paper LP running: tick ${TICK_MS / 60000}m, ${SIZE_SOL} SOL per position, max ${MAX_OPEN} open`);
+  console.log(`paper LP running: tick ${TICK_MS / 60000}m, ${START_SOL} SOL paper bankroll per variant, ≤${POLICY.MAX_POSITION_SHARE * 100}% per position, ≤${POLICY.MAX_OPEN} open`);
   for (;;) {
     const st = load();
     try {
       await mark(st);
+      for (const v of VARIANTS) {
+        const { paid } = settle(st.treasury[v], Math.floor(Date.now() / 1000));
+        if (paid) log({ ev: "payout", variant: v, sol: paid, equity: st.treasury[v].equity });
+      }
       await openNew(st);
     } catch (e) {
       log({ ev: "error", msg: (e as Error).message.slice(0, 200) });
