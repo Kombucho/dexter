@@ -1,8 +1,11 @@
 /**
  * TREASURY: Pedro's operating rules for the bot's money, as plain code (never a model's call).
  *
- *   payout     once a day, profit above the high-water mark is split: ≥ SWEEP_SHARE goes to Pedro's wallet,
- *              the rest stays and compounds. Losses must be won back before anything is paid out again.
+ *   payout     once a WEEK (Pedro, 28 Sep: matches the weekly review, fewer transfers), profit above the high-water
+ *              mark is split: ≥ SWEEP_SHARE goes to Pedro's wallet, the rest compounds. Losses must be won back
+ *              before anything is paid out again. Payouts under MIN_PAYOUT_SOL roll over to the next week.
+ *   hot cap    if equity passes MAX_HOT_MULTIPLE × the funded amount, the excess goes to Pedro at once, any day,
+ *              so the hot wallet never holds more than it needs.
  *   costs      infrastructure (Fly, OpenRouter/Jev, APIs) is booked daily against the bot's equity, so its
  *              reported performance is net of what it costs to run. Pedro pays the bills from his share.
  *   sizing     one position ≤ MAX_POSITION_SHARE of equity, ≤ MAX_OPEN open.
@@ -12,7 +15,9 @@
  */
 export const POLICY = {
   SWEEP_SHARE: Math.max(0.5, Number(process.env.SWEEP_SHARE ?? 0.5)), // Pedro: "50% or more" returns
-  SETTLE_EVERY_S: 24 * 3600,
+  SETTLE_EVERY_S: Number(process.env.SETTLE_EVERY_DAYS ?? 7) * 86400,
+  MIN_PAYOUT_SOL: 0.1,
+  MAX_HOT_MULTIPLE: 2,
   MAX_POSITION_SHARE: 0.1,
   MAX_OPEN: 8,
   DAILY_LOSS: 0.1,
@@ -22,6 +27,8 @@ export const POLICY = {
 };
 
 export interface Treasury {
+  funded: number; // what Pedro put in (for the hot-wallet cap)
+  lastCostBook?: number;
   equity: number; // realized SOL the bot controls (excludes open positions' unrealized PnL)
   hwm: number; // high-water mark of equity after payouts
   swept: number; // total paid out to Pedro
@@ -34,7 +41,7 @@ export interface Treasury {
 }
 
 export function newTreasury(startSol: number, now: number): Treasury {
-  return { equity: startSol, hwm: startSol, swept: 0, costs: 0, lastSettle: now, dayStart: { t: now, equityMtm: startSol }, pausedUntil: 0, killed: false, events: [{ t: now, ev: "funded", sol: startSol }] };
+  return { funded: startSol, lastCostBook: now, equity: startSol, hwm: startSol, swept: 0, costs: 0, lastSettle: now, dayStart: { t: now, equityMtm: startSol }, pausedUntil: 0, killed: false, events: [{ t: now, ev: "funded", sol: startSol }] };
 }
 
 /** Size for a new position, or 0 if the rules say no. */
@@ -68,23 +75,42 @@ export function riskCheck(tr: Treasury, unrealized: number, now: number): "ok" |
   return "ok";
 }
 
-/** Daily settlement: book infrastructure, then pay out SWEEP_SHARE of profit above the high-water mark. */
+/**
+ * Settlement. Infrastructure is booked daily; the payout runs weekly (SETTLE_EVERY_S), except the hot-wallet cap,
+ * which sweeps the excess above MAX_HOT_MULTIPLE × funded whenever it's reached.
+ */
 export function settle(tr: Treasury, now: number): { paid: number } {
+  tr.funded ??= tr.hwm;
+  tr.lastCostBook ??= tr.lastSettle;
+  const days = (now - tr.lastCostBook) / 86400;
+  if (days >= 1) {
+    const cost = +(POLICY.INFRA_SOL_PER_DAY * days).toFixed(6);
+    tr.equity -= cost;
+    tr.costs += cost;
+    tr.lastCostBook = now;
+  }
+  const cap = tr.funded * POLICY.MAX_HOT_MULTIPLE;
+  if (tr.equity > cap) {
+    const paid = +(tr.equity - cap).toFixed(6);
+    tr.equity -= paid;
+    tr.swept += paid;
+    tr.hwm = Math.min(tr.hwm, tr.equity);
+    tr.events.push({ t: now, ev: "payout", sol: paid, note: `hot-wallet cap: equity above ${POLICY.MAX_HOT_MULTIPLE}x funded, excess swept` });
+    return { paid };
+  }
   if (now - tr.lastSettle < POLICY.SETTLE_EVERY_S) return { paid: 0 };
-  const days = (now - tr.lastSettle) / 86400;
-  const cost = +(POLICY.INFRA_SOL_PER_DAY * days).toFixed(6);
-  tr.equity -= cost;
-  tr.costs += cost;
-  tr.lastSettle = now;
   const profit = tr.equity - tr.hwm;
-  if (profit <= 0) {
-    tr.events.push({ t: now, ev: "settle", sol: 0, note: `below high-water mark by ${(-profit).toFixed(4)} SOL, nothing paid` });
+  const due = profit * POLICY.SWEEP_SHARE;
+  if (profit <= 0 || due < POLICY.MIN_PAYOUT_SOL) {
+    tr.lastSettle = now;
+    tr.events.push({ t: now, ev: "settle", sol: 0, note: profit <= 0 ? `below high-water mark by ${(-profit).toFixed(4)} SOL, nothing paid` : `payout ${due.toFixed(4)} SOL < ${POLICY.MIN_PAYOUT_SOL} minimum, rolls over` });
     return { paid: 0 };
   }
-  const paid = +(profit * POLICY.SWEEP_SHARE).toFixed(6);
+  const paid = +due.toFixed(6);
   tr.equity -= paid;
   tr.swept += paid;
   tr.hwm = tr.equity;
-  tr.events.push({ t: now, ev: "payout", sol: paid, note: `${(POLICY.SWEEP_SHARE * 100).toFixed(0)}% of ${profit.toFixed(4)} SOL profit; ${(profit - paid).toFixed(4)} compounds` });
+  tr.lastSettle = now;
+  tr.events.push({ t: now, ev: "payout", sol: paid, note: `${(POLICY.SWEEP_SHARE * 100).toFixed(0)}% of ${profit.toFixed(4)} SOL weekly profit; ${(profit - paid).toFixed(4)} compounds` });
   return { paid };
 }
