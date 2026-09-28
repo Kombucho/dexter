@@ -17,7 +17,8 @@ echo "== code (git archive HEAD)"
 git archive --format=tar HEAD | $X sh -c 'mkdir -p ~/dexter && tar -x -C ~/dexter'
 
 echo "== secrets (allowlist only)"
-ALLOW='^(HELIUS_API_KEY|JEV_API_KEY|BROWSERBASE_API_KEY|BROWSERBASE_PROJECT_ID|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID)='
+# DEXTER_OWNER_ADDRESS is public (Pedro's payout address); the bot's own key never leaves via this script.
+ALLOW='^(HELIUS_API_KEY|JEV_API_KEY|BROWSERBASE_API_KEY|BROWSERBASE_PROJECT_ID|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|DEXTER_OWNER_ADDRESS)='
 if grep -Eq '^(DEXTER_BOT_KEY|DEXTER_BOT_KEYFILE|LIVE|LIVE_ARMED)=' .env.local; then
   echo "note: wallet/live keys exist locally and are deliberately NOT copied"
 fi
