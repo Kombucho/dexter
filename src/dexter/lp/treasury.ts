@@ -48,7 +48,9 @@ export function newTreasury(startSol: number, now: number): Treasury {
 export function positionSize(tr: Treasury, openCount: number, now: number): number {
   if (tr.killed || now < tr.pausedUntil || openCount >= POLICY.MAX_OPEN) return 0;
   const s = tr.equity * POLICY.MAX_POSITION_SHARE;
-  return s >= POLICY.MIN_POSITION_SOL ? +s.toFixed(4) : 0;
+  // Round DOWN: toFixed rounded 0.469985 up to 0.47, which the guard (rightly) refused as > 10% of equity.
+  const down = Math.floor(s * 1e4) / 1e4;
+  return down >= POLICY.MIN_POSITION_SOL ? down : 0;
 }
 
 export function realize(tr: Treasury, pnlSol: number) {
