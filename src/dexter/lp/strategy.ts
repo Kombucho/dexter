@@ -17,7 +17,9 @@ export const FEE_K = Number(process.env.FEE_K ?? 0.3);
 // once rent is reclaimed. Paper charges that fixed cost plus a 0.3% allowance for swapping leftover tokens.
 export const COST_FIXED_SOL = 0.0002;
 export const COST_SOL = 0.003; // per SOL of size
-export const costOf = (size: number) => COST_FIXED_SOL + COST_SOL * size;
+// The swap allowance applies only to what is still held as token at close (exit-lab: a flat 0.3% alone exceeded
+// the median real LP return, and positions that end all-SOL swap nothing).
+export const costOf = (size: number, tokenShare = 1) => COST_FIXED_SOL + COST_SOL * size * Math.min(1, Math.max(0, tokenShare));
 // Soft exits (Jev, fee fade, out-of-range above) wait this long: short holds earn less than a round trip costs
 // (real LPs: +0.1-0.3% under 6h vs +0.5-0.7% for 6-24h). Hard safety exits never wait.
 export const MIN_HOLD_H = 6;

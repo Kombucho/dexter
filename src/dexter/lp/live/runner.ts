@@ -8,6 +8,7 @@ import { investigate } from "../postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "../treasury";
 import { plan as maintenancePlan } from "./maintain";
+import { openWide } from "./executor";
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
 import { assertArmed, BlockhashExpired, send } from "./send";
@@ -41,6 +42,9 @@ const STATE = path.join(DIR, DRY ? "live_dry_state.json" : "live_state.json");
 const LOG = path.join(DIR, DRY ? "live_dry_log.jsonl" : "live_log.jsonl");
 const ALERT = path.join(DIR, DRY ? "ALERT_live_dry.json" : "ALERT_live.json");
 const TICK_MS = 5 * 60_000;
+// Range width for new positions. 180 bins won the exit-lab replay (worst 1% −14% vs −28% at 69 bins) and matches
+// the most consistent real LPs (~116); rent is 0.105 SOL per position (measured on-chain 28 Sep), refunded on close.
+const LIVE_BINS = Number(process.env.LIVE_BINS ?? 180);
 const DRY_START_SOL = Number(process.env.DRY_START_SOL ?? 5); // Pedro's pilot: 4-5 SOL
 
 interface LivePos {
@@ -58,6 +62,8 @@ interface LivePos {
   activeBin: number;
   entryFeeRate: number;
   peakValue: number;
+  bins?: number;
+  peakFeeRate?: number; // trail: highest pool fee rate seen since entry
   value: number; // latest SOL value incl. unclaimed fees
   fees: number; // dry: modelled fees; live: unclaimed fees in SOL at last mark
   holders?: string[];
@@ -88,9 +94,10 @@ async function tokenBalanceRaw(owner: PublicKeyT, mint: string): Promise<bigint>
 
 /** Paper's bin model (dry mode only): SOL spread evenly over BINS bins below entry, path-independent value. */
 function modelValue(p: LivePos, price: number) {
-  const s = p.size / BINS;
+  const n = p.bins ?? BINS;
+  const s = p.size / n;
   let v = 0;
-  for (let k = 1; k <= BINS; k++) {
+  for (let k = 1; k <= n; k++) {
     const pk = p.entry * (1 + p.binStep / 1e4) ** -k;
     v += price < pk ? (s * price) / pk : s;
   }
@@ -146,7 +153,15 @@ class Runner {
     const { pick, veto } = await pickPool(held, log);
     if (!pick) return;
     const before = DRY ? 0 : await solBalance(this.pub);
-    const b = await openSolSidedSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length });
+    // Wide positions need size + ~0.105 SOL rent (refunded on close) + fees. Never start a two-phase open that
+    // could run dry halfway and strand an empty position.
+    const need = size + (LIVE_BINS > 69 ? 0.11 : 0.045) + 0.02;
+    if (!DRY && before < need) {
+      log({ ev: "open_skipped", name: pick.x.name, reason: "insufficient_free_sol", free: +before.toFixed(4), need: +need.toFixed(4) });
+      return;
+    }
+    const wide = LIVE_BINS > 69 ? await openWide(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, LIVE_BINS) : null;
+    const b = wide ? wide.create : await openSolSidedSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length });
     if (!DRY) {
       // Preflight: a simulation that fails here would fail on-chain too (and cost fees).
       const s = await simulate(b);
@@ -156,12 +171,14 @@ class Runner {
       }
     }
     const sig = await this.exec(b, null, [pick.x.token_x.address]);
+    // Wide: the position exists empty now; fund it (chunked). In dry mode the position doesn't exist, so skip.
+    if (wide && !DRY) for (const add of await wide.addLiquidity()) await this.exec(add, null, [pick.x.token_x.address]);
     const locked = DRY ? size : before - (await solBalance(this.pub));
     const d = b.detail as { position: string; minBinId: number; activeBin: number; binStep: number };
     const p: LivePos = {
       id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint: pick.x.token_x.address,
       opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
-      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, holders: pick.holders, why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [sig],
+      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: wide ? LIVE_BINS : 69, peakFeeRate: feeRate30m(pick.x), holders: pick.holders, why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [sig],
     };
     st.open.push(p);
     log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, locked: p.locked, sig, score: pick.s, ...pick.f });
@@ -273,6 +290,17 @@ class Runner {
           fee_rate_now_vs_entry: +feeFade.toFixed(2), drawdown_from_peak: +(p.value / p.peakValue - 1).toFixed(3), vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
         };
         let reason = await hardExit({ price: x.current_price, rangeLow: rangeLowOf(p), valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours });
+        // TRAIL (exit-lab winner at 180 bins: worst 1% −5% vs −14% for holding): momentum stop when the pool's fee
+        // flow falls under 40% of its peak since entry (after 1h), profit lock keeping 75% of the peak gain once up
+        // ≥1%. No re-anchoring (it chased reversals in the replay). Not subject to the 6h minimum hold.
+        if (!reason) {
+          const rate = feeRate30m(x);
+          p.peakFeeRate = Math.max(p.peakFeeRate ?? 0, rate);
+          const gain = p.value - p.size;
+          const peakGain = p.peakValue - p.size;
+          if (hours >= 1 && p.peakFeeRate > 0 && rate < 0.4 * p.peakFeeRate) reason = "momentum_fade";
+          else if (peakGain >= 0.01 * p.size && gain < 0.75 * peakGain) reason = "trail_lock";
+        }
         if (!reason && hours >= MIN_HOLD_H) {
           const j = await jevClose(state);
           log({ ev: "jev", id: p.id, p_close: j.p, ...state });

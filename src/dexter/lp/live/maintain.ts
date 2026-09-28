@@ -28,7 +28,7 @@ const burnIx = (program: string, account: PublicKeyT, mint: PublicKeyT, bot: Pub
 export interface Plan { closes: number; burns: number; swaps: string[]; rentBackSol: number; builds: Built[] }
 
 /** Build (don't send) the maintenance transactions for the bot. `keepMints` = tokens still inside open positions. */
-export async function plan(bot: PublicKeyT, keepMints: Set<string> = new Set()): Promise<Plan> {
+export async function plan(bot: PublicKeyT, keepMints: Set<string> = new Set(), opts: { emptyOnly?: boolean } = {}): Promise<Plan> {
   const c = connection();
   const out: Plan = { closes: 0, burns: 0, swaps: [], rentBackSol: 0, builds: [] };
   const ixs: InstanceType<typeof TransactionInstruction>[] = [];
@@ -38,6 +38,7 @@ export async function plan(bot: PublicKeyT, keepMints: Set<string> = new Set()):
       const info = a.account.data.parsed.info as { mint: string; tokenAmount: { amount: string } };
       if (info.mint === WSOL || keepMints.has(info.mint)) continue;
       const amount = BigInt(info.tokenAmount.amount);
+      if (amount > 0n && opts.emptyOnly) continue;
       if (amount > 0n) {
         const swap = await swapTokenToSol(info.mint, amount.toString(), bot).catch(() => null);
         const outSol = Number((swap?.detail as { outLamports?: string } | undefined)?.outLamports ?? 0) / 1e9;

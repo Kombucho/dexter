@@ -114,7 +114,9 @@ async function mark(st: State) {
     p.value = valueAt(p, price);
     if (inRange) p.fees += p.value * feeRate30m(x) * 2 * dtH * FEE_K; // 30m rate → per hour
     p.peakValue = Math.max(p.peakValue, p.value + p.fees);
-    const pnl = p.value + p.fees - p.size - costOf(p.size);
+    const solLeft = [...Array(p.bins ?? BINS).keys()].reduce((a, k) => a + (price < p.entry * (1 + p.binStep / 1e4) ** -(k + 1) ? 0 : p.size / (p.bins ?? BINS)), 0);
+    const tokenShare = p.value > 0 ? Math.max(0, (p.value - solLeft) / p.value) : 0;
+    const pnl = p.value + p.fees - p.size - costOf(p.size, tokenShare);
     const { crash, change_1h } = await crashCheck(p.pool);
     const feeFade = p.entryFeeRate > 0 ? feeRate30m(x) / p.entryFeeRate : 1;
     const state = {

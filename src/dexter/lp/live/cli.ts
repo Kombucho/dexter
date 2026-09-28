@@ -62,8 +62,9 @@ async function main() {
   if (cmd === "positions") return console.log(await getPositions(botPubkey()));
   if (cmd === "maintain") {
     const bot = botPubkey();
-    const open = new Set((await getPositions(bot)).map((p) => String((p as { mintX?: string }).mintX ?? "")));
-    const pl = await maintenancePlan(bot, open);
+    // Manual runs only close EMPTY accounts unless --dust (the CLI doesn't know which tokens sit in open positions;
+    // the runner's own post-close maintenance does).
+    const pl = await maintenancePlan(bot, new Set(), { emptyOnly: !a.includes("--dust") });
     console.log(`maintenance: ${pl.closes} accounts to close (+${pl.rentBackSol.toFixed(6)} SOL rent back), ${pl.burns} dust burns, ${pl.swaps.length} dust swaps`);
     if (!a.includes("--send")) {
       for (const b of pl.builds) show(await simulate(b));
