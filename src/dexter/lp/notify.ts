@@ -61,7 +61,11 @@ function format(e: Record<string, unknown>, src: string): string | null {
       return `💸 Payout booked (${e.variant}, no transfer): ${sol(e.sol)}`;
     case "postmortem":
       return `🔎 Post-mortem ${String(e.id).split(":").slice(0, 2).join(":")}: cause ${e.cause ?? "?"}, avoidable ${typeof e.avoidable === "number" ? `${Math.round(e.avoidable * 100)}%` : "?"} (${e.trigger})`;
+    case "open":
+      // Every LIVE open (Pedro wants to see each one); paper opens stay quiet.
+      return e.variant === "LIVE" ? `🟢 LIVE opened ${e.name} · ${typeof e.size === "number" ? e.size.toFixed(3) : "?"} SOL · mcap $${typeof e.mcap === "number" ? Math.round(e.mcap / 1000) : "?"}k${e.sig ? `\nhttps://solscan.io/tx/${e.sig}` : ""}` : null;
     case "close":
+      if (e.variant === "LIVE") return `${typeof e.pnl === "number" && e.pnl >= 0 ? "✅" : "🔻"} LIVE closed ${e.name} at ${sol(e.pnl)} (${e.reason}, ${e.held_h ?? "?"}h)`;
       return typeof e.pnl === "number" && e.pnl <= -0.15 ? `📉 ${e.variant} closed ${e.name} at ${sol(e.pnl)} (${e.reason}, ${e.held_h}h)` : null;
     default:
       return null;
