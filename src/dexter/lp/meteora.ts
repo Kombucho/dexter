@@ -54,7 +54,7 @@ export interface Pool {
   current_price: number;
   volume: Win;
   fees: Win;
-  fee_tvl_ratio: Win;
+  fee_tvl_ratio: Win; // PERCENT (0.32 = 0.32%), unlike fees/tvl
   is_blacklisted: boolean;
   launchpad: string;
 }

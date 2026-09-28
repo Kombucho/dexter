@@ -32,7 +32,9 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 const BINS = 69; // Meteora's default Spot width
 const MAX_HOLD_H = 24;
-const FEE_K = Number(process.env.FEE_K ?? 1);
+// Calibrated 28 Sep 2026 on 1,662 real SOL-sided positions (lp/calibrate.ts): they earn ~0.30x the pool's
+// headline fee/TVL (p25 0.07, p75 0.84) because of time out of range and liquidity spread across bins.
+const FEE_K = Number(process.env.FEE_K ?? 0.3);
 const COST_SOL = 0.01; // round-trip tx + swap slippage on the token side, rough
 // Pedro's universe for LPing: established coins, real flow.
 const FILTER = `tvl>=10000 && volume_24h>=200000 && is_blacklisted=false && token_y=${WSOL}`;
@@ -98,7 +100,7 @@ async function features(x: Pool) {
     mcap: x.token_x.market_cap ?? null,
     tvl: Math.round(x.tvl),
     fee_rate_30m: +feeRate30m(x).toFixed(5),
-    fee_tvl_24h: +x.fee_tvl_ratio["24h"].toFixed(3),
+    fee_tvl_24h_pct: +x.fee_tvl_ratio["24h"].toFixed(3), // API field is in percent
     vol_decay: x.volume["24h"] > 0 ? +((x.volume["1h"] * 24) / x.volume["24h"]).toFixed(2) : null,
     range_6h: last6.length >= 4 ? +(Math.max(...last6) / Math.min(...last6)).toFixed(2) : null,
     change_24h: closes.length >= 12 ? +(closes.at(-1)! / closes[0]).toFixed(2) : null,
