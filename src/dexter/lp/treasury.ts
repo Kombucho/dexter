@@ -30,8 +30,8 @@ export const POLICY = {
   // must leave room so MAX_OPEN × (size + rent) + buffer ≤ equity.
   RENT_PER_POSITION_SOL: Number(process.env.LP_RENT_SOL ?? 0.105),
   FEE_BUFFER_SOL: 0.05,
-  DAILY_LOSS: 0.1,
-  KILL_DRAWDOWN: 0.3,
+  DAILY_LOSS: Number(process.env.LP_DAILY_LOSS ?? 0.1),
+  KILL_DRAWDOWN: Number(process.env.LP_KILL_DRAWDOWN ?? 0.3),
   INFRA_SOL_PER_DAY: Number(process.env.INFRA_SOL_PER_DAY ?? 0.003), // ≈ Fly + Jev + APIs at ~$120/SOL
   MIN_POSITION_SOL: 0.1,
 };
@@ -71,7 +71,9 @@ export function newTreasury(startSol: number, now: number): Treasury {
  */
 export function ladder(equity: number): { share: number; maxOpen: number; phase: string } {
   const cap = Number(process.env.LP_BET_CAP_SOL ?? 1.41);
-  if (equity * 0.3 <= cap) return { share: 0.3, maxOpen: 3, phase: "conviction_30pct" };
+  const tier = Number(process.env.LP_LADDER_SHARE ?? 0.3);
+  const tierOpen = Number(process.env.LP_LADDER_OPEN ?? 3);
+  if (equity * tier <= cap) return { share: tier, maxOpen: tierOpen, phase: `conviction_${Math.round(tier * 100)}pct` };
   if (cap / equity >= 0.05) return { share: cap / equity, maxOpen: Math.min(10, Math.floor(0.9 / (cap / equity))), phase: "fixed_cap" };
   if (equity < cap * 100) return { share: 0.05, maxOpen: 10, phase: "5pct" };
   return { share: 0.01, maxOpen: 30, phase: "safe_1pct" };

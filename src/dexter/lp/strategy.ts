@@ -193,10 +193,14 @@ export async function jevClose(position: Record<string, unknown>): Promise<{ clo
 }
 
 /** The last 2h of 1h candles: a −40% hour is a crash; also the 1h change Jev sees. */
+// Hard gates, loosened (Pedro, 28 Sep: "memecoins swing hard"): per-position stop and 1h crash exit are env-set.
+const POSITION_STOP = Number(process.env.LP_POSITION_STOP ?? 0.35); // close when value+fees < (1 − this) × size
+const CRASH_1H = Number(process.env.LP_CRASH_1H ?? 0.4); // close when the last hour fell more than this
+
 export async function crashCheck(poolAddr: string) {
   const h1 = await ohlcv(poolAddr, "1h", Math.floor(Date.now() / 1000) - 2 * 3600).catch(() => []);
   return {
-    crash: h1.length >= 2 && h1.at(-1)!.close / h1.at(-2)!.open < 0.6,
+    crash: h1.length >= 2 && h1.at(-1)!.close / h1.at(-2)!.open < 1 - CRASH_1H,
     change_1h: h1.length >= 2 ? +(h1.at(-1)!.close / h1.at(-2)!.close).toFixed(3) : null,
   };
 }
@@ -207,7 +211,7 @@ export async function crashCheck(poolAddr: string) {
  */
 export async function hardExit(i: { price: number; rangeLow: number; valuePlusFees: number; size: number; riskStop: boolean; crash: boolean; checkBlacklist: boolean; pool: string; mint: string; hours: number; maxHoldH?: number }): Promise<string | null> {
   if (i.price < i.rangeLow) return "below_range";
-  if (i.valuePlusFees < i.size * 0.65) return "stop_-35%";
+  if (i.valuePlusFees < i.size * (1 - POSITION_STOP)) return `stop_-${Math.round(POSITION_STOP * 100)}%`;
   if (i.riskStop) return "treasury_risk_stop";
   if (i.crash) return "crash_1h";
   if (i.checkBlacklist && (await blacklistedSellers(i.pool, i.mint, Math.floor(Date.now() / 1000) - 1800, (w) => blGet(w)?.level === "ban").catch(() => [])).length) return "blacklist_seller";

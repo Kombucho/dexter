@@ -18,12 +18,22 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   # 5-10% of the wallet, then 5%, then 1% "safe" mode (treasury.ts ladder). The two LP_* limits are guard ceilings.
   LP_MODE = "conviction"
   LP_SIZE_LADDER = "1"
-  LP_BET_CAP_SOL = "1.41"
+  LP_BET_CAP_SOL = "0.66"
   LP_POSITION_SHARE = "0.3"
   LP_MAX_OPEN = "30"
   # Two-sided Spot centred on the price (Pedro, 28 Sep: the loading model predicts pumps; SOL-only earns nothing on
   # the way up). Half is swapped to the token on open; above the range = banked into the pump, close at once.
   LP_SHAPE = "spot"
+  # Option A (Pedro, 28 Sep, after swordcat −11% at 50/50 × 30%): token-light two-sided (25% token in the bins above,
+  # 75% SOL below), ~15% per position, up to 4 open; the ladder keeps bets at ≤0.66 SOL until they are 5% of the wallet.
+  LP_TOKEN_SHARE = "0.25"
+  LP_LADDER_SHARE = "0.15"
+  LP_LADDER_OPEN = "4"
+  # Hard gates loosened ("memecoins swing hard"); the 1-minute watch + Jev conviction checks do the cutting.
+  LP_POSITION_STOP = "0.6"
+  LP_CRASH_1H = "0.6"
+  LP_DAILY_LOSS = "0.2"
+  LP_KILL_DRAWDOWN = "0.4"
 
 [[mounts]]
   source = "dexter_data"

@@ -159,21 +159,27 @@ export async function swapSolToToken(mint: string, lamports: string, bot: Public
  *   create  extended empty position centred on the (fresh) active bin
  *   add     chunked add-liquidity with the token actually received + the SOL half
  */
-export async function planWideSpot(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, bins: number) {
+export async function planWideSpot(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, bins: number, tokenShare = 0.5) {
   checkSize(sizeSol, ctx.equitySol, ctx.openCount, { test: ctx.test });
   const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
   if (pool.tokenY.publicKey.toBase58() !== WSOL_MINT) throw new GuardError(`pool ${poolAddr}: two-sided spot only for SOL-as-Y pools`);
   const tokenMint = pool.tokenX.publicKey.toBase58();
-  const half = Math.floor((sizeSol * 1e9) / 2);
-  const swap = await swapSolToToken(tokenMint, String(half), bot, 300); // meme pools move: 1% failed on-chain (28 Sep)
+  // Token-light (Pedro, 28 Sep, option A): only `tokenShare` of the size is swapped to the token and gets that share
+  // of the bins ABOVE the price; the rest stays SOL in the bins below. A pump still sells tokens high; a dump costs
+  // far less than a 50/50 split (swordcat: −11% in 21 min at 50/50).
+  const half = Math.floor(sizeSol * 1e9 * (1 - tokenShare)); // SOL side
+  const tokenLamports = Math.floor(sizeSol * 1e9 * tokenShare);
+  const binsAbove = Math.max(1, Math.round(bins * tokenShare));
+  const binsBelow = bins - binsAbove;
+  const swap = await swapSolToToken(tokenMint, String(tokenLamports), bot, 300); // meme pools move: 1% failed on-chain (28 Sep)
   const finish = async (tokenRaw: bigint) => {
     const fresh = await DLMM.create(connection(), new PublicKey(poolAddr));
     const active = await fresh.getActiveBin();
-    const [minBinId, maxBinId] = [active.binId - Math.floor(bins / 2), active.binId + Math.ceil(bins / 2) - 1];
+    const [minBinId, maxBinId] = [active.binId - binsBelow, active.binId + binsAbove - 1];
     const position = Keypair.generate();
     const createTx: TransactionT = await fresh.createExtendedEmptyPosition(minBinId, maxBinId, position.publicKey, bot);
     await finalizeLegacy(createTx, bot);
-    const detail = { pool: poolAddr, position: position.publicKey.toBase58(), sizeSol, bins, shape: "spot_two_sided", minBinId, maxBinId, activeBin: active.binId, price: active.pricePerToken, binStep: fresh.lbPair.binStep, tokenMint, tokenRaw: tokenRaw.toString(), solLamports: half };
+    const detail = { pool: poolAddr, position: position.publicKey.toBase58(), sizeSol, bins, binsAbove, tokenShare, shape: "spot_two_sided", minBinId, maxBinId, activeBin: active.binId, price: active.pricePerToken, binStep: fresh.lbPair.binStep, tokenMint, tokenRaw: tokenRaw.toString(), solLamports: half };
     const create: Built = { what: "open_spot_create", tx: createTx, signers: [position.publicKey.toBase58()], signerKeys: [position], guard: checkTransaction(createTx, bot, null, [tokenMint]), detail };
     const addLiquidity = async (): Promise<Built[]> => {
       const again = await DLMM.create(connection(), new PublicKey(poolAddr));

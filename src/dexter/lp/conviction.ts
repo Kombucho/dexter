@@ -25,7 +25,7 @@ export const CONVICTION = {
   CANDIDATES: 6,
   PICK_MIN: 0.55,
   CUT_MIN: 0.6,
-  CHECK_EVERY: 3, // ticks (15 min at the 5-min tick)
+  CHECK_EVERY: 1, // ticks: every 5-min tick in the lower bins; the runner's 1-min watch forces one sooner on red flags
   BINS: 180,
   SHARE: 0.3, // 3 × 30%: "2-3 larger positions instead of micro positions"
   MAX_OPEN: 3,
@@ -120,7 +120,7 @@ export async function convictionPick(held: Set<string>, log: (e: Record<string, 
 export const newConv = (b: Baseline | null): ConvState => ({ baseline: b, wasLow: false, minRatio: 1, holdActive: false, lastCheckTick: -1e9, checks: 0, lastPCut: null });
 
 /** The fields a step reads and updates (paper's Pos and the live runner's LivePos both have them). */
-interface PosView { id: string; name: string; entry: number; binStep: number; bins?: number; shape?: "sol" | "spot"; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
+interface PosView { id: string; name: string; entry: number; binStep: number; bins?: number; binsAbove?: number; shape?: "sol" | "spot"; size: number; peakValue: number; peakFeeRate?: number; conv?: ConvState }
 
 /**
  * One conviction step for an open position, after the hard exits. Returns the exit reason or null.
@@ -135,7 +135,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // SOL-only ranges sit entirely below the entry; two-sided spot ranges are centred on it.
   const midPrice = spot ? p.entry : p.entry * (1 + p.binStep / 1e4) ** -(bins / 2);
   // Two-sided: above the top bin the token half has all sold into the pump: bank it now.
-  if (spot && m.price > p.entry * (1 + p.binStep / 1e4) ** (bins / 2)) return "out_above_profit";
+  if (spot && m.price > p.entry * (1 + p.binStep / 1e4) ** (p.binsAbove ?? bins / 2)) return "out_above_profit";
   const lowerHalf = m.price < midPrice || m.valueWithFees < p.size * 0.9;
   if (lowerHalf || ratio <= CONVICTION.LOW_RATIO) conv.wasLow = true;
   if (conv.wasLow && m.price >= p.entry * CONVICTION.TOP_RATIO) return "round_trip";

@@ -4,13 +4,14 @@ import path from "node:path";
 import type { Keypair as KeypairT, PublicKey as PublicKeyT } from "@solana/web3.js";
 import { all as blAll } from "../blacklist";
 import { pool as poolInfo, type Pool } from "../meteora";
-import { investigate } from "../postmortem";
+import { investigate, poolFlows } from "../postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "../treasury";
 import { plan as maintenancePlan } from "./maintain";
 import { openWide, planWideSpot } from "./executor";
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
+import { get as blGet } from "../blacklist";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
@@ -49,6 +50,10 @@ const LIVE_BINS = Number(process.env.LIVE_BINS ?? 180);
 // LP_SHAPE=spot: two-sided Spot centred on the price (Pedro, 28 Sep: the loading model predicts pumps, which a
 // SOL-only range below the price can't earn from). Default "sol": SOL-only below the price.
 const SHAPE = process.env.LP_SHAPE === "spot" ? "spot" : "sol";
+const TOKEN_SHARE = Number(process.env.LP_TOKEN_SHARE ?? 0.25); // option A: 25% token above, 75% SOL below
+// FAST WATCH (Pedro, 28 Sep: "when on the lower side, check every minute for activity"): between 5-min ticks, every
+// minute, positions below their entry get a pool-flow check; red flags trigger an immediate Jev conviction check.
+const WATCH_MS = 60_000;
 const DRY_START_SOL = Number(process.env.DRY_START_SOL ?? 5); // Pedro's pilot: 4-5 SOL
 // LP_MODE=conviction (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, holds through the lower bins
 // while conviction lasts, exits on the round trip. Pair it with LP_MAX_OPEN=3 LP_POSITION_SHARE=0.3 (treasury.ts).
@@ -71,6 +76,8 @@ interface LivePos {
   entryFeeRate: number;
   peakValue: number;
   bins?: number;
+  binsAbove?: number; // two-sided: bins above the entry (token side)
+  lastWatchPrice?: number;
   shape?: "sol" | "spot";
   peakFeeRate?: number; // trail: highest pool fee rate seen since entry
   conv?: ConvState; // conviction mode: entry baseline, lower-bin checks, round-trip tracking
@@ -156,6 +163,44 @@ class Runner {
     return send(b, this.bot!, owner, mints);
   }
 
+  /**
+   * FAST WATCH, every minute between ticks, for positions below their entry: the last 2 minutes of pool flow. Red
+   * flags (a banned wallet selling, one seller dumping ≥ 5% of the pool's token reserve, price −15% since the last
+   * tick) force an immediate Jev conviction check; a cut closes through the normal flow.
+   */
+  async watch(st: State) {
+    const now = Math.floor(Date.now() / 1000);
+    for (const p of [...st.open]) {
+      if (p.shape !== "spot" && (p.conv?.wasLow ?? false) === false) continue;
+      const x = await poolInfo(p.pool).catch(() => null);
+      if (!x || x.current_price >= p.entry) continue;
+      const flows = await poolFlows(p.pool, p.mint, now - 120, now).catch(() => null);
+      if (!flows) continue;
+      const reserve = Number((x as unknown as { token_x_amount?: number }).token_x_amount ?? 0);
+      const sells = [...flows.net].filter(([, d]) => d < 0).sort((a, b) => a[1] - b[1]);
+      const banned = sells.filter(([w]) => blGet(w)?.level === "ban").map(([w]) => w);
+      const bigDump = reserve > 0 && sells.length > 0 && -sells[0][1] >= reserve * 0.05;
+      const lastPrice = p.lastWatchPrice ?? p.entry;
+      const drop = x.current_price / lastPrice < 0.85;
+      p.lastWatchPrice = x.current_price;
+      const flags = [...(banned.length ? [`banned_seller:${banned[0].slice(0, 6)}`] : []), ...(bigDump ? [`dump_${((-sells[0][1] / reserve) * 100).toFixed(1)}pct_of_reserve`] : []), ...(drop ? ["price_-15%_in_minutes"] : [])];
+      log({ ev: "watch", id: p.id, name: p.name, price_vs_entry: +(x.current_price / p.entry).toFixed(3), sellers_2m: sells.length, flags });
+      if (!flags.length) continue;
+      if (p.conv) p.conv.lastCheckTick = -1e9; // force the Jev check now
+      const hours = (now - p.opened) / 3600;
+      const reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log).catch(() => null);
+      if (reason) {
+        const pnl = await this.closeFlow(p, `${reason}_watch`);
+        p.closed = Math.floor(Date.now() / 1000);
+        p.exitReason = `${reason}_watch`;
+        p.pnl = +pnl.toFixed(6);
+        st.open = st.open.filter((q) => q !== p);
+        st.closed.push(p);
+        log({ ev: "close", id: p.id, name: p.name, reason: p.exitReason, pnl: p.pnl, held_h: +hours.toFixed(2), flags, sigs: p.sigs });
+      }
+    }
+  }
+
   /** Close a position the books don't hold (failed open, or anything else untracked) and sell its token back. */
   async closeStray(pool: string, position: string, mint: string | null) {
     try {
@@ -173,7 +218,7 @@ class Runner {
   /** Two-sided open: swap half to the token, create a centred extended position, fund it; any failure unwinds. */
   async openSpot(st: State, pick: NonNullable<Awaited<ReturnType<typeof pickPool>>["pick"]>, size: number, before: number, veto: Record<string, unknown>, conv: ConvState | undefined, now: number) {
     const mint = pick.x.token_x.address;
-    const plan = await planWideSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, LIVE_BINS);
+    const plan = await planWideSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, LIVE_BINS, TOKEN_SHARE);
     const sim = await simulate(plan.swap);
     if (sim.simulation?.err) {
       log({ ev: "open_skipped", name: pick.x.name, reason: "swap_simulation_failed", err: sim.simulation.err });
@@ -203,7 +248,7 @@ class Runner {
     const p: LivePos = {
       id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint,
       opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
-      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: LIVE_BINS, shape: "spot", peakFeeRate: feeRate30m(pick.x), holders: pick.holders,
+      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: LIVE_BINS, binsAbove: d.binsAbove, shape: "spot", peakFeeRate: feeRate30m(pick.x), holders: pick.holders,
       why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [swapSig], conv,
     };
     st.open.push(p);
@@ -492,7 +537,19 @@ async function main() {
   const r = new Runner();
   const st = await load(async () => (DRY ? DRY_START_SOL : solBalance(r.pub)));
   console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} · mode ${MODE} · ≤${POLICY.MAX_OPEN} × ${POLICY.MAX_POSITION_SHARE * 100}% as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
+  let lastFull = 0;
   for (;;) {
+    if (!DRY && lastFull && Date.now() - lastFull < TICK_MS) {
+      try {
+        await r.watch(st);
+        save(st);
+      } catch (e) {
+        log({ ev: "error", where: "watch", msg: (e as Error).message.slice(0, 300) });
+      }
+      await new Promise((res) => setTimeout(res, WATCH_MS));
+      continue;
+    }
+    lastFull = Date.now();
     let verdict: "continue" | "stop" = "continue";
     try {
       verdict = await r.tick(st);
@@ -504,7 +561,7 @@ async function main() {
     const t = st.treasury;
     console.log(`${new Date().toISOString()} equity ${t.equity.toFixed(4)} · open ${st.open.length} · closed ${st.closed.length} · paid to Pedro ${t.swept.toFixed(4)}${t.killed ? " · KILLED" : ""}`);
     if (verdict === "stop" || ONCE) return;
-    await new Promise((res) => setTimeout(res, TICK_MS));
+    await new Promise((res) => setTimeout(res, DRY ? TICK_MS : WATCH_MS));
   }
 }
 
