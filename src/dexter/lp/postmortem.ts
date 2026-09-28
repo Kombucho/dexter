@@ -55,7 +55,57 @@ const WSOL_MINT = "So11111111111111111111111111111111111111112";
  * a busy pool (FROINK ~120 txs/min) lost most of its trades that way (Pedro, 28 Sep: insider selling the watch saw
  * was missing from the exit check). `complete` says whether every page was read.
  */
+/**
+ * GeckoTerminal: the pool's last 300 swaps with maker wallet, side and amounts, free (30 calls/min, spaced here).
+ * Same shape as the RPC read. `complete` = the 300 trades reach back to `from`. Swaps only: no LP events, so no
+ * pullers. (Pedro, 28 Sep: "the bot has Helius, Solana, GMGN, Gecko": no single data source it can't do without.)
+ */
+let geckoNext = 0;
+export async function geckoFlows(pool: string, mint: string, from: number, to: number) {
+  const wait = geckoNext - Date.now();
+  geckoNext = Math.max(Date.now(), geckoNext) + 2100;
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/trades`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) throw new Error(`gecko ${r.status}`);
+  type T = { attributes: { block_timestamp: string; tx_hash: string; tx_from_address: string; kind: string; from_token_address: string; to_token_address: string; from_token_amount: string; to_token_amount: string } };
+  const trades = ((await r.json()) as { data?: T[] }).data ?? [];
+  const net = new Map<string, number>();
+  const solNet = new Map<string, number>();
+  const sigs = new Map<string, string[]>();
+  let txs = 0;
+  let oldest = Infinity;
+  for (const { attributes: a } of trades) {
+    const t = Date.parse(a.block_timestamp) / 1000;
+    oldest = Math.min(oldest, t);
+    if (t < from || t >= to) continue;
+    txs++;
+    const w = a.tx_from_address;
+    if (a.to_token_address === mint) {
+      net.set(w, (net.get(w) ?? 0) + Number(a.to_token_amount));
+      solNet.set(w, (solNet.get(w) ?? 0) - Number(a.from_token_amount));
+    } else if (a.from_token_address === mint) {
+      net.set(w, (net.get(w) ?? 0) - Number(a.from_token_amount));
+      solNet.set(w, (solNet.get(w) ?? 0) + Number(a.to_token_amount));
+      sigs.set(w, [...(sigs.get(w) ?? []), a.tx_hash].slice(0, 5));
+    }
+  }
+  return { net, solNet, pullers: new Map<string, number>(), sigs, txs, lpTxs: 0, complete: trades.length < 300 || oldest <= from, source: "gecko" as const };
+}
+
 export async function poolFlows(pool: string, mint: string, from: number, to: number, opts: { full?: boolean; maxPages?: number } = {}) {
+  // Decision windows (≤ 30 min): Gecko first, free and exact when its 300 trades cover the window.
+  let gecko: Awaited<ReturnType<typeof geckoFlows>> | null = null;
+  if (to - from <= 1800) {
+    gecko = await geckoFlows(pool, mint, from, to).catch(() => null);
+    if (gecko?.complete) return gecko;
+  }
+  const rpcRead = await rpcFlows(pool, mint, from, to, opts);
+  // RPC failed entirely (e.g. Helius credits exhausted, public RPC lacks this method): Gecko's partial view beats none.
+  if (rpcRead.txs === 0 && !rpcRead.complete) return gecko ?? (await geckoFlows(pool, mint, from, to).catch(() => rpcRead));
+  return rpcRead;
+}
+
+async function rpcFlows(pool: string, mint: string, from: number, to: number, opts: { full?: boolean; maxPages?: number } = {}) {
   const slice = opts.full ? to - from : Math.max(60, Math.floor((to - from) / PAGES));
   let complete = true;
   const net = new Map<string, number>(); // token delta per owner (negative = sold)
@@ -114,7 +164,7 @@ export async function poolFlows(pool: string, mint: string, from: number, to: nu
       }
     }
   }
-  return { net, solNet, pullers, sigs, txs, lpTxs, complete };
+  return { net, solNet, pullers, sigs, txs, lpTxs, complete, source: "rpc" as const };
 }
 
 async function jevVerdict(summary: Record<string, unknown>) {

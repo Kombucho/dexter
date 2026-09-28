@@ -139,7 +139,10 @@ export class SolanaRpc {
   }
 
   // params is usually a positional array, but DAS methods (getTokenAccounts) take a named-arg object.
+  /** Set when the provider says its plan is used up ("max usage reached"): calls go to peers until then. */
+  exhaustedUntil = 0;
   async call<T>(method: string, params: unknown[] | Record<string, unknown>): Promise<T> {
+    if (this.exhaustedUntil > Date.now() && this.peers.length) return this.peers[0].callDirect<T>(method, params);
     if (this.state && STATE_METHODS.has(method)) return this.state.callDirect<T>(method, params).catch(() => this.callDirect<T>(method, params));
     // A transaction the state node still has (recent) costs Helius nothing; an old one comes back null there.
     if (this.state && method === "getTransaction") {
@@ -154,9 +157,11 @@ export class SolanaRpc {
     return this.callDirect<T>(method, params);
   }
 
-  private async callDirect<T>(method: string, params: unknown[] | Record<string, unknown>): Promise<T> {
+  async callDirect<T>(method: string, params: unknown[] | Record<string, unknown>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
-      const res = await fetchJson<RpcResponse<T>>(
+      let res: RpcResponse<T>;
+      try {
+        res = await fetchJson<RpcResponse<T>>(
         this.url,
         {
           method: "POST",
@@ -165,7 +170,16 @@ export class SolanaRpc {
         },
         { limiter: this.limiter, retries: this.maxRetries, timeoutMs: this.maxRetries < 6 ? 8_000 : undefined },
       );
+      } catch (e) {
+        // Helius answers an exhausted plan with HTTP 429 "max usage reached": fail over to peers for an hour.
+        if (/max usage/i.test((e as Error).message)) this.exhaustedUntil = Date.now() + 3600_000;
+        throw e;
+      }
       if (!res.error) return res.result as T;
+      if (/max usage/i.test(res.error.message)) {
+        this.exhaustedUntil = Date.now() + 3600_000; // plan credits gone: fail over for an hour, then probe again
+        throw new Error(`${method}: ${res.error.message}`);
+      }
       const retryable = res.error.code === -32429 || /rate|too many/i.test(res.error.message);
       if (!retryable || attempt >= this.maxRetries) throw new Error(`${method}: ${res.error.message}`);
       const wait = Math.min(30_000, 1000 * 2 ** attempt);
