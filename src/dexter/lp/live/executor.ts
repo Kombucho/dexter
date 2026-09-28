@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import type { Connection as ConnectionT, PublicKey as PublicKeyT, Transaction as TransactionT, VersionedTransaction as VersionedTransactionT } from "@solana/web3.js";
+import type { Connection as ConnectionT, Keypair as KeypairT, PublicKey as PublicKeyT, Transaction as TransactionT, VersionedTransaction as VersionedTransactionT } from "@solana/web3.js";
 import { checkSize, checkTransaction, GuardError, WSOL_MINT } from "./guard";
 
 /**
@@ -31,6 +31,7 @@ export interface Built {
   what: string;
   tx: TransactionT | VersionedTransactionT;
   signers: string[]; // extra signers besides the bot (e.g. the new position keypair), public keys only
+  signerKeys?: KeypairT[]; // their secrets, in memory only (never logged or persisted): send.ts signs with them
   guard: { instructions: number; programs: string[] };
   simulation?: { err: unknown; logs: string[]; unitsConsumed?: number };
   detail: Record<string, unknown>;
@@ -79,8 +80,8 @@ export async function openSolSidedSpot(poolAddr: string, sizeSol: number, bot: P
     what: "open_sol_sided_spot",
     tx,
     signers: [position.publicKey.toBase58()],
+    signerKeys: [position],
     guard,
-    // The position keypair's secret is needed to sign the live version; simulation doesn't need it.
     detail: { pool: poolAddr, position: position.publicKey.toBase58(), sizeSol, bins, minBinId, maxBinId, activeBin: active.binId, price: active.pricePerToken, binStep: pool.lbPair.binStep, tokenMint },
   };
 }

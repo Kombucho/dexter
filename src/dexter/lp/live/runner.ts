@@ -1,0 +1,340 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import type { Keypair as KeypairT, PublicKey as PublicKeyT } from "@solana/web3.js";
+import { all as blAll } from "../blacklist";
+import { pool as poolInfo, type Pool } from "../meteora";
+import { investigate } from "../postmortem";
+import { BAD_LOSS, BINS, COST_SOL, crashCheck, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
+import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "../treasury";
+import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
+import { checkTransaction } from "./guard";
+import { assertArmed, BlockhashExpired, send } from "./send";
+import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
+
+/**
+ * THE LIVE RUNNER: Dexter's LP loop with real positions. Same brain as paper (lp/strategy.ts), Jev exits only
+ * (no rules/control duplicates live), Pedro's treasury (lp/treasury.ts) persisted to data/lp/live_state.json.
+ *
+ * Every 5 minutes:
+ *   1. value open positions from the chain (token + SOL + unclaimed fees, token priced at the pool's price)
+ *   2. equity = wallet SOL + SOL locked in open positions − booked infrastructure costs (the chain is the truth)
+ *   3. treasury risk: daily stop / kill switch → close everything; kill → ALERT file, loop stops for Pedro
+ *   4. per position: hard safety exits, else Jev; a close removes 100% + fees, closes the position, and sells the
+ *      leftover token for SOL through Jupiter; bad losses and stops get a post-mortem (blacklist fed with evidence)
+ *   5. daily settle: ≥50% of profit above the high-water mark goes to Pedro (guarded transfer), the rest compounds
+ *   6. maybe open one new SOL-sided Spot position (≤10% of equity, ≤8 open)
+ *
+ * --dry  runs the whole loop with simulation instead of sending: opens are built, guarded and simulated as the bot
+ *        (or SIM_AS), positions are then valued with paper's bin model, payouts are built and simulated. Needs no
+ *        secret and no funds. Without --dry the runner refuses to start unless send.ts says the bot is ARMED.
+ * --once one tick, then exit (tests).
+ */
+const require = createRequire(import.meta.url);
+const { PublicKey, SystemProgram, Transaction } = require("@solana/web3.js") as typeof import("@solana/web3.js");
+
+const DRY = process.argv.includes("--dry");
+const ONCE = process.argv.includes("--once");
+const DIR = process.env.LP_DIR ?? path.join(process.cwd(), "data", "lp");
+const STATE = path.join(DIR, DRY ? "live_dry_state.json" : "live_state.json");
+const LOG = path.join(DIR, DRY ? "live_dry_log.jsonl" : "live_log.jsonl");
+const ALERT = path.join(DIR, DRY ? "ALERT_live_dry.json" : "ALERT_live.json");
+const TICK_MS = 5 * 60_000;
+const DRY_START_SOL = Number(process.env.DRY_START_SOL ?? 5); // Pedro's pilot: 4-5 SOL
+
+interface LivePos {
+  id: string;
+  pool: string;
+  position: string; // on-chain position address (dry: the address the open would have created)
+  name: string;
+  mint: string;
+  opened: number;
+  size: number;
+  locked: number; // SOL that left the wallet on open (size + rent + tx fees); comes back on close
+  entry: number;
+  binStep: number;
+  minBinId: number;
+  activeBin: number;
+  entryFeeRate: number;
+  peakValue: number;
+  value: number; // latest SOL value incl. unclaimed fees
+  fees: number; // dry: modelled fees; live: unclaimed fees in SOL at last mark
+  holders?: string[];
+  why: Record<string, unknown>;
+  sigs: string[];
+  closed?: number;
+  exitReason?: string;
+  pnl?: number;
+}
+interface State { open: LivePos[]; closed: LivePos[]; lastTick: number; treasury: Treasury }
+
+const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: Math.floor(Date.now() / 1000), dry: DRY, ...e }) + "\n");
+const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
+
+const decCache = new Map<string, number>();
+async function decimals(mint: string) {
+  if (!decCache.has(mint)) {
+    const a = await connection().getParsedAccountInfo(new PublicKey(mint));
+    decCache.set(mint, (a.value?.data as { parsed?: { info?: { decimals?: number } } })?.parsed?.info?.decimals ?? 6);
+  }
+  return decCache.get(mint)!;
+}
+const solBalance = async (pk: PublicKeyT) => (await connection().getBalance(pk, "confirmed")) / 1e9;
+async function tokenBalanceRaw(owner: PublicKeyT, mint: string): Promise<bigint> {
+  const r = await connection().getParsedTokenAccountsByOwner(owner, { mint: new PublicKey(mint) });
+  return r.value.reduce((s, a) => s + BigInt((a.account.data as { parsed: { info: { tokenAmount: { amount: string } } } }).parsed.info.tokenAmount.amount), 0n);
+}
+
+/** Paper's bin model (dry mode only): SOL spread evenly over BINS bins below entry, path-independent value. */
+function modelValue(p: LivePos, price: number) {
+  const s = p.size / BINS;
+  let v = 0;
+  for (let k = 1; k <= BINS; k++) {
+    const pk = p.entry * (1 + p.binStep / 1e4) ** -k;
+    v += price < pk ? (s * price) / pk : s;
+  }
+  return v;
+}
+const rangeLowOf = (p: LivePos) => p.entry * (1 + p.binStep / 1e4) ** (p.minBinId - p.activeBin - 1);
+
+function load(startEquity: () => Promise<number>): Promise<State> {
+  if (existsSync(STATE)) return Promise.resolve(JSON.parse(readFileSync(STATE, "utf8")));
+  return startEquity().then((eq) => ({ open: [], closed: [], lastTick: 0, treasury: newTreasury(eq, Math.floor(Date.now() / 1000)) }));
+}
+
+class Runner {
+  bot: KeypairT | null;
+  pub: PublicKeyT;
+  owner: PublicKeyT | null;
+  tickNo = 0;
+  pmQueue: { p: LivePos; trigger: string }[] = [];
+
+  constructor() {
+    this.bot = loadKeypair();
+    this.pub = DRY && process.env.SIM_AS ? new PublicKey(process.env.SIM_AS) : botPubkey();
+    let owner: PublicKeyT | null = null;
+    try {
+      owner = ownerAddress();
+    } catch (e) {
+      if (!DRY) throw e;
+    }
+    this.owner = owner;
+    if (!DRY) {
+      assertArmed();
+      if (!this.bot) throw new Error("live mode needs the bot's secret (DEXTER_BOT_KEY or DEXTER_BOT_KEYFILE)");
+      this.pub = this.bot.publicKey;
+    }
+  }
+
+  /** Send in live mode; in dry mode simulate and return a pseudo-signature. Simulation errors are logged, not thrown. */
+  async exec(b: Built, owner: PublicKeyT | null, mints: string[]): Promise<string> {
+    if (DRY) {
+      const s = await simulate(b);
+      log({ ev: "simulated", what: b.what, err: s.simulation?.err ?? null, units: s.simulation?.unitsConsumed ?? null, detail: b.detail });
+      return `dry:${b.what}`;
+    }
+    return send(b, this.bot!, owner, mints);
+  }
+
+  async openFlow(st: State) {
+    const now = Math.floor(Date.now() / 1000);
+    const size = positionSize(st.treasury, st.open.length, now);
+    if (!size) return;
+    const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
+    const { pick, veto } = await pickPool(held, log);
+    if (!pick) return;
+    const before = DRY ? 0 : await solBalance(this.pub);
+    const b = await openSolSidedSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length });
+    if (!DRY) {
+      // Preflight: a simulation that fails here would fail on-chain too (and cost fees).
+      const s = await simulate(b);
+      if (s.simulation?.err) {
+        log({ ev: "open_skipped", name: pick.x.name, reason: "simulation_failed", err: s.simulation.err, logs: s.simulation.logs });
+        return;
+      }
+    }
+    const sig = await this.exec(b, null, [pick.x.token_x.address]);
+    const locked = DRY ? size : before - (await solBalance(this.pub));
+    const d = b.detail as { position: string; minBinId: number; activeBin: number; binStep: number };
+    const p: LivePos = {
+      id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint: pick.x.token_x.address,
+      opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
+      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, holders: pick.holders, why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [sig],
+    };
+    st.open.push(p);
+    log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, locked: p.locked, sig, score: pick.s, ...pick.f });
+  }
+
+  /** Remove everything, claim, close, then sell the leftover token. Returns realized PnL in SOL. */
+  async closeFlow(p: LivePos, reason: string): Promise<number> {
+    if (DRY) {
+      log({ ev: "dry_close", id: p.id, reason, note: "virtual position: close/swap not buildable, valued with the bin model" });
+      return p.value - p.size - COST_SOL * p.size;
+    }
+    const before = await solBalance(this.pub);
+    for (const b of await closePosition(p.pool, p.position, this.pub)) p.sigs.push(await this.exec(b, null, [p.mint]));
+    const raw = await tokenBalanceRaw(this.pub, p.mint);
+    if (raw > 0n) {
+      for (let a = 0; a < 3; a++) {
+        try {
+          p.sigs.push(await this.exec(await swapTokenToSol(p.mint, raw.toString(), this.pub), null, [p.mint]));
+          break;
+        } catch (e) {
+          if (!(e instanceof BlockhashExpired) || a === 2) {
+            // Unsold token stays in the wallet; it's logged so the next review can deal with it.
+            log({ ev: "swap_failed", id: p.id, mint: p.mint, raw: raw.toString(), err: (e as Error).message.slice(0, 200) });
+            break;
+          }
+        }
+      }
+    }
+    return (await solBalance(this.pub)) - before - p.locked;
+  }
+
+  async payout(st: State, now: number) {
+    const trial: Treasury = structuredClone(st.treasury);
+    const { paid } = settle(trial, now);
+    if (paid <= 0) {
+      if (trial.lastSettle !== st.treasury.lastSettle) st.treasury = trial; // costs booked, nothing to pay
+      return;
+    }
+    if (!this.owner) {
+      log({ ev: "payout_booked_only", sol: paid, note: "DEXTER_OWNER_ADDRESS unset (dry): payout booked, no transfer built" });
+      st.treasury = trial;
+      return;
+    }
+    const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: this.pub, toPubkey: this.owner, lamports: Math.floor(paid * 1e9) }));
+    tx.feePayer = this.pub;
+    tx.recentBlockhash = (await connection().getLatestBlockhash()).blockhash;
+    const b: Built = { what: "payout_to_pedro", tx, signers: [], guard: checkTransaction(tx, this.pub, this.owner), detail: { sol: paid, to: this.owner.toBase58() } };
+    const sig = await this.exec(b, this.owner, []);
+    st.treasury = trial; // only after the transfer went through (or was simulated in dry mode)
+    log({ ev: "payout", sol: paid, sig, equity: st.treasury.equity });
+  }
+
+  async tick(st: State): Promise<"continue" | "stop"> {
+    this.tickNo++;
+    const now = Math.floor(Date.now() / 1000);
+    // 1. Value open positions.
+    const pools = new Map<string, Pool>();
+    for (const p of st.open) {
+      const x = await poolInfo(p.pool).catch(() => null);
+      if (x) pools.set(p.pool, x);
+    }
+    const chain = DRY ? [] : await getPositions(this.pub);
+    for (const p of st.open) {
+      const x = pools.get(p.pool);
+      if (!x) continue;
+      if (DRY) {
+        const dtH = Math.min(1, (Date.now() - st.lastTick) / 3.6e6) || TICK_MS / 3.6e6;
+        const inRange = x.current_price <= p.entry && x.current_price >= rangeLowOf(p);
+        const v = modelValue(p, x.current_price);
+        if (inRange) p.fees += v * feeRate30m(x) * 2 * dtH * FEE_K;
+        p.value = v + p.fees;
+      } else {
+        const c = chain.find((q) => q.position === p.position);
+        if (!c) continue; // not visible yet (or closed outside the bot): leave the last value
+        const dx = await decimals(p.mint);
+        const tokenUi = (Number(c.totalX) + Number(c.feeX)) / 10 ** dx;
+        p.fees = Number(c.feeY) / 1e9 + (Number(c.feeX) / 10 ** dx) * x.current_price;
+        p.value = (Number(c.totalY) + Number(c.feeY)) / 1e9 + tokenUi * x.current_price;
+      }
+      p.peakValue = Math.max(p.peakValue, p.value);
+    }
+    // 2. Equity from the chain (live); dry keeps the treasury's own books.
+    const unrealized = st.open.reduce((a, p) => a + p.value - p.locked, 0);
+    if (!DRY) st.treasury.equity = +((await solBalance(this.pub)) + st.open.reduce((a, p) => a + p.locked, 0) - st.treasury.costs).toFixed(6);
+    // 3. Treasury risk.
+    const risk = riskCheck(st.treasury, unrealized, now);
+    if (risk === "close_all") log({ ev: "treasury", action: "close_all", last: st.treasury.events.at(-1) });
+    // 4. Exits.
+    for (const p of [...st.open]) {
+      const x = pools.get(p.pool);
+      if (!x) continue;
+      try {
+        const hours = (now - p.opened) / 3600;
+        const { crash, change_1h } = await crashCheck(p.pool);
+        const feeFade = p.entryFeeRate > 0 ? feeRate30m(x) / p.entryFeeRate : 1;
+        const pnlNow = p.value - p.locked;
+        const state = {
+          held_h: +hours.toFixed(2), pnl_sol: +pnlNow.toFixed(4), fees_sol: +p.fees.toFixed(4), value_sol: +p.value.toFixed(4),
+          price_vs_entry: +(x.current_price / p.entry).toFixed(3), in_range: x.current_price <= p.entry && x.current_price >= rangeLowOf(p), out_above: x.current_price > p.entry,
+          fee_rate_now_vs_entry: +feeFade.toFixed(2), drawdown_from_peak: +(p.value / p.peakValue - 1).toFixed(3), vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
+        };
+        let reason = await hardExit({ price: x.current_price, rangeLow: rangeLowOf(p), valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours });
+        if (!reason) {
+          const j = await jevClose(state);
+          log({ ev: "jev", id: p.id, p_close: j.p, ...state });
+          if (j.close) reason = `jev_${j.p?.toFixed(2)}`;
+        }
+        if (!reason) continue;
+        const pnl = await this.closeFlow(p, reason);
+        p.closed = Math.floor(Date.now() / 1000);
+        p.exitReason = reason;
+        p.pnl = +pnl.toFixed(6);
+        st.open = st.open.filter((q) => q !== p);
+        st.closed.push(p);
+        if (DRY) realize(st.treasury, p.pnl);
+        if (p.pnl <= BAD_LOSS * p.size || risk === "close_all") this.pmQueue.push({ p, trigger: risk === "close_all" ? (st.treasury.killed ? "KILL" : "daily_stop") : `bad_loss_${reason}` });
+        log({ ev: "close", id: p.id, name: p.name, reason, pnl: p.pnl, held_h: +hours.toFixed(2), sigs: p.sigs });
+      } catch (e) {
+        log({ ev: "error", where: "exit", id: p.id, msg: (e as Error).message.slice(0, 300) });
+      }
+    }
+    // Post-mortems (one per pool per tick).
+    const seen = new Set<string>();
+    while (this.pmQueue.length) {
+      const { p, trigger } = this.pmQueue.shift()!;
+      if (seen.has(p.pool)) continue;
+      seen.add(p.pool);
+      const pm = await investigate({ id: p.id, pool: p.pool, mint: p.mint, name: p.name, opened: p.opened, closed: p.closed!, pnl: p.pnl!, size: p.size, exitReason: p.exitReason!, holdersAtEntry: p.holders }, trigger).catch((e) => ({ error: (e as Error).message }));
+      log({ ev: "postmortem", id: p.id, trigger, cause: (pm as { verdict?: { cause?: string } }).verdict?.cause ?? null });
+    }
+    // Kill switch: everything closed above; stop until Pedro restarts by hand.
+    if (st.treasury.killed) {
+      writeFileSync(ALERT, JSON.stringify({ t: Date.now(), treasury: st.treasury, open_left: st.open.map((p) => p.id), blacklist_size: blAll().length, message: "KILL SWITCH: −30% from high-water mark. Post-mortems in data/lp/postmortems/. Review, then restart by hand." }, null, 1));
+      log({ ev: "ALERT", kind: "kill_switch" });
+      return "stop";
+    }
+    // 5. Daily settle and payout.
+    try {
+      await this.payout(st, now);
+    } catch (e) {
+      log({ ev: "error", where: "payout", msg: (e as Error).message.slice(0, 300) });
+    }
+    // 6. Maybe open one.
+    try {
+      await this.openFlow(st);
+    } catch (e) {
+      log({ ev: "error", where: "open", msg: (e as Error).message.slice(0, 300) });
+    }
+    return "continue";
+  }
+}
+
+async function main() {
+  mkdirSync(DIR, { recursive: true });
+  const r = new Runner();
+  const st = await load(async () => (DRY ? DRY_START_SOL : solBalance(r.pub)));
+  console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
+  for (;;) {
+    let verdict: "continue" | "stop" = "continue";
+    try {
+      verdict = await r.tick(st);
+    } catch (e) {
+      log({ ev: "error", where: "tick", msg: (e as Error).message.slice(0, 300) });
+    }
+    st.lastTick = Date.now();
+    save(st);
+    const t = st.treasury;
+    console.log(`${new Date().toISOString()} equity ${t.equity.toFixed(4)} · open ${st.open.length} · closed ${st.closed.length} · paid to Pedro ${t.swept.toFixed(4)}${t.killed ? " · KILLED" : ""}`);
+    if (verdict === "stop" || ONCE) return;
+    await new Promise((res) => setTimeout(res, TICK_MS));
+  }
+}
+
+if (process.argv[1]?.endsWith("runner.ts"))
+  main().catch((e) => {
+    console.error(`${e.name}: ${e.message}`);
+    process.exit(1);
+  });

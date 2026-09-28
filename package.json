@@ -40,7 +40,8 @@
     "lp:live": "tsx --no-warnings --env-file=.env.local src/dexter/lp/live/cli.ts",
     "lp:notify": "tsx --no-warnings --env-file=.env.local src/dexter/lp/notify.ts",
     "lp:weekly": "tsx --no-warnings --env-file=.env.local src/dexter/lp/weekly.ts",
-    "lp:keepalive": "tsx --no-warnings --env-file=.env.local src/dexter/lp/keepalive.ts"
+    "lp:keepalive": "tsx --no-warnings --env-file=.env.local src/dexter/lp/keepalive.ts",
+    "lp:runner": "tsx --no-warnings --env-file=.env.local src/dexter/lp/live/runner.ts"
   },
   "dependencies": {
     "@browserbasehq/sdk": "^2.21.0",
