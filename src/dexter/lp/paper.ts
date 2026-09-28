@@ -5,6 +5,7 @@ import { all as blAll, seedFromKarma } from "./blacklist";
 import { investigate } from "./postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool, type Features } from "./strategy";
 import { presence } from "./smartlp";
+import { baselineOf, CONVICTION, convictionPick, convictionStep, newConv, type ConvState } from "./conviction";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "./treasury";
 
 /**
@@ -34,7 +35,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee";
+type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction";
 interface Pos {
   id: string;
   variant: Variant;
@@ -56,6 +57,7 @@ interface Pos {
   aboveTicks?: number;
   peakFeeRate?: number;
   bins?: number; // range width (default BINS); the smart variant copies the top LPs' 120
+  conv?: ConvState; // conviction variant: entry baseline, lower-bin checks, round-trip tracking
   closed?: number;
   exitReason?: string;
   pnl?: number;
@@ -64,7 +66,9 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction"] as const;
+// CONVICTION (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, 3 × 30% positions, 180 bins, holds
+// through the lower bins while Jev sees conviction, closes on the round trip back to the top of the range.
 // HIFEE (Pedro, 28 Sep): real positions earn +0.14%/day of capital in 0-1% base-fee pools, +0.85% in 2-5%, +2.77%
 // in ≥5% (with more blow-ups). This variant only enters pools with base fee ≥ 2%, at the live bot's setup
 // (180 bins, trail exits: momentum 0.4, keep 75% of peak gain, no re-anchor), so it's a clean fee-tier test.
@@ -131,8 +135,10 @@ async function mark(st: State) {
       vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
     };
     // Hard safety exits: never wait for Jev.
-    let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours });
-    if (!reason && p.variant === "jev" && hours >= MIN_HOLD_H) {
+    let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: p.variant === "conviction" ? CONVICTION.MAX_HOLD_H : undefined });
+    if (!reason && p.variant === "conviction") {
+      reason = await convictionStep(p, { x, price, valueWithFees: p.value + p.fees, hours, tickNo }, log);
+    } else if (!reason && p.variant === "jev" && hours >= MIN_HOLD_H) {
       const j = await jevClose(state);
       log({ ev: "jev", id: p.id, p_close: j.p, ...state });
       if (j.close) reason = `jev_${j.p?.toFixed(2)}`;
@@ -190,7 +196,7 @@ async function mark(st: State) {
 
 async function openNew(st: State) {
   const now0 = Math.floor(Date.now() / 1000);
-  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0);
+  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : {});
   if (!VARIANTS.some((v) => sizeOf(v) > 0)) return;
   const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
   const now = Math.floor(Date.now() / 1000);
@@ -202,6 +208,16 @@ async function openNew(st: State) {
       const size = sizeOf("smart");
       st.open.push({ id: `smart:${sm.pick.x.address.slice(0, 6)}:${now}`, variant: "smart", pool: sm.pick.x.address, name: sm.pick.x.name, mint: sm.pick.x.token_x.address, opened: now, size, entry: sm.pick.x.current_price, binStep: sm.pick.x.pool_config.bin_step, fees: 0, value: size, lastPrice: sm.pick.x.current_price, entryFeeRate: feeRate30m(sm.pick.x), peakValue: size, why: { ...sm.pick.f, score: sm.pick.s, gmgn: sm.veto }, holders: sm.pick.holders, bins: SMART_BINS });
       log({ ev: "open_smart", name: sm.pick.x.name, pool: sm.pick.x.address, score: sm.pick.s, ...sm.pick.f });
+    }
+  }
+  if (sizeOf("conviction") > 0) {
+    const mine = new Set(st.open.filter((p) => p.variant === "conviction").flatMap((p) => [p.pool, p.mint]));
+    const cv = await convictionPick(mine, log);
+    if (cv) {
+      const size = sizeOf("conviction");
+      const x = cv.c.x;
+      st.open.push({ id: `conviction:${x.address.slice(0, 6)}:${now}`, variant: "conviction", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p }, holders: cv.c.holders, bins: CONVICTION.BINS, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)) });
+      log({ ev: "open_conviction", name: x.name, pool: x.address, size, jev_p: cv.p });
     }
   }
   if (sizeOf("hifee") > 0) {

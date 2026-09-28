@@ -22,8 +22,14 @@ export const POLICY = {
   MIN_PAYOUT_SOL: 0.1,
   MAX_HOT_MULTIPLE: 2,
   COMPOUND_UNTIL_SOL: Number(process.env.COMPOUND_UNTIL_SOL ?? 0),
-  MAX_POSITION_SHARE: 0.1,
-  MAX_OPEN: 8,
+  // Concentration (Pedro, 28 Sep: "2-3 larger positions instead of micro positions"). Env-configurable so live
+  // switches by config only: conviction mode = LP_MAX_OPEN=3, LP_POSITION_SHARE=0.3.
+  MAX_POSITION_SHARE: Number(process.env.LP_POSITION_SHARE ?? 0.1),
+  MAX_OPEN: Number(process.env.LP_MAX_OPEN ?? 8),
+  // Rent a 180-bin position locks (0.105 SOL measured on-chain 28 Sep, refunded on close) + a fee buffer: sizing
+  // must leave room so MAX_OPEN × (size + rent) + buffer ≤ equity.
+  RENT_PER_POSITION_SOL: Number(process.env.LP_RENT_SOL ?? 0.105),
+  FEE_BUFFER_SOL: 0.05,
   DAILY_LOSS: 0.1,
   KILL_DRAWDOWN: 0.3,
   INFRA_SOL_PER_DAY: Number(process.env.INFRA_SOL_PER_DAY ?? 0.003), // ≈ Fly + Jev + APIs at ~$120/SOL
@@ -48,10 +54,15 @@ export function newTreasury(startSol: number, now: number): Treasury {
   return { funded: startSol, lastCostBook: now, equity: startSol, hwm: startSol, swept: 0, costs: 0, lastSettle: now, dayStart: { t: now, equityMtm: startSol }, pausedUntil: 0, killed: false, events: [{ t: now, ev: "funded", sol: startSol }] };
 }
 
-/** Size for a new position, or 0 if the rules say no. */
-export function positionSize(tr: Treasury, openCount: number, now: number): number {
-  if (tr.killed || now < tr.pausedUntil || openCount >= POLICY.MAX_OPEN) return 0;
-  const s = tr.equity * POLICY.MAX_POSITION_SHARE;
+/**
+ * Size for a new position, or 0 if the rules say no. `opts` overrides share/maxOpen (paper's conviction variant runs
+ * 3 × 30% beside the 8 × 10% variants in one process). The rent-aware cap keeps maxOpen full-size positions
+ * affordable: size ≤ (equity − buffer) / maxOpen − rent.
+ */
+export function positionSize(tr: Treasury, openCount: number, now: number, opts: { share?: number; maxOpen?: number } = {}): number {
+  const maxOpen = opts.maxOpen ?? POLICY.MAX_OPEN;
+  if (tr.killed || now < tr.pausedUntil || openCount >= maxOpen) return 0;
+  const s = Math.min(tr.equity * (opts.share ?? POLICY.MAX_POSITION_SHARE), (tr.equity - POLICY.FEE_BUFFER_SOL) / maxOpen - POLICY.RENT_PER_POSITION_SOL);
   // Round DOWN: toFixed rounded 0.469985 up to 0.47, which the guard (rightly) refused as > 10% of equity.
   const down = Math.floor(s * 1e4) / 1e4;
   return down >= POLICY.MIN_POSITION_SOL ? down : 0;

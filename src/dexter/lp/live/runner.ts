@@ -11,6 +11,7 @@ import { plan as maintenancePlan } from "./maintain";
 import { openWide } from "./executor";
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
+import { baselineOf, CONVICTION, convictionPick, convictionStep, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
 
@@ -46,6 +47,10 @@ const TICK_MS = 5 * 60_000;
 // the most consistent real LPs (~116); rent is 0.105 SOL per position (measured on-chain 28 Sep), refunded on close.
 const LIVE_BINS = Number(process.env.LIVE_BINS ?? 180);
 const DRY_START_SOL = Number(process.env.DRY_START_SOL ?? 5); // Pedro's pilot: 4-5 SOL
+// LP_MODE=conviction (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, holds through the lower bins
+// while conviction lasts, exits on the round trip. Pair it with LP_MAX_OPEN=3 LP_POSITION_SHARE=0.3 (treasury.ts).
+// Default: the current behaviour (score picker, trail exits, Jev after 6h).
+const MODE = process.env.LP_MODE === "conviction" ? "conviction" : "default";
 
 interface LivePos {
   id: string;
@@ -64,6 +69,7 @@ interface LivePos {
   peakValue: number;
   bins?: number;
   peakFeeRate?: number; // trail: highest pool fee rate seen since entry
+  conv?: ConvState; // conviction mode: entry baseline, lower-bin checks, round-trip tracking
   value: number; // latest SOL value incl. unclaimed fees
   fees: number; // dry: modelled fees; live: unclaimed fees in SOL at last mark
   holders?: string[];
@@ -150,7 +156,16 @@ class Runner {
     const size = positionSize(st.treasury, st.open.length, now);
     if (!size) return;
     const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
-    const { pick, veto } = await pickPool(held, log);
+    let pick: Awaited<ReturnType<typeof pickPool>>["pick"] = null;
+    let veto: Record<string, unknown> = {};
+    let conv: ConvState | undefined;
+    if (MODE === "conviction") {
+      const cv = await convictionPick(held, log);
+      if (!cv) return;
+      pick = cv.c;
+      veto = { jev_p: cv.p };
+      conv = newConv(baselineOf(cv.d, cv.c.x));
+    } else ({ pick, veto } = await pickPool(held, log));
     if (!pick) return;
     const before = DRY ? 0 : await solBalance(this.pub);
     // Wide positions need size + ~0.105 SOL rent (refunded on close) + fees. Never start a two-phase open that
@@ -178,7 +193,7 @@ class Runner {
     const p: LivePos = {
       id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint: pick.x.token_x.address,
       opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
-      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: wide ? LIVE_BINS : 69, peakFeeRate: feeRate30m(pick.x), holders: pick.holders, why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [sig],
+      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: wide ? LIVE_BINS : 69, peakFeeRate: feeRate30m(pick.x), holders: pick.holders, why: { ...pick.f, score: pick.s, gmgn: veto, mode: MODE }, sigs: [sig], conv,
     };
     st.open.push(p);
     log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, locked: p.locked, sig, score: pick.s, ...pick.f });
@@ -289,11 +304,16 @@ class Runner {
           price_vs_entry: +(x.current_price / p.entry).toFixed(3), in_range: x.current_price <= p.entry && x.current_price >= rangeLowOf(p), out_above: x.current_price > p.entry,
           fee_rate_now_vs_entry: +feeFade.toFixed(2), drawdown_from_peak: +(p.value / p.peakValue - 1).toFixed(3), vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
         };
-        let reason = await hardExit({ price: x.current_price, rangeLow: rangeLowOf(p), valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours });
+        let reason = await hardExit({ price: x.current_price, rangeLow: rangeLowOf(p), valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: MODE === "conviction" ? CONVICTION.MAX_HOLD_H : undefined });
+        if (MODE === "conviction") {
+          // Conviction exits replace trail + Jev-close: lower bins → Jev conviction checks; round trip → out.
+          if (!reason) reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log);
+          if (!reason) continue;
+        }
         // TRAIL (exit-lab winner at 180 bins: worst 1% −5% vs −14% for holding): momentum stop when the pool's fee
         // flow falls under 40% of its peak since entry (after 1h), profit lock keeping 75% of the peak gain once up
         // ≥1%. No re-anchoring (it chased reversals in the replay). Not subject to the 6h minimum hold.
-        if (!reason) {
+        if (!reason && MODE === "default") {
           const rate = feeRate30m(x);
           p.peakFeeRate = Math.max(p.peakFeeRate ?? 0, rate);
           const gain = p.value - p.size;
@@ -301,7 +321,7 @@ class Runner {
           if (hours >= 1 && p.peakFeeRate > 0 && rate < 0.4 * p.peakFeeRate) reason = "momentum_fade";
           else if (peakGain >= 0.01 * p.size && gain < 0.75 * peakGain) reason = "trail_lock";
         }
-        if (!reason && hours >= MIN_HOLD_H) {
+        if (!reason && MODE === "default" && hours >= MIN_HOLD_H) {
           const j = await jevClose(state);
           log({ ev: "jev", id: p.id, p_close: j.p, ...state });
           if (j.close) reason = `jev_${j.p?.toFixed(2)}`;
@@ -355,7 +375,7 @@ async function main() {
   mkdirSync(DIR, { recursive: true });
   const r = new Runner();
   const st = await load(async () => (DRY ? DRY_START_SOL : solBalance(r.pub)));
-  console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
+  console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} · mode ${MODE} · ≤${POLICY.MAX_OPEN} × ${POLICY.MAX_POSITION_SHARE * 100}% as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
   for (;;) {
     let verdict: "continue" | "stop" = "continue";
     try {

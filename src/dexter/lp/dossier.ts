@@ -1,0 +1,201 @@
+import { gmgnSnapshot, tokenInfo } from "../feeds/gmgn";
+import { rpc } from "../rpc";
+import { get as blGet, screen as blScreen } from "./blacklist";
+import { describe, loadingScore } from "./loading";
+import type { Pool } from "./meteora";
+import { poolFlows } from "./postmortem";
+import { presence } from "./smartlp";
+import { feeRate30m, type Features } from "./strategy";
+
+/**
+ * DOSSIER: everything Dexter knows about one pool, in one compact JSON, for Jev to judge (Pedro, 28 Sep: "Jev should
+ * decide, based on the whole data, where to open an LP"). Every source is optional: a failure becomes null, never a
+ * crash, and the dossier says what's missing.
+ *
+ *   pool       fee tier, fee rate 30m/1h/24h per $ of TVL, TVL, volume trend, chop (6h range), 24h/1h change
+ *   loading    the accumulation-zone read (lp/loading.ts, the pre-pump lab's model: ~3x lift, a tilt not a gate),
+ *              flagged when the coin is < 7 days old (outside its training universe) or read from pool volume
+ *   smart      how many of the most consistent real LPs sit in this pool now (lp/smartlp.ts)
+ *   holders    GMGN holder stats (count, top-10 share, dev/team hold, bundlers, smart/KOL wallets) + blacklist screen
+ *   flow_2h    net token flow per wallet in the pool over the last 2h: buyers vs sellers, the biggest of each as %
+ *              of supply, whether the creator or a ban-level wallet is selling, LPs pulling liquidity
+ *   callouts   pump.fun callouts in the last 24h/72h (one page, no retries: pump.fun is geo-blocked outside the US)
+ *   top10      the 10 largest holders' balances (kept for since-entry deltas in conviction checks)
+ */
+export interface Dossier {
+  id: string;
+  name: string;
+  pool: string;
+  mint: string;
+  pool_stats: Record<string, number | string | null>;
+  // expected2x: historical ≥2x-in-24h rate for this percentile band (base 2.6%); the model is a ~3x tilt, one input
+  // for Jev, not a gate. young: coin < 7 days old, outside the training universe → downweight pctl. source
+  // "meteora_pool": features from pool volume (biased high), not token-wide GMGN candles.
+  loading: { score: number; pctl: number; expected2x: number | null; quiet: boolean; source: string; age_h: number | null; young: boolean; text: string } | null;
+  smart_lps: number | null;
+  holders: Record<string, number | boolean | null> | null;
+  blacklist: { veto: boolean; hits: number; bans: number };
+  flow_2h: Record<string, number | boolean> | null;
+  callouts: { c24: number; c72: number; x_callers_24h: number; truncated: boolean } | null;
+  age_h: number | null;
+  top10: { owner: string; ui: number }[];
+  missing: string[];
+}
+
+const pct = (x: number) => +(x * 100).toFixed(3);
+
+/** The 10 largest holders with their balances (owner wallets, not token accounts). */
+export async function topHolderBalances(mint: string): Promise<{ owner: string; ui: number }[]> {
+  const r = await rpc.call<{ value: { address: string; uiAmount: number | null }[] }>("getTokenLargestAccounts", [mint]).catch(() => ({ value: [] }));
+  const accts = r.value.slice(0, 10);
+  if (!accts.length) return [];
+  const m = await rpc
+    .call<{ value: ({ data: { parsed?: { info?: { owner?: string } } } } | null)[] }>("getMultipleAccounts", [accts.map((a) => a.address), { encoding: "jsonParsed" }])
+    .catch(() => ({ value: [] }));
+  return accts.map((a, i) => ({ owner: m.value[i]?.data?.parsed?.info?.owner ?? a.address, ui: a.uiAmount ?? 0 }));
+}
+
+/** pump.fun callouts, ONE page (newest 50), 10s timeout, no retries: a dossier must never stall on it. */
+async function callouts(mint: string): Promise<Dossier["callouts"]> {
+  const r = await fetch(`https://frontend-api-v3.pump.fun/mint-positions/${mint}?sortBy=LATEST&withThesis=true&limit=50&page=0`, {
+    headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36", Origin: "https://pump.fun", Referer: "https://pump.fun/" },
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  const j = (await r.json().catch(() => null)) as { positions?: { walletAddress: string; xUsername?: string | null; callout?: { calloutTimestamp?: string } }[]; hasMore?: boolean } | null;
+  if (!j) return null;
+  const now = Date.now() / 1000;
+  const cs = (j.positions ?? []).map((p) => ({ t: p.callout?.calloutTimestamp ? Date.parse(p.callout.calloutTimestamp) / 1000 : 0, w: p.walletAddress, x: p.xUsername })).filter((c) => c.t > 0);
+  const within = (h: number) => cs.filter((c) => c.t >= now - h * 3600);
+  const oldest = cs.length ? Math.min(...cs.map((c) => c.t)) : now;
+  return { c24: within(24).length, c72: within(72).length, x_callers_24h: new Set(within(24).filter((c) => c.x).map((c) => c.w)).size, truncated: !!j.hasMore && oldest > now - 72 * 3600 };
+}
+
+export async function buildDossier(x: Pool, f: Features, score: number): Promise<Dossier> {
+  const missing: string[] = [];
+  const now = Math.floor(Date.now() / 1000);
+  const mint = x.token_x.address;
+  const opt = async <T>(name: string, p: Promise<T>): Promise<T | null> => {
+    try {
+      return await p;
+    } catch {
+      missing.push(name);
+      return null;
+    }
+  };
+  // Token info first: gmgnSnapshot reads the same GMGN record, so it then comes from cache (two concurrent
+  // gmgn-cli calls per coin tripped GMGN's rate limit in the first dry run).
+  const info = await opt("token_info", tokenInfo(mint, "sol", 3600));
+  const [load, smart, gm, top10, flows, calls] = await Promise.all([
+    opt("loading", loadingScore(x.address, mint)),
+    opt("smart_lps", presence()),
+    opt("gmgn", gmgnSnapshot(mint)),
+    opt("top10", topHolderBalances(mint)),
+    opt("flow_2h", poolFlows(x.address, mint, now - 2 * 3600, now)),
+    opt("callouts", callouts(mint)),
+  ]);
+  if (load === null && !missing.includes("loading")) missing.push("loading(no read)");
+  if (calls === null && !missing.includes("callouts")) missing.push("callouts(unreachable)");
+  const supply = Number(info?.total_supply ?? 0) || 1e9;
+  const creator = ((info?.dev as { creator_address?: string } | undefined)?.creator_address ?? null) as string | null;
+  let flow: Dossier["flow_2h"] = null;
+  if (flows) {
+    const net = [...flows.net].filter(([w]) => w !== x.address);
+    const buys = net.filter(([, d]) => d > 0);
+    const sells = net.filter(([, d]) => d < 0);
+    const bought = buys.reduce((a, [, d]) => a + d, 0);
+    const sold = -sells.reduce((a, [, d]) => a + d, 0);
+    flow = {
+      txs: flows.txs,
+      buyers: buys.length,
+      sellers: sells.length,
+      net_pct_supply: pct((bought - sold) / supply),
+      top_buyer_pct_supply: buys.length ? pct(Math.max(...buys.map(([, d]) => d)) / supply) : 0,
+      top_seller_pct_supply: sells.length ? pct(-Math.min(...sells.map(([, d]) => d)) / supply) : 0,
+      creator_selling: !!creator && sells.some(([w]) => w === creator),
+      banned_selling: sells.filter(([w]) => blGet(w)?.level === "ban").length,
+      lp_pullers: [...flows.pullers.values()].filter((n) => n >= 2).length,
+    };
+  }
+  const bl = blScreen(creator, (top10 ?? []).map((h) => h.owner));
+  return {
+    id: x.address.slice(0, 6),
+    name: x.name,
+    pool: x.address,
+    mint,
+    pool_stats: {
+      base_fee_pct: x.pool_config.base_fee_pct,
+      bin_step: x.pool_config.bin_step,
+      tvl: Math.round(x.tvl),
+      mcap: x.token_x.market_cap ? Math.round(x.token_x.market_cap) : null,
+      fee_rate_30m: +feeRate30m(x).toFixed(5),
+      fee_rate_1h: x.tvl > 0 ? +(x.fees["1h"] / x.tvl).toFixed(5) : null,
+      fee_rate_24h: x.tvl > 0 ? +(x.fees["24h"] / x.tvl).toFixed(4) : null,
+      vol_1h: Math.round(x.volume["1h"]),
+      vol_24h: Math.round(x.volume["24h"]),
+      vol_trend_1h_vs_24h: f.vol_decay,
+      range_6h: f.range_6h,
+      change_24h: f.change_24h,
+      change_1h: f.change_1h,
+      score: +score.toFixed(5),
+    },
+    loading: load
+      ? {
+          score: +load.score.toFixed(3),
+          pctl: +load.pctl.toFixed(1),
+          expected2x: load.expected2x,
+          quiet: load.quiet,
+          source: load.source,
+          age_h: load.ageH,
+          young: load.ageH !== null && load.ageH < 168,
+          text: `${describe(load)}${load.ageH !== null && load.ageH < 168 ? " · CAUTION: coin <7 days old, outside the model's training universe, downweight" : ""}${load.source === "meteora_pool" ? " · pool-volume features (biased high)" : ""}`,
+        }
+      : null,
+    smart_lps: smart ? (smart.get(x.address) ?? 0) : null,
+    holders: gm
+      ? {
+          count: gm.gmgn_holders as number | null,
+          top10_rate: gm.gmgn_top10_rate as number | null,
+          dev_team_hold: gm.gmgn_dev_team_hold_rate as number | null,
+          bundler_pct: gm.gmgn_bundler_pct as number | null,
+          smart_wallets: gm.gmgn_smart_wallets as number | null,
+          kol_wallets: gm.gmgn_kol_wallets as number | null,
+          cto: gm.gmgn_cto as boolean | null,
+        }
+      : null,
+    blacklist: { veto: bl.veto, hits: bl.hits.length, bans: bl.hits.filter((h) => h.level === "ban").length },
+    flow_2h: flow,
+    callouts: calls,
+    age_h: info?.creation_timestamp ? +((now - info.creation_timestamp) / 3600).toFixed(1) : null,
+    top10: top10 ?? [],
+    missing,
+  };
+}
+
+/** One line per candidate for Jev's choice criteria. */
+export function summary(d: Dossier): string {
+  const p = d.pool_stats;
+  const parts = [
+    `${d.name}: base fee ${p.base_fee_pct}%, fee rate ${(Number(p.fee_rate_30m) * 100).toFixed(2)}%/30m on $${Math.round(Number(p.tvl) / 1000)}k TVL, mcap $${Math.round(Number(p.mcap ?? 0) / 1000)}k`,
+    `6h range ${p.range_6h ?? "?"}x, 24h ${p.change_24h ?? "?"}x`,
+    d.loading ? d.loading.text : "no loading read",
+    `smart LPs ${d.smart_lps ?? "?"}`,
+    d.holders ? `${d.holders.count ?? "?"} holders, top10 ${((Number(d.holders.top10_rate) || 0) * 100).toFixed(0)}%` : "no holder stats",
+    d.flow_2h ? `2h flow ${d.flow_2h.buyers}b/${d.flow_2h.sellers}s net ${d.flow_2h.net_pct_supply}% supply${d.flow_2h.creator_selling ? ", CREATOR SELLING" : ""}${d.flow_2h.banned_selling ? `, ${d.flow_2h.banned_selling} banned sellers` : ""}` : "no flow",
+    d.callouts ? `callouts 24h ${d.callouts.c24}` : "no callouts data",
+  ];
+  return parts.join(" · ");
+}
+
+/** Jev's Decisions API (TypeSafe via OpenRouter). Returns null on any failure: callers treat that as "no decision". */
+export async function jevAsk(title: string, state: unknown, questions: Record<string, unknown>) {
+  if (!process.env.JEV_API_KEY) return null;
+  const r = await fetch("https://openrouter.ai/api/alpha/decisions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${process.env.JEV_API_KEY}`, "content-type": "application/json", "x-title": title },
+    body: JSON.stringify({ model: "typesafe/jev-1.13", state, questions }),
+    signal: AbortSignal.timeout(45_000),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  return (await r.json().catch(() => null)) as { answers: Record<string, { noul?: number; choice?: string; probabilities?: Record<string, number> }>; usage?: { cost?: number } } | null;
+}

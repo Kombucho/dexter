@@ -36,7 +36,7 @@ interface RawTx {
 
 export interface Subject { id: string; pool: string; mint: string; name: string; opened: number; closed: number; pnl: number; size: number; exitReason: string; holdersAtEntry?: string[] }
 
-async function poolFlows(pool: string, mint: string, from: number, to: number) {
+export async function poolFlows(pool: string, mint: string, from: number, to: number) {
   const slice = Math.max(60, Math.floor((to - from) / PAGES));
   const net = new Map<string, number>(); // token delta per owner (negative = sold)
   const pullers = new Map<string, number>(); // signer → remove-liquidity tx count

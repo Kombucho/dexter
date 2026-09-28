@@ -112,6 +112,43 @@ export async function pickPool(held: Set<string>, log: (e: Record<string, unknow
   return { scored, pick: null, veto: {} };
 }
 
+/**
+ * Up to `n` vetted candidates (same filter, score, blacklist screen and rug veto as pickPool), best score first.
+ * The conviction picker hands these to Jev instead of taking the top score blindly.
+ */
+export async function vettedCandidates(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { minBaseFee?: number; n?: number } = {}): Promise<Candidate[]> {
+  const r = await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: FILTER, pageSize: 100 }).catch(() => null);
+  if (!r) return [];
+  const eligible = r.data.filter((x) => !held.has(x.address) && !held.has(x.token_x.address) && (x.token_x.market_cap ?? 0) >= MIN_MCAP && (x.token_x.market_cap ?? 0) <= MAX_MCAP && x.pool_config.base_fee_pct >= (opts.minBaseFee ?? 0));
+  const scored: Candidate[] = [];
+  for (const x of eligible.slice(0, 30)) {
+    const f = await features(x);
+    scored.push({ x, f, s: score(f) });
+  }
+  scored.sort((a, b) => b.s - a.s);
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const c of scored) {
+    if (out.length >= (opts.n ?? 6)) break;
+    if (seen.has(c.x.token_x.address)) continue;
+    seen.add(c.x.token_x.address);
+    const holders = await topHolders(c.x.token_x.address).catch(() => []);
+    const bl = blScreen(null, holders);
+    if (bl.veto) {
+      log({ ev: "veto_blacklist", name: c.x.name, hits: bl.hits.map((h) => ({ a: h.address, level: h.level, roles: h.roles })) });
+      continue;
+    }
+    c.holders = holders;
+    const v = await rugVeto(c.x.token_x.address);
+    if (v.veto) {
+      log({ ev: "veto", name: c.x.name, stats: v.stats });
+      continue;
+    }
+    out.push(c);
+  }
+  return out;
+}
+
 /** Jev's exit call: "close now?" as a calibrated probability; closes at ≥ 0.6. No key or no answer = hold. */
 export async function jevClose(position: Record<string, unknown>): Promise<{ close: boolean; p: number | null }> {
   if (!process.env.JEV_API_KEY) return { close: false, p: null };
@@ -147,12 +184,12 @@ export async function crashCheck(poolAddr: string) {
  * Hard safety exits, in priority order; they never wait for Jev. `checkBlacklist` gates the (costlier) scan for
  * ban-level wallets selling in the pool over the last 30 minutes.
  */
-export async function hardExit(i: { price: number; rangeLow: number; valuePlusFees: number; size: number; riskStop: boolean; crash: boolean; checkBlacklist: boolean; pool: string; mint: string; hours: number }): Promise<string | null> {
+export async function hardExit(i: { price: number; rangeLow: number; valuePlusFees: number; size: number; riskStop: boolean; crash: boolean; checkBlacklist: boolean; pool: string; mint: string; hours: number; maxHoldH?: number }): Promise<string | null> {
   if (i.price < i.rangeLow) return "below_range";
   if (i.valuePlusFees < i.size * 0.65) return "stop_-35%";
   if (i.riskStop) return "treasury_risk_stop";
   if (i.crash) return "crash_1h";
   if (i.checkBlacklist && (await blacklistedSellers(i.pool, i.mint, Math.floor(Date.now() / 1000) - 1800, (w) => blGet(w)?.level === "ban").catch(() => [])).length) return "blacklist_seller";
-  if (i.hours >= MAX_HOLD_H) return "time_limit";
+  if (i.hours >= (i.maxHoldH ?? MAX_HOLD_H)) return "time_limit";
   return null;
 }
