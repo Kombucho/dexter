@@ -28,7 +28,9 @@ export const PROGRAMS = {
 const ALLOWED = new Set<string>(Object.values(PROGRAMS));
 export const WSOL_MINT = "So11111111111111111111111111111111111111112";
 
-export class GuardError extends Error {}
+export class GuardError extends Error {
+  name = "GuardError";
+}
 
 /** The bot's associated token account for `mint` (classic Token and Token-2022). */
 export function ata(owner: PublicKeyT, mint: string, tokenProgram: string = PROGRAMS.TOKEN): PublicKeyT {

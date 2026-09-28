@@ -1,0 +1,152 @@
+import { createRequire } from "node:module";
+import type { Connection as ConnectionT, PublicKey as PublicKeyT, Transaction as TransactionT, VersionedTransaction as VersionedTransactionT } from "@solana/web3.js";
+import { checkSize, checkTransaction, GuardError, WSOL_MINT } from "./guard";
+
+/**
+ * LIVE EXECUTOR (build + simulate only). Opens and closes SOL-sided Spot positions on Meteora DLMM and swaps the
+ * leftover token back to SOL through Jupiter. Every function returns an UNSIGNED transaction that has already
+ * passed the guard, plus a mainnet simulation. Nothing here signs or sends: going live is a separate, explicit step
+ * Pedro approves.
+ *
+ * SDK loading: @meteora-ag/dlmm's ESM build breaks under node/tsx (`import { BN } from "@coral-xyz/anchor"`, a CJS
+ * package without that named export), but its CJS build ends with `module.exports = exports.default`, so
+ * require("@meteora-ag/dlmm") IS the DLMM class (statics like StrategyType copied onto it). createRequire from this
+ * ESM file loads that CJS build directly: no patching, no child process, same web3.js instance as the SDK.
+ */
+const require = createRequire(import.meta.url);
+const DLMM = require("@meteora-ag/dlmm");
+const BN = require("bn.js");
+const { Connection, Keypair, PublicKey, VersionedTransaction } = require("@solana/web3.js") as typeof import("@solana/web3.js");
+
+const JUP = "https://lite-api.jup.ag/swap/v1";
+export const MAX_SLIPPAGE_BPS = 300; // 3%: a swap that can't clear this waits instead of dumping into a thin book
+
+let conn: ConnectionT | null = null;
+export function connection(): ConnectionT {
+  conn ??= new Connection(`https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, "confirmed");
+  return conn;
+}
+
+export interface Built {
+  what: string;
+  tx: TransactionT | VersionedTransactionT;
+  signers: string[]; // extra signers besides the bot (e.g. the new position keypair), public keys only
+  guard: { instructions: number; programs: string[] };
+  simulation?: { err: unknown; logs: string[]; unitsConsumed?: number };
+  detail: Record<string, unknown>;
+}
+
+async function finalizeLegacy(tx: TransactionT, feePayer: PublicKeyT) {
+  tx.feePayer = feePayer;
+  tx.recentBlockhash ??= (await connection().getLatestBlockhash()).blockhash;
+  return tx;
+}
+
+/** Mainnet dry run with signature checks off and a fresh blockhash. Insufficient-funds errors are expected. */
+export async function simulate(b: Built): Promise<Built> {
+  const vtx = b.tx instanceof VersionedTransaction ? b.tx : new VersionedTransaction((b.tx as TransactionT).compileMessage());
+  const r = await connection().simulateTransaction(vtx, { sigVerify: false, replaceRecentBlockhash: true });
+  b.simulation = { err: r.value.err, logs: (r.value.logs ?? []).slice(-12), unitsConsumed: r.value.unitsConsumed };
+  return b;
+}
+
+/**
+ * SOL-sided Spot: `sizeSol` spread evenly over `bins` bins from the active bin downward (Eys / Evil Panda default).
+ * If a pool lists SOL as token X, SOL-sided means the bins ABOVE the active one instead.
+ */
+export async function openSolSidedSpot(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number }, bins = 69): Promise<Built> {
+  checkSize(sizeSol, ctx.equitySol, ctx.openCount);
+  const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
+  const solIsY = pool.tokenY.publicKey.toBase58() === WSOL_MINT;
+  const solIsX = pool.tokenX.publicKey.toBase58() === WSOL_MINT;
+  if (!solIsX && !solIsY) throw new GuardError(`pool ${poolAddr} is not SOL-quoted`);
+  const active = await pool.getActiveBin();
+  const lamports = new BN(Math.floor(sizeSol * 1e9));
+  const [minBinId, maxBinId] = solIsY ? [active.binId - bins + 1, active.binId] : [active.binId, active.binId + bins - 1];
+  const position = Keypair.generate();
+  const tx: TransactionT = await pool.initializePositionAndAddLiquidityByStrategy({
+    positionPubKey: position.publicKey,
+    totalXAmount: solIsY ? new BN(0) : lamports,
+    totalYAmount: solIsY ? lamports : new BN(0),
+    strategy: { minBinId, maxBinId, strategyType: DLMM.StrategyType.Spot, ...(solIsX ? { singleSidedX: true } : {}) },
+    user: bot,
+    slippage: 1,
+  });
+  await finalizeLegacy(tx, bot);
+  const tokenMint = (solIsY ? pool.tokenX : pool.tokenY).publicKey.toBase58();
+  const guard = checkTransaction(tx, bot, null, [tokenMint]);
+  return {
+    what: "open_sol_sided_spot",
+    tx,
+    signers: [position.publicKey.toBase58()],
+    guard,
+    // The position keypair's secret is needed to sign the live version; simulation doesn't need it.
+    detail: { pool: poolAddr, position: position.publicKey.toBase58(), sizeSol, bins, minBinId, maxBinId, activeBin: active.binId, price: active.pricePerToken, binStep: pool.lbPair.binStep, tokenMint },
+  };
+}
+
+/** Remove 100% of a position, claim its fees and close it (rent comes back). May take several transactions. */
+export async function closePosition(poolAddr: string, positionAddr: string, owner: PublicKeyT): Promise<Built[]> {
+  const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
+  const { userPositions } = await pool.getPositionsByUserAndLbPair(owner);
+  const pos = userPositions.find((p: { publicKey: PublicKeyT; positionData: { totalXAmount: string; totalYAmount: string; feeX: { isZero(): boolean }; feeY: { isZero(): boolean }; lowerBinId: number; upperBinId: number } }) => p.publicKey.toBase58() === positionAddr);
+  if (!pos) throw new Error(`position ${positionAddr} not found for ${owner.toBase58()} in ${poolAddr}`);
+  const d = pos.positionData;
+  const empty = d.totalXAmount === "0" && d.totalYAmount === "0" && d.feeX.isZero() && d.feeY.isZero();
+  // The SDK's removeLiquidity crashes on a position with no liquidity and no fees; those only need closing.
+  const txs: TransactionT[] = empty ? [await pool.closePosition({ owner, position: pos })] : await pool.removeLiquidity({
+    user: owner,
+    position: pos.publicKey,
+    fromBinId: pos.positionData.lowerBinId,
+    toBinId: pos.positionData.upperBinId,
+    bps: new BN(10_000),
+    shouldClaimAndClose: true,
+  });
+  const tokenMint = (pool.tokenX.publicKey.toBase58() === WSOL_MINT ? pool.tokenY : pool.tokenX).publicKey.toBase58();
+  const out: Built[] = [];
+  for (const [i, tx] of txs.entries()) {
+    await finalizeLegacy(tx, owner);
+    out.push({
+      what: `close_position_${i + 1}_of_${txs.length}`,
+      tx,
+      signers: [],
+      guard: checkTransaction(tx, owner, null, [tokenMint]),
+      detail: { pool: poolAddr, position: positionAddr, lowerBinId: pos.positionData.lowerBinId, upperBinId: pos.positionData.upperBinId, totalX: pos.positionData.totalXAmount, totalY: pos.positionData.totalYAmount, feeX: pos.positionData.feeX.toString(), feeY: pos.positionData.feeY.toString() },
+    });
+  }
+  return out;
+}
+
+/** Sell `amountRaw` (base units) of `mint` for SOL through Jupiter, capped at MAX_SLIPPAGE_BPS. */
+export async function swapTokenToSol(mint: string, amountRaw: string, bot: PublicKeyT, slippageBps = 100): Promise<Built> {
+  if (slippageBps > MAX_SLIPPAGE_BPS) throw new GuardError(`slippage ${slippageBps} bps > cap ${MAX_SLIPPAGE_BPS}`);
+  const q = await (await fetch(`${JUP}/quote?inputMint=${mint}&outputMint=${WSOL_MINT}&amount=${amountRaw}&slippageBps=${slippageBps}`, { signal: AbortSignal.timeout(20_000) })).json();
+  if (q.error || !q.outAmount) throw new Error(`jupiter quote: ${JSON.stringify(q).slice(0, 200)}`);
+  if (q.inputMint !== mint || q.outputMint !== WSOL_MINT) throw new GuardError(`jupiter quote mints ${q.inputMint}→${q.outputMint} don't match ${mint}→SOL`);
+  const s = await (
+    await fetch(`${JUP}/swap`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ quoteResponse: q, userPublicKey: bot.toBase58(), wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true, prioritizationFeeLamports: "auto" }),
+      signal: AbortSignal.timeout(20_000),
+    })
+  ).json();
+  if (!s.swapTransaction) throw new Error(`jupiter swap: ${JSON.stringify(s).slice(0, 200)}`);
+  const tx = VersionedTransaction.deserialize(Buffer.from(s.swapTransaction, "base64"));
+  return {
+    what: "swap_token_to_sol",
+    tx,
+    signers: [],
+    guard: checkTransaction(tx, bot, null, [mint]),
+    detail: { mint, amountRaw, outLamports: q.outAmount, minOutLamports: q.otherAmountThreshold, priceImpactPct: q.priceImpactPct, route: (q.routePlan ?? []).map((r: { swapInfo: { label: string } }) => r.swapInfo.label) },
+  };
+}
+
+/** Every open DLMM position the bot owns, across pools. */
+export async function getPositions(owner: PublicKeyT) {
+  const m: Map<string, { lbPair: { binStep: number }; lbPairPositionsData: { publicKey: PublicKeyT; positionData: { lowerBinId: number; upperBinId: number; totalXAmount: string; totalYAmount: string; feeX: { toString(): string }; feeY: { toString(): string } } }[] }> =
+    await DLMM.getAllLbPairPositionsByUser(connection(), owner);
+  return [...m].flatMap(([pool, info]) =>
+    info.lbPairPositionsData.map((p) => ({ pool, position: p.publicKey.toBase58(), lowerBinId: p.positionData.lowerBinId, upperBinId: p.positionData.upperBinId, totalX: p.positionData.totalXAmount, totalY: p.positionData.totalYAmount, feeX: p.positionData.feeX.toString(), feeY: p.positionData.feeY.toString() })),
+  );
+}

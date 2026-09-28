@@ -36,7 +36,8 @@
     "lab:pop": "tsx --no-warnings src/dexter/lab/pop.ts",
     "lab:round": "uv run -q --with lightgbm --with scikit-learn --with pandas python src/dexter/lab/rounds.py",
     "lp:harvest": "tsx --no-warnings --env-file=.env.local src/dexter/lp/harvest.ts",
-    "lp:paper": "tsx --no-warnings --env-file=.env.local src/dexter/lp/paper.ts"
+    "lp:paper": "tsx --no-warnings --env-file=.env.local src/dexter/lp/paper.ts",
+    "lp:live": "tsx --no-warnings --env-file=.env.local src/dexter/lp/live/cli.ts"
   },
   "dependencies": {
     "@browserbasehq/sdk": "^2.21.0",
