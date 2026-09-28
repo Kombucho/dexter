@@ -197,7 +197,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, since_entry: since, dossier_now: compact(d) }, {
       cut: {
         type: "noul",
-        instructions: "The position is in the lower half of its range. Is conviction broken (insiders/creator/blacklisted wallets selling, holders or top holders leaving, smart LPs gone, fee flow dead, attention gone) so that the price is unlikely to come back up the range, and the position should be CUT now rather than held for the return?",
+        instructions: "The position is in the lower half of its range. Is conviction broken (insiders/creator/blacklisted wallets selling, holders or top holders leaving, smart LPs gone, fee flow dead, attention gone) so that the price is unlikely to come back up the range, and the position should be CUT now rather than held for the return? Judge flow by SOL size (2h swaps, LP transactions excluded), not wallet counts. For a memecoin a FLAT market is weakness (Pedro): balanced or declining net SOL buying means no one is supporting the price; a recovery needs buyers clearly dominating again.",
       },
     });
     const pCut = j?.answers.cut?.noul ?? null;
@@ -224,7 +224,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, since_entry: since, dossier_now: compact(d) }, {
       exit: {
         type: "noul",
-        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. Hold if the drivers are intact.",
+        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. But for a memecoin FLAT is weakness, not neutral (Pedro): a healthy position needs buyers clearly dominating in SOL; balanced or fading net SOL buying after entry means nobody is pushing and the next move is usually down, so lean toward EXIT when in profit. Hold only if buying pressure is still clearly positive.",
       },
     });
     const pExit = j?.answers.exit?.noul ?? null;
