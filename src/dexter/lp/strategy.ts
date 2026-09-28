@@ -2,6 +2,7 @@ import { gmgnSnapshot } from "../feeds/gmgn";
 import { get as blGet, screen as blScreen } from "./blacklist";
 import { ohlcv, pools, WSOL, type Pool } from "./meteora";
 import { blacklistedSellers, topHolders } from "./postmortem";
+import { rpc } from "../rpc";
 
 /**
  * THE STRATEGY, shared by paper (lp/paper.ts) and live (lp/live/runner.ts) so both run the same brain:
@@ -64,7 +65,27 @@ export function score(f: Features) {
 }
 
 /** v0 rug veto from GMGN's holder stats (thresholds are starting guesses; the lab replaces them). */
+/**
+ * TOKEN-2022 TRAPS (28 Sep: SNDK "Sand Kitten" charged 3% on every transfer; a two-sided open paid it on the swap,
+ * the deposit, the withdrawal and the swap back: −0.096 SOL). Any mint with a transfer fee, a transfer hook, a
+ * permanent delegate (someone can move holders' tokens), or that is non-transferable, is never LP'd, either shape.
+ */
+const TRAP_EXTENSIONS = new Set(["transferFeeConfig", "transferHook", "permanentDelegate", "nonTransferable", "confidentialTransferMint", "pausableConfig"]);
+const trapCache = new Map<string, string[]>();
+export async function tokenTraps(mint: string): Promise<string[]> {
+  if (trapCache.has(mint)) return trapCache.get(mint)!;
+  const r = await rpc.call<{ value: { owner: string; data: { parsed?: { info?: { extensions?: { extension: string; state?: { newerTransferFee?: { transferFeeBasisPoints?: number } } }[] } } } } | null }>("getAccountInfo", [mint, { encoding: "jsonParsed" }]).catch(() => null);
+  const exts = r?.value?.data?.parsed?.info?.extensions ?? [];
+  const traps = exts
+    .filter((e) => TRAP_EXTENSIONS.has(e.extension)) // even a 0% fee config can be raised by its authority
+    .map((e) => (e.extension === "transferFeeConfig" ? `transferFee_${e.state?.newerTransferFee?.transferFeeBasisPoints ?? "?"}bps` : e.extension));
+  trapCache.set(mint, traps);
+  return traps;
+}
+
 export async function rugVeto(mint: string): Promise<{ veto: boolean; stats: Record<string, unknown> }> {
+  const traps = await tokenTraps(mint);
+  if (traps.length) return { veto: true, stats: { token2022_traps: traps } };
   const g = await gmgnSnapshot(mint).catch(() => null);
   if (!g) return { veto: false, stats: { gmgn: "unavailable" } };
   // GMGN's bundler % is high on nearly every busy coin (GP: 46% with 23k holders), so it isn't a veto.
