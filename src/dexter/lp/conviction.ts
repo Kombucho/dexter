@@ -44,6 +44,10 @@ export const CONVICTION = {
   // close it (nothing to swap, ~0.0003 SOL) and give the slot back to Jev, which may re-pick the same pool at the
   // new price. Pedro, 28 Sep: LEVERAGE and GO sat idle above range right after opening.
   IDLE_ABOVE_MIN: 90,
+  // PROFIT PROTECTION (Pedro, 28 Sep, after FROINK sat all-SOL above range at +20% while an insider cluster exited:
+  // "can't risk going inactive on profit for 90 minutes and buying on the descending part"):
+  ABOVE_BANK_MIN: 10, // in profit and above the range: bank after this long (a wick back in first banks at once)
+  INSIDER_EXIT_PCT: 25, // in profit and the entry top-10 people have sold ≥ this % of their holdings: out, no vote
   TOP_RATIO: 0.98,
 };
 
@@ -87,7 +91,9 @@ export async function insiderSold(conv: ConvState, mint: string, price: number, 
   let tok = 0;
   for (const [o, ui] of now) tok += Math.max(0, (before[o] ?? ui) - ui);
   const entryTotal = hs.filter((h) => !h.program).reduce((a, h) => a + h.ui, 0);
-  return { soldSol: +(tok * price).toFixed(2), soldPctOfEntry: entryTotal > 0 ? +((tok / entryTotal) * 100).toFixed(1) : 0, now: Object.fromEntries(now) };
+  let cumTok = 0; // since ENTRY, whatever `prev` is: the cluster-exit rule looks at the whole hold
+  for (const h of hs) if (!h.program && now.has(h.owner)) cumTok += Math.max(0, h.ui - now.get(h.owner)!);
+  return { soldSol: +(tok * price).toFixed(2), soldPctOfEntry: entryTotal > 0 ? +((tok / entryTotal) * 100).toFixed(1) : 0, cumPct: entryTotal > 0 ? +((cumTok / entryTotal) * 100).toFixed(1) : 0, now: Object.fromEntries(now) };
 }
 export interface ConvState { watchUi?: Record<string, number>; lastExitCheckTick?: number; exitStreak?: number; exitPrev?: ExitSnap; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
 
@@ -230,10 +236,19 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // capital (not a profit-take: there's no token left to gain on).
   const top = spot ? p.entry * (1 + p.binStep / 1e4) ** (p.binsAbove ?? bins / 2) : p.entry * (1 + p.binStep / 1e4);
   const above = m.price > top;
-  if (!above) conv.aboveSince = null;
-  else {
+  const inProfit = m.valueWithFees - p.size > CONVICTION.EXIT_MIN_GAIN * p.size;
+  if (!above) {
+    // Came back INTO the range from above while in profit: the descent is starting and the range would now buy the
+    // token on the way down. Bank before it does.
+    if (conv.aboveSince && inProfit) return "fell_back_into_range_bank";
+    conv.aboveSince = null;
+  } else {
     conv.aboveSince ??= Math.floor(Date.now() / 1000);
-    if (Date.now() / 1000 - conv.aboveSince >= CONVICTION.IDLE_ABOVE_MIN * 60) return "out_above_idle";
+    const aboveMin = (Date.now() / 1000 - conv.aboveSince) / 60;
+    // All SOL, earning nothing, profit made: bank it (a pullback position waiting for its dip isn't in profit and
+    // keeps the 90-minute idle rule).
+    if (inProfit && aboveMin >= CONVICTION.ABOVE_BANK_MIN) return "above_range_bank";
+    if (aboveMin >= CONVICTION.IDLE_ABOVE_MIN) return "out_above_idle";
   }
   if (lowerHalf) {
     if (m.tickNo - conv.lastCheckTick < CONVICTION.CHECK_EVERY) return null;
@@ -274,6 +289,11 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const since = sinceEntry(d, conv.baseline, m.x, m.hours);
     const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
     const ins = p.mint ? await insiderSold(conv, p.mint, m.price, conv.exitPrev?.insiderUi).catch(() => undefined) : undefined;
+    // Hard rule, no vote: the entry insiders have left (FROINK: 4 of 10 sold to zero, 53% of their holdings).
+    if (ins && ins.cumPct >= CONVICTION.INSIDER_EXIT_PCT) {
+      log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "exit(insider_cluster_exit)", insiders_sold_pct_since_entry: ins.cumPct, position, cost: 0 });
+      return `insider_exit_${ins.cumPct}pct`;
+    }
     const hard = exitSignals(since, d.flow_recent, conv.exitPrev, ins);
     conv.exitPrev = { ...snapOf(since), insiderUi: ins?.now ?? conv.exitPrev?.insiderUi };
     if (!hard.length) {

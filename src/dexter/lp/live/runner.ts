@@ -184,14 +184,30 @@ class Runner {
       // IN PROFIT (Pedro, 28 Sep: signals must follow the decision timeline): insiders' balances vs a minute ago
       // (entry top-10 people, pools excluded; one RPC call). ≥ 1 SOL sold forces the exit check now instead of at
       // the next 5-min tick.
+      // A position that went ABOVE its range is re-judged every minute (not every 5): banking on a fall back into the
+      // range has to beat the descent (Pedro, 28 Sep).
+      if (p.conv?.aboveSince) {
+        const hours = (now - p.opened) / 3600;
+        const reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log).catch(() => null);
+        if (reason) {
+          const pnl = await this.closeFlow(p, `${reason}_watch`);
+          p.closed = Math.floor(Date.now() / 1000);
+          p.exitReason = `${reason}_watch`;
+          p.pnl = +pnl.toFixed(6);
+          st.open = st.open.filter((q) => q !== p);
+          st.closed.push(p);
+          log({ ev: "close", id: p.id, name: p.name, reason: p.exitReason, pnl: p.pnl, held_h: +hours.toFixed(2), sigs: p.sigs });
+        }
+        continue;
+      }
       if (x.current_price >= p.entry) {
         if (!p.conv || p.value <= p.size) continue;
         const ins = await insiderSold(p.conv, p.mint, x.current_price, p.conv.watchUi).catch(() => null);
         if (!ins) continue;
         const first = !p.conv.watchUi;
         p.conv.watchUi = ins.now;
-        if (first || ins.soldSol < 1) continue;
-        log({ ev: "watch", id: p.id, name: p.name, price_vs_entry: +(x.current_price / p.entry).toFixed(3), flags: [`insiders_sold_${ins.soldSol}_sol_1m`] });
+        if (ins.cumPct < CONVICTION.INSIDER_EXIT_PCT && (first || ins.soldSol < 1)) continue;
+        log({ ev: "watch", id: p.id, name: p.name, price_vs_entry: +(x.current_price / p.entry).toFixed(3), flags: [ins.cumPct >= CONVICTION.INSIDER_EXIT_PCT ? `insiders_out_${ins.cumPct}pct_since_entry` : `insiders_sold_${ins.soldSol}_sol_1m`] });
         p.conv.lastExitCheckTick = -1e9; // force the exit check now
         const hours = (now - p.opened) / 3600;
         const reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log).catch(() => null);
