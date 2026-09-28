@@ -29,7 +29,8 @@ export const CONVICTION = {
   BINS: 180,
   SHARE: 0.3, // 3 × 30%: "2-3 larger positions instead of micro positions"
   MAX_OPEN: 3,
-  MAX_HOLD_H: 96, // round trips take days; the 24h time limit would cut them short
+  MAX_HOLD_H: 336, // hold engine: up to 14 days
+  TAKE_PROFIT: 0.5, // Pedro: profit triggers at +50% at least
   LOW_RATIO: 0.8,
   // Out of range ABOVE (price rose past the top bin): the position is all SOL and earns nothing. After this long,
   // close it (nothing to swap, ~0.0003 SOL) and give the slot back to Jev, which may re-pick the same pool at the
@@ -135,11 +136,13 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // SOL-only ranges sit entirely below the entry; two-sided spot ranges are centred on it.
   const midPrice = spot ? p.entry : p.entry * (1 + p.binStep / 1e4) ** -(bins / 2);
   // Two-sided: above the top bin the token half has all sold into the pump: bank it now.
-  if (spot && m.price > p.entry * (1 + p.binStep / 1e4) ** (p.binsAbove ?? bins / 2)) return "out_above_profit";
+  // (Pedro, 28 Sep: "profit triggers at 50% at least": no small-gain exits: no out-of-range-above bank, no round trip.)
   const lowerHalf = m.price < midPrice || m.valueWithFees < p.size * 0.9;
   if (lowerHalf || ratio <= CONVICTION.LOW_RATIO) conv.wasLow = true;
-  if (conv.wasLow && m.price >= p.entry * CONVICTION.TOP_RATIO) return "round_trip";
-  const above = !spot && m.price > p.entry * (1 + p.binStep / 1e4);
+  // Above the top bin the position is all SOL and earns nothing: after IDLE_ABOVE_MIN it's closed to recycle the
+  // capital (not a profit-take: there's no token left to gain on).
+  const top = spot ? p.entry * (1 + p.binStep / 1e4) ** (p.binsAbove ?? bins / 2) : p.entry * (1 + p.binStep / 1e4);
+  const above = m.price > top;
   if (!above) conv.aboveSince = null;
   else {
     conv.aboveSince ??= Math.floor(Date.now() / 1000);
@@ -180,11 +183,11 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // Upper half: trail exits; the profit lock stays off while an active hold rides back up from the lower bins.
   const rate = feeRate30m(m.x);
   p.peakFeeRate = Math.max(p.peakFeeRate ?? 0, rate);
-  // Hold engine: give a position time (3h) before a fee-flow fade may end it, and only on a deep fade.
-  if (m.hours >= 3 && p.peakFeeRate > 0 && rate < 0.25 * p.peakFeeRate) return "momentum_fade";
+  // Hold engine: no momentum stop (a quiet pool is not a reason to leave a conviction hold).
   const gain = m.valueWithFees - p.size;
   const peakGain = p.peakValue - p.size;
-  // Profit lock only once a real gain exists (≥3% of size), keeping half of it: small wiggles never close a hold.
-  if (!(conv.wasLow && conv.holdActive) && peakGain >= 0.03 * p.size && gain < 0.5 * peakGain) return "trail_lock";
+  // TAKE PROFIT (Pedro: "profit triggers at 50% at least"): armed once the gain reaches +50% of size, then trails:
+  // close when it falls back to +50% or gives back 15% of the peak gain, whichever comes first.
+  if (peakGain >= CONVICTION.TAKE_PROFIT * p.size && gain < Math.max(CONVICTION.TAKE_PROFIT * p.size, 0.85 * peakGain)) return "take_profit";
   return null;
 }
