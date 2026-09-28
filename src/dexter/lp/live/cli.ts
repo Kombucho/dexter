@@ -4,6 +4,7 @@ import { closePosition, connection, getPositions, openSolSidedSpot, simulate, sw
 import { botPubkey, generate, loadKeypair, ownerAddress } from "./wallet";
 import { send } from "./send";
 import { TEST_MAX_SOL } from "./guard";
+import { plan as maintenancePlan } from "./maintain";
 
 /**
  * `npm run lp:live -- <command>`: build + guard + SIMULATE only. There is deliberately no send command.
@@ -12,6 +13,7 @@ import { TEST_MAX_SOL } from "./guard";
  *   simulate-close [pool]                    close a REAL position someone holds in the pool, simulated as its owner
  *   simulate-swap <mint> <amountRaw>         token → SOL through Jupiter, as the bot
  *   positions                                the bot's open positions
+ *   maintain [--send]                        close empty token accounts (rent back), sell or burn dust
  *   test-roundtrip [pool] [--send]           the pre-pilot plumbing test: open a TEST_MAX_SOL (0.05) SOL-sided
  *                                            position, close it, swap any leftover token to SOL, report costs.
  *                                            Simulates unless --send; --send still needs LIVE=1 + LIVE_ARMED.
@@ -58,6 +60,20 @@ async function main() {
   }
   if (cmd === "simulate-swap") return show(await simulate(await swapTokenToSol(a[0], a[1], actor())));
   if (cmd === "positions") return console.log(await getPositions(botPubkey()));
+  if (cmd === "maintain") {
+    const bot = botPubkey();
+    const open = new Set((await getPositions(bot)).map((p) => String((p as { mintX?: string }).mintX ?? "")));
+    const pl = await maintenancePlan(bot, open);
+    console.log(`maintenance: ${pl.closes} accounts to close (+${pl.rentBackSol.toFixed(6)} SOL rent back), ${pl.burns} dust burns, ${pl.swaps.length} dust swaps`);
+    if (!a.includes("--send")) {
+      for (const b of pl.builds) show(await simulate(b));
+      return;
+    }
+    const kp = loadKeypair();
+    if (!kp) throw new Error("no bot keypair loaded (DEXTER_BOT_KEYFILE)");
+    for (const b of pl.builds) console.log(`${b.what}: https://solscan.io/tx/${await send(b, kp, ownerAddress(), pl.swaps)}`);
+    return;
+  }
   if (cmd === "test-roundtrip") {
     const sendIt = a.includes("--send");
     const pool = a.filter((x) => !x.startsWith("--"))[0] || (await busiestPool()).address;
@@ -89,7 +105,7 @@ async function main() {
     console.log(`DONE · balance ${before} → ${after} SOL · round-trip cost ${(before - after).toFixed(6)} SOL (fees + unrecovered rent)`);
     return;
   }
-  console.log("usage: generate-wallet <path> | simulate-open [pool] [sizeSol] [equity] | simulate-close [pool] | simulate-swap <mint> <amountRaw> | positions | test-roundtrip [pool] [--send]");
+  console.log("usage: generate-wallet <path> | simulate-open [pool] [sizeSol] [equity] | simulate-close [pool] | simulate-swap <mint> <amountRaw> | positions | maintain [--send] | test-roundtrip [pool] [--send]");
   void connection;
 }
 

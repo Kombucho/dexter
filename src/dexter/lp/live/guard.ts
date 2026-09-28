@@ -52,9 +52,13 @@ function instructions(tx: TransactionT | VersionedTransactionT): Ix[] {
  * Throws GuardError unless every instruction is allowed. `bot` is the signer; `owner` is Pedro's payout address
  * (may be null when no payout is involved).
  */
+// 1 InitializeAccount, 8 Burn, 9 CloseAccount, 15 BurnChecked, 16/18 InitializeAccount2/3, 17 SyncNative
+const TOKEN_OK = new Set([1, 8, 9, 15, 16, 17, 18]);
+
 export function checkTransaction(tx: TransactionT | VersionedTransactionT, bot: PublicKeyT, owner: PublicKeyT | null, extraMints: string[] = []): { instructions: number; programs: string[] } {
   const ixs = instructions(tx);
   const okDest = new Set<string>([bot.toBase58(), ...(owner ? [owner.toBase58()] : [])]);
+  const okRentDest = new Set(okDest);
   for (const mint of [WSOL_MINT, ...extraMints]) for (const tp of [PROGRAMS.TOKEN, PROGRAMS.TOKEN_2022]) okDest.add(ata(bot, mint, tp).toBase58());
   for (const [i, ix] of ixs.entries()) {
     if (!ALLOWED.has(ix.program)) throw new GuardError(`instruction ${i}: program ${ix.program} is not allowlisted`);
@@ -64,6 +68,14 @@ export function checkTransaction(tx: TransactionT | VersionedTransactionT, bot: 
       const [from, to] = ix.accounts;
       if (from !== bot.toBase58()) throw new GuardError(`instruction ${i}: transfer from ${from}, not the bot`);
       if (!okDest.has(to)) throw new GuardError(`instruction ${i}: transfer to ${to} refused (only the bot, its token accounts, or Pedro)`);
+    }
+    // Top-level token instructions: account setup, sync, burn of the bot's own dust, and close-account paying rent
+    // back to the bot or Pedro. Transfers, approvals and authority changes are refused (DLMM/Jupiter move tokens
+    // inside their own programs, not with top-level token instructions).
+    if (ix.program === PROGRAMS.TOKEN || ix.program === PROGRAMS.TOKEN_2022) {
+      const kind = ix.data.length ? ix.data[0] : -1;
+      if (!TOKEN_OK.has(kind)) throw new GuardError(`instruction ${i}: token instruction type ${kind} refused`);
+      if (kind === 9 && !okRentDest.has(ix.accounts[1])) throw new GuardError(`instruction ${i}: close-account pays ${ix.accounts[1]}, not the bot or Pedro`);
     }
   }
   return { instructions: ixs.length, programs: [...new Set(ixs.map((x) => x.program))] };
