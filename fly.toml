@@ -28,7 +28,7 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   # 75% SOL below), ~15% per position, up to 4 open; the ladder keeps bets at ≤0.66 SOL until they are 5% of the wallet.
   LP_TOKEN_SHARE = "0.25"
   LP_LADDER_SHARE = "0.15"
-  LP_LADDER_OPEN = "4"
+  LP_LADDER_OPEN = "0" # PAUSED by Pedro 28 Sep 15:25 UTC while the new strategy is built: no new opens; restore "4" to resume
   # Hard gates loosened ("memecoins swing hard"); the 1-minute watch + Jev conviction checks do the cutting.
   LP_POSITION_STOP = "0.4" # Pedro: SL at −40%, Jev checks pool + wallets before that
   LP_CRASH_1H = "0.6"
