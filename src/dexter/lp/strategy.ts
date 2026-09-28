@@ -47,6 +47,7 @@ export async function features(x: Pool) {
     bin_step: x.pool_config.bin_step,
     base_fee: x.pool_config.base_fee_pct,
     launchpad: x.launchpad || null,
+    smart_lps: 0 as number, // filled by pickPool when the smart-LP map is given
   };
 }
 export type Features = Awaited<ReturnType<typeof features>>;
@@ -75,15 +76,20 @@ export interface Candidate { x: Pool; f: Features; s: number; holders?: string[]
  * One pick: eligible pools (Pedro's mcap band, nothing already held by pool or mint), top 30 by fee/TVL scored,
  * then down the ranking through the blacklist screen and the rug veto. `scored` is returned too (paper's control).
  */
-export async function pickPool(held: Set<string>, log: (e: Record<string, unknown>) => void): Promise<{ scored: Candidate[]; pick: Candidate | null; veto: Record<string, unknown> }> {
+/**
+ * `smart` (optional): pool → number of top LPs positioned there now (lp/smartlp.ts). With `minSmart`, only pools
+ * where at least that many sit are eligible, and each one present raises the score by 50%.
+ */
+export async function pickPool(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { smart?: Map<string, number>; minSmart?: number } = {}): Promise<{ scored: Candidate[]; pick: Candidate | null; veto: Record<string, unknown> }> {
   const r = await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: FILTER, pageSize: 100 }).catch(() => null);
   if (!r) return { scored: [], pick: null, veto: {} };
-  const eligible = r.data.filter((x) => !held.has(x.address) && !held.has(x.token_x.address) && (x.token_x.market_cap ?? 0) >= MIN_MCAP && (x.token_x.market_cap ?? 0) <= MAX_MCAP);
+  const smartOf = (a: string) => opts.smart?.get(a) ?? 0;
+  const eligible = r.data.filter((x) => !held.has(x.address) && !held.has(x.token_x.address) && (x.token_x.market_cap ?? 0) >= MIN_MCAP && (x.token_x.market_cap ?? 0) <= MAX_MCAP && smartOf(x.address) >= (opts.minSmart ?? 0));
   if (!eligible.length) return { scored: [], pick: null, veto: {} };
   const scored: Candidate[] = [];
   for (const x of eligible.slice(0, 30)) {
     const f = await features(x);
-    scored.push({ x, f, s: score(f) });
+    scored.push({ x, f: { ...f, smart_lps: smartOf(x.address) }, s: score(f) * (1 + 0.5 * smartOf(x.address)) });
   }
   scored.sort((a, b) => b.s - a.s);
   const seen = new Set<string>();

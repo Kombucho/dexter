@@ -41,7 +41,9 @@
     "lp:notify": "tsx --no-warnings --env-file=.env.local src/dexter/lp/notify.ts",
     "lp:weekly": "tsx --no-warnings --env-file=.env.local src/dexter/lp/weekly.ts",
     "lp:keepalive": "tsx --no-warnings --env-file=.env.local src/dexter/lp/keepalive.ts",
-    "lp:runner": "tsx --no-warnings --env-file=.env.local src/dexter/lp/live/runner.ts"
+    "lp:runner": "tsx --no-warnings --env-file=.env.local src/dexter/lp/live/runner.ts",
+    "lp:exitlab": "tsx --no-warnings --env-file=.env.local src/dexter/lp/exitlab.ts",
+    "lp:toplps": "tsx --no-warnings src/dexter/lp/smartlp.ts rank"
   },
   "dependencies": {
     "@browserbasehq/sdk": "^2.21.0",

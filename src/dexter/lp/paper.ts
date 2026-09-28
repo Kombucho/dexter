@@ -4,6 +4,7 @@ import { pool, type Pool } from "./meteora";
 import { all as blAll, seedFromKarma } from "./blacklist";
 import { investigate } from "./postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool, type Features } from "./strategy";
+import { presence } from "./smartlp";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "./treasury";
 
 /**
@@ -33,7 +34,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control" | "trail";
+type Variant = "jev" | "rules" | "control" | "trail" | "smart";
 interface Pos {
   id: string;
   variant: Variant;
@@ -54,6 +55,7 @@ interface Pos {
   reanchors?: number;
   aboveTicks?: number;
   peakFeeRate?: number;
+  bins?: number; // range width (default BINS); the smart variant copies the top LPs' 120
   closed?: number;
   exitReason?: string;
   pnl?: number;
@@ -62,7 +64,8 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control", "trail"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail", "smart"] as const;
+const SMART_BINS = 120; // the most consistent real LPs: median 116 bins
 const load = (): State => {
   const now = Math.floor(Date.now() / 1000);
   const st: State = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { open: [], closed: [], lastTick: 0 };
@@ -77,15 +80,16 @@ const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
 const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: Math.floor(Date.now() / 1000), ...e }) + "\n");
 
 function valueAt(p: Pos, price: number) {
-  const s = p.size / BINS;
+  const n = p.bins ?? BINS;
+  const s = p.size / n;
   let v = 0;
-  for (let k = 1; k <= BINS; k++) {
+  for (let k = 1; k <= n; k++) {
     const pk = p.entry * (1 + p.binStep / 1e4) ** -k;
     v += price < pk ? (s * price) / pk : s;
   }
   return v;
 }
-const rangeLow = (p: Pos) => p.entry * (1 + p.binStep / 1e4) ** -BINS;
+const rangeLow = (p: Pos) => p.entry * (1 + p.binStep / 1e4) ** -(p.bins ?? BINS);
 let tickNo = 0;
 const pmQueue: { p: Pos; trigger: string }[] = [];
 
@@ -174,9 +178,19 @@ async function openNew(st: State) {
   const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0);
   if (!VARIANTS.some((v) => sizeOf(v) > 0)) return;
   const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
+  const now = Math.floor(Date.now() / 1000);
+  // SMART: copy the most consistent real LPs: only pools where ≥2 of them sit right now, at their width (120 bins).
+  if (sizeOf("smart") > 0) {
+    const mine = new Set(st.open.filter((p) => p.variant === "smart").flatMap((p) => [p.pool, p.mint]));
+    const sm = await pickPool(mine, log, { smart: await presence().catch(() => new Map()), minSmart: 2 });
+    if (sm.pick) {
+      const size = sizeOf("smart");
+      st.open.push({ id: `smart:${sm.pick.x.address.slice(0, 6)}:${now}`, variant: "smart", pool: sm.pick.x.address, name: sm.pick.x.name, mint: sm.pick.x.token_x.address, opened: now, size, entry: sm.pick.x.current_price, binStep: sm.pick.x.pool_config.bin_step, fees: 0, value: size, lastPrice: sm.pick.x.current_price, entryFeeRate: feeRate30m(sm.pick.x), peakValue: size, why: { ...sm.pick.f, score: sm.pick.s, gmgn: sm.veto }, holders: sm.pick.holders, bins: SMART_BINS });
+      log({ ev: "open_smart", name: sm.pick.x.name, pool: sm.pick.x.address, score: sm.pick.s, ...sm.pick.f });
+    }
+  }
   const { scored, pick, veto } = await pickPool(held, log);
   if (!scored.length) return;
-  const now = Math.floor(Date.now() / 1000);
   const mk = (c: { x: Pool; f: Features; holders?: string[] }, variant: Variant, why: Record<string, unknown>): Pos => ({
     id: `${variant}:${c.x.address.slice(0, 6)}:${now}`, variant, pool: c.x.address, name: c.x.name, mint: c.x.token_x.address, opened: now, size: sizeOf(variant),
     entry: c.x.current_price, binStep: c.x.pool_config.bin_step, fees: 0, value: sizeOf(variant), lastPrice: c.x.current_price,

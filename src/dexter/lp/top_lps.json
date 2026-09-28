@@ -1,0 +1,116 @@
+{
+ "ranked_at": "2026-09-28",
+ "rule": "≥30 positions, ≥5 days, net > 0; score = green-day share × ln(1+days)",
+ "wallets": [
+  "EtedrexBDgVSChjot785L3vfyKpggpuG8V1rq95pJA2K",
+  "9Vz15aZxbr1hBX6c5ic8GZSUmpqXsrSw3tyaM2y3qSGA",
+  "8RxdhdbsQ7yxLdL2QMVVAypCMUeHicRwU6VFhpEePVhT",
+  "GZvCb9EXqpPD1VyCVNNgA7Djr1x3xeDQvihZsJbaZQVU",
+  "CbNKh5SAU3CwPHLuErZR9BPWsZUwBPhEM8kBrDRDCkdF",
+  "HLp22DsFjrTBeZdKg8s3vFkQULtLvM6nNteZy2DTXSuZ",
+  "83jGbBFXdFxU6uCfoieVip3hcGd4q9xVpt3NSGb91Lr3",
+  "36FQk53FHtP2qXb6B7VLagf9SpDBGijaAECvjQnpmfyZ",
+  "9nmmMavj2cmJF3QTv8UdwNs9BDMZZ4RkrFf2h2AXVdp",
+  "C7mqHdhhfV9YaycQVj4m4437j6kyqJp3V1AhT6zhCNZM",
+  "7q4VBmi56ws3LHNHstESrHHCK8CD3jfA2JVBhe29yvUM",
+  "4cyfeGPBoKRhxRfffoJLTwJQe7MGXQqoyKAoKCbZqirj"
+ ],
+ "stats": [
+  {
+   "owner": "EtedrexBDgVSChjot785L3vfyKpggpuG8V1rq95pJA2K",
+   "score": 5.38855155769343,
+   "green": 0.9724409448818898,
+   "days": 254,
+   "n": 3682,
+   "net": 111.26003235595113
+  },
+  {
+   "owner": "9Vz15aZxbr1hBX6c5ic8GZSUmpqXsrSw3tyaM2y3qSGA",
+   "score": 4.967617538598579,
+   "green": 0.9430051813471503,
+   "days": 193,
+   "n": 518,
+   "net": 134.37692190451722
+  },
+  {
+   "owner": "8RxdhdbsQ7yxLdL2QMVVAypCMUeHicRwU6VFhpEePVhT",
+   "score": 4.912853364248335,
+   "green": 0.8816793893129771,
+   "days": 262,
+   "n": 2039,
+   "net": 619.6870561994853
+  },
+  {
+   "owner": "GZvCb9EXqpPD1VyCVNNgA7Djr1x3xeDQvihZsJbaZQVU",
+   "score": 4.680819705348998,
+   "green": 0.8628318584070797,
+   "days": 226,
+   "n": 1232,
+   "net": 21.617217646518405
+  },
+  {
+   "owner": "CbNKh5SAU3CwPHLuErZR9BPWsZUwBPhEM8kBrDRDCkdF",
+   "score": 4.66281870187933,
+   "green": 0.898876404494382,
+   "days": 178,
+   "n": 578,
+   "net": 307.97013106116594
+  },
+  {
+   "owner": "HLp22DsFjrTBeZdKg8s3vFkQULtLvM6nNteZy2DTXSuZ",
+   "score": 4.555415459983266,
+   "green": 0.8622448979591837,
+   "days": 196,
+   "n": 840,
+   "net": 7.0800520190694165
+  },
+  {
+   "owner": "83jGbBFXdFxU6uCfoieVip3hcGd4q9xVpt3NSGb91Lr3",
+   "score": 4.452974910259846,
+   "green": 0.9607843137254902,
+   "days": 102,
+   "n": 166,
+   "net": 27.648052627157035
+  },
+  {
+   "owner": "36FQk53FHtP2qXb6B7VLagf9SpDBGijaAECvjQnpmfyZ",
+   "score": 4.3606749598216,
+   "green": 0.9489795918367347,
+   "days": 98,
+   "n": 170,
+   "net": 2.1637179799312545
+  },
+  {
+   "owner": "9nmmMavj2cmJF3QTv8UdwNs9BDMZZ4RkrFf2h2AXVdp",
+   "score": 4.358465882323591,
+   "green": 0.8675496688741722,
+   "days": 151,
+   "n": 523,
+   "net": 51.23812954076928
+  },
+  {
+   "owner": "C7mqHdhhfV9YaycQVj4m4437j6kyqJp3V1AhT6zhCNZM",
+   "score": 4.324205003023143,
+   "green": 0.9181818181818182,
+   "days": 110,
+   "n": 770,
+   "net": 145.64244122346147
+  },
+  {
+   "owner": "7q4VBmi56ws3LHNHstESrHHCK8CD3jfA2JVBhe29yvUM",
+   "score": 4.310820912329707,
+   "green": 0.8943089430894309,
+   "days": 123,
+   "n": 769,
+   "net": 85.49633763719655
+  },
+  {
+   "owner": "4cyfeGPBoKRhxRfffoJLTwJQe7MGXQqoyKAoKCbZqirj",
+   "score": 4.310820912329707,
+   "green": 0.8943089430894309,
+   "days": 123,
+   "n": 387,
+   "net": 60.97614719588567
+  }
+ ]
+}
