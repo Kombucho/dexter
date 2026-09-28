@@ -1,13 +1,15 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { rpc } from "../rpc";
 
 /**
  * TELEGRAM NOTIFIER for Pedro. A watcher, not a hook: it tails the paper and live logs (paper_log.jsonl,
  * live_log.jsonl, live_dry_log.jsonl) and every data/lp/ALERT_*.json kill-switch file, so the trading loops never
  * wait on Telegram and never change to add a message.
  *
- *   sends     kill-switch ALERTs (immediately), treasury stops, payouts, post-mortem verdicts, closes worse
- *             than −15%, and one daily summary (equity, paid to Pedro, win rate per variant)
+ *   sends     (Pedro, 28 Sep: "these are the only updates I would like") the BAGS table (coin · P&L · fees · what
+ *             Dexter thinks) every SNAPSHOT_EVERY_H hours and whenever Pedro asks in the chat ("how are my bags?"),
+ *             the daily report, and kill-switch ALERTs (the one emergency). No per-open/close/check pings.
  *   env       TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. Missing → logs "would send" lines instead (no-op).
  *   chat-id   `npm run lp:notify -- chat-id` reads getUpdates after Pedro messages the bot and prints his chat id.
  * The read offset is kept in data/lp/notify_offset.json, so a restart doesn't resend history.
@@ -21,7 +23,7 @@ const SUMMARY_HOUR_UTC = Number(process.env.SUMMARY_HOUR_UTC ?? 7); // 09:00 in 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT = process.env.TELEGRAM_CHAT_ID;
 
-export async function send(text: string) {
+export async function send(text: string, html = false) {
   if (!TOKEN || !CHAT) {
     console.log(`[notify] would send (TELEGRAM_* missing): ${text.replace(/\n/g, " | ").slice(0, 300)}`);
     return;
@@ -29,7 +31,7 @@ export async function send(text: string) {
   const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: CHAT, text: text.slice(0, 4000), disable_web_page_preview: true }),
+    body: JSON.stringify({ chat_id: CHAT, text: text.slice(0, 4000), disable_web_page_preview: true, ...(html ? { parse_mode: "HTML" } : {}) }),
     signal: AbortSignal.timeout(15_000),
   }).catch((e) => (console.log(`[notify] send failed: ${(e as Error).message}`), null));
   if (r && !r.ok) console.log(`[notify] telegram ${r.status}: ${(await r.text()).slice(0, 200)}`);
@@ -46,44 +48,115 @@ async function chatId() {
 
 const sol = (x: unknown) => (typeof x === "number" ? `${x >= 0 ? "+" : ""}${x.toFixed(3)} SOL` : "?");
 
-/** One Telegram line per log event worth Pedro's attention, or null. */
-function format(e: Record<string, unknown>, src: string): string | null {
-  // Pedro, 28 Sep (later): "ping me with updates on my positions". With conviction mode there are only 2-3 big
-  // positions, so every LIVE open, close and lower-bin conviction verdict is sent, plus a snapshot of all open
-  // positions every SNAPSHOT_EVERY_H hours. Paper stays in the daily report.
-  e.variant ??= src.startsWith("live_dry") ? "live-dry" : src.startsWith("live") ? "LIVE" : "paper";
-  if (e.variant !== "LIVE") return null;
-  switch (e.ev) {
-    case "treasury":
-      return `⚠️ LIVE treasury stop: ${(e.last as { note?: string } | undefined)?.note ?? e.action}. All positions closed, paused 24h.`;
-    case "open":
-      return `🟢 Opened ${e.name} · ${typeof e.size === "number" ? e.size.toFixed(2) : "?"} SOL · mcap $${typeof e.mcap === "number" ? Math.round(e.mcap / 1000) : "?"}k · base fee ${e.base_fee ?? "?"}%${e.sig ? `\nhttps://solscan.io/tx/${e.sig}` : ""}`;
-    case "close":
-      return `${typeof e.pnl === "number" && e.pnl >= 0 ? "✅" : "🔻"} Closed ${e.name} ${sol(e.pnl)} · ${e.reason} · held ${e.held_h ?? "?"}h`;
-    case "conviction_check": {
-      const pos = (e.position ?? {}) as { price_vs_entry?: number; value_vs_size?: number };
-      return `🔍 ${e.name} in the lower bins (price ${pos.price_vs_entry ?? "?"}× entry, value ${pos.value_vs_size ?? "?"}× size): Jev says ${String(e.verdict).toUpperCase()} (P cut ${typeof e.p_cut === "number" ? e.p_cut.toFixed(2) : "?"})`;
-    }
-    default:
-      return null;
-  }
+/** Per-event pings are off (Pedro, 28 Sep): positions go out only in the bags table. */
+function format(_e: Record<string, unknown>, _src: string): string | null {
+  return null;
 }
 
-/** Every open LIVE position in one message: size, value, fees, price vs entry, time held. */
-export function snapshot(): string | null {
-  const live = readJson<{ open: { name: string; size: number; value: number; fees: number; entry: number; opened: number; conv?: { wasLow?: boolean; lastPCut?: number | null } }[]; treasury: { equity: number } }>(path.join(DIR, "live_state.json"));
-  if (!live || !live.open.length) return null;
-  const now = Date.now() / 1000;
-  const lines = [`📍 Positions · equity ${live.treasury.equity.toFixed(3)} SOL`];
-  for (const p of live.open) {
-    const pnl = p.value - p.size;
-    lines.push(`${pnl >= 0 ? "🟩" : "🟥"} ${p.name} ${p.size.toFixed(2)} SOL · ${sol(pnl)} (${((pnl / p.size) * 100).toFixed(1)}%) · fees ${(p.fees ?? 0).toFixed(4)} · ${((now - p.opened) / 3600).toFixed(1)}h${p.conv?.wasLow ? ` · dipped, last P cut ${p.conv.lastPCut?.toFixed(2) ?? "–"}` : ""}`);
+const API = "https://dlmm.datapi.meteora.ag";
+const BOT = process.env.DEXTER_BOT_PUBKEY ?? "AACAmvvRmuAm5XuKJB9BUBYMjx3Rq6MQAsNQfn95nqj5";
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const pad = (t: string, n: number) => (t.length >= n ? t + " " : t + " ".repeat(n - t.length));
+
+/** Dexter's latest read on each position, from the live log: last Jev check + any watch flag in the last 10 min. */
+function lastReads(): Map<string, { check?: Record<string, unknown>; flag?: string }> {
+  const f = path.join(DIR, "live_log.jsonl");
+  const out = new Map<string, { check?: Record<string, unknown>; flag?: string }>();
+  if (!existsSync(f)) return out;
+  const size = statSync(f).size;
+  const tail = readFileSync(f).subarray(Math.max(0, size - 400_000)).toString("utf8").split("\n").slice(1);
+  const recent = Date.now() / 1000 - 600;
+  for (const l of tail) {
+    if (!l) continue;
+    try {
+      const e = JSON.parse(l) as Record<string, unknown>;
+      const id = e.id as string | undefined;
+      if (!id) continue;
+      const r = out.get(id) ?? {};
+      if (e.ev === "conviction_check" || e.ev === "exit_check") r.check = e;
+      if (e.ev === "watch" && (e.flags as string[] | undefined)?.length && (e.t as number) > recent) r.flag = (e.flags as string[])[0];
+      out.set(id, r);
+    } catch {}
   }
-  return lines.join("\n");
+  return out;
+}
+
+type LivePos = { id: string; pool: string; position: string; name: string; size: number; value: number; fees: number; entry: number; opened: number; setup?: string; conv?: { aboveSince?: number | null } };
+
+/**
+ * THE BAGS TABLE (Pedro, 28 Sep, the format he asked for): every open position with P&L (fees included, from
+ * Meteora), fees, and one line of what Dexter thinks, plus the wallet marked to market vs what was funded.
+ * `prev` holds each position's P&L % from the last table, for the "was" trend.
+ */
+export async function snapshot(prev: Record<string, number> = {}): Promise<string | null> {
+  const live = readJson<{ open: LivePos[]; treasury: { funded?: number; hwm: number; swept: number } }>(path.join(DIR, "live_state.json"));
+  if (!live) return null;
+  const r = await fetch(`${API}/portfolio/open?user=${BOT}&page_size=50`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const pools = new Map<string, { pnl: number; pct: number; fees: number; value: number }>();
+  if (r?.ok) for (const p of ((await r.json()) as { pools?: Record<string, string>[] }).pools ?? []) pools.set(p.poolAddress, { pnl: Number(p.pnlSol), pct: Number(p.pnlSolPctChange), fees: Number(p.unclaimedFeesSol), value: Number(p.balancesSol) });
+  const reads = lastReads();
+  const now = Date.now() / 1000;
+  const rows: string[] = [];
+  let posValue = 0;
+  let openPnl = 0;
+  for (const p of live.open) {
+    const m = pools.get(p.pool);
+    const pnl = m?.pnl ?? p.value - p.size;
+    const pct = m?.pct ?? ((p.value - p.size) / p.size) * 100;
+    const fees = m?.fees ?? p.fees ?? 0;
+    posValue += m ? m.value + m.fees : p.value;
+    openPnl += pnl;
+    const rd = reads.get(p.id);
+    const c = rd?.check;
+    const pos = (c?.position ?? {}) as { price_vs_entry?: number };
+    let note: string;
+    if (c?.ev === "exit_check") note = `in profit · exit odds ${typeof c.p_exit === "number" ? c.p_exit.toFixed(2) : "–"} → ${c.verdict}`;
+    else if (c?.ev === "conviction_check") note = `cut odds ${typeof c.p_cut === "number" ? c.p_cut.toFixed(2) : "–"} → ${c.verdict}`;
+    else if (p.conv?.aboveSince) note = `idle above range ${Math.round((now - p.conv.aboveSince) / 60)} min (recycled at 90)`;
+    else note = p.setup === "pullback" ? "waiting for a dip to buy" : "no checks needed yet";
+    if (typeof pos.price_vs_entry === "number") note += ` · price ${pos.price_vs_entry.toFixed(2)}× entry`;
+    if (typeof prev[p.id] === "number") note += ` · was ${prev[p.id] >= 0 ? "+" : ""}${prev[p.id].toFixed(1)}%`;
+    if (rd?.flag) note += ` · watch: ${rd.flag}`;
+    prev[p.id] = pct;
+    const coin = p.name.replace(/-SOL$/, "");
+    rows.push(`${pad(coin.slice(0, 9), 10)}${pad(`${pnl >= 0 ? "+" : ""}${pnl.toFixed(3)} (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)`, 18)}${fees.toFixed(3)}`, `  ↳ ${note}`);
+  }
+  for (const k of Object.keys(prev)) if (!live.open.some((p) => p.id === k)) delete prev[k];
+  // Wallet marked to market: free SOL + positions (incl. fees) + position rent (refunded on close) + token-account rent.
+  let wallet: number | null = null;
+  try {
+    const bal = await rpc.call<{ value: number }>("getBalance", [BOT]);
+    const accts = live.open.length ? await rpc.call<{ value: ({ lamports: number } | null)[] }>("getMultipleAccounts", [live.open.map((p) => p.position), { encoding: "base64", dataSlice: { offset: 0, length: 0 } }]) : { value: [] };
+    const rent = accts.value.reduce((a, x) => a + (x?.lamports ?? 0), 0) / 1e9;
+    wallet = bal.value / 1e9 + posValue + rent;
+  } catch {}
+  const funded = live.treasury.funded ?? live.treasury.hwm;
+  const head = `👜 <b>Bags</b> · ${new Date().toISOString().slice(11, 16)} UTC`;
+  if (!live.open.length) return `${head}\nno open positions${wallet !== null ? `\nwallet ${wallet.toFixed(3)} SOL · ${sol(wallet + live.treasury.swept - funded)} vs funded` : ""}`;
+  const table = [`${pad("Coin", 10)}${pad("P&L SOL", 18)}Fees`, ...rows].map(esc).join("\n");
+  const foot = `open ${sol(openPnl)}${wallet !== null ? ` · wallet ${wallet.toFixed(3)} SOL, ${sol(wallet + live.treasury.swept - funded)} vs funded ${funded.toFixed(2)}` : ""}`;
+  return `${head}\n<pre>${table}</pre>\n${esc(foot)}`;
+}
+
+/** Pedro asking in the chat: anything about bags/positions/how → the table; "report"/"daily" → the daily report. */
+async function inbox(off: { tgUpdate?: number; prevPct?: Record<string, number> }) {
+  if (!TOKEN || !CHAT) return;
+  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/getUpdates?timeout=0&offset=${(off.tgUpdate ?? 0) + 1}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!r?.ok) return;
+  const first = off.tgUpdate === undefined; // first run: mark old messages read, don't answer them
+  for (const u of ((await r.json()) as { result?: { update_id: number; message?: { chat?: { id: number }; text?: string } }[] }).result ?? []) {
+    off.tgUpdate = u.update_id;
+    if (first) continue;
+    const t = u.message?.text?.toLowerCase() ?? "";
+    if (String(u.message?.chat?.id) !== String(CHAT) || !t) continue;
+    if (/report|daily/.test(t)) await send(summary());
+    else if (/bag|position|how|pnl|p&l|status|\/start|\/bags/.test(t)) await send((await snapshot(off.prevPct ??= {})) ?? "no live state yet", true);
+    else await send('Ask "how are my bags?" for positions, or "report" for the daily report.');
+  }
 }
 
 type Closed = { variant?: string; name?: string; pnl?: number; closed?: number; exitReason?: string; size?: number };
-const SNAPSHOT_EVERY_H = Number(process.env.SNAPSHOT_EVERY_H ?? 4);
+const SNAPSHOT_EVERY_H = Number(process.env.SNAPSHOT_EVERY_H ?? 2);
 const readJson = <T>(f: string): T | null => (existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : null);
 
 /** The daily report: LIVE first (equity, 24h result, best/worst, payouts, stops), then the paper leaderboard. */
@@ -136,7 +209,7 @@ export function summary(): string {
 }
 
 async function watch() {
-  type Off = { bytes: Record<string, number>; alerts: string[]; summaryDay: string; lastSnap?: number };
+  type Off = { bytes: Record<string, number>; alerts: string[]; summaryDay: string; lastSnap?: number; tgUpdate?: number; prevPct?: Record<string, number> };
   const off: Off = existsSync(OFFSET) ? JSON.parse(readFileSync(OFFSET, "utf8")) : { bytes: {}, alerts: [], summaryDay: "" };
   if (typeof (off as unknown as { bytes: unknown }).bytes === "number") off.bytes = { "paper_log.jsonl": (off as unknown as { bytes: number }).bytes }; // old format
   off.alerts ??= [];
@@ -172,9 +245,10 @@ async function watch() {
       }
       const now = new Date();
       const today = now.toISOString().slice(0, 10);
+      await inbox(off);
       if (Date.now() - (off.lastSnap ?? 0) >= SNAPSHOT_EVERY_H * 3.6e6) {
-        const snap = snapshot();
-        if (snap) await send(snap);
+        const snap = await snapshot((off.prevPct ??= {}));
+        if (snap) await send(snap, true);
         off.lastSnap = Date.now();
       }
       if (now.getUTCHours() === SUMMARY_HOUR_UTC && off.summaryDay !== today) {
@@ -192,7 +266,7 @@ async function watch() {
 if (process.argv[1]?.endsWith("notify.ts")) {
   if (process.argv.includes("chat-id")) chatId();
   else if (process.argv.includes("summary")) send(summary());
-  else if (process.argv.includes("snapshot")) send(snapshot() ?? "no open positions");
+  else if (process.argv.includes("snapshot")) snapshot().then((t) => (process.argv.includes("print") ? console.log(t) : send(t ?? "no live state", true)));
   else if (process.argv.includes("test")) send("✅ Dexter notifier connected.");
   else watch();
 }
