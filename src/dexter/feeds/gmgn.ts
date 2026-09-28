@@ -139,13 +139,14 @@ export async function gmgnSnapshot(mint: string): Promise<Record<string, number 
  * GMGN COHORTS (Pedro, 28 Sep: "we have multiple data sources, it's Jev deciding based on all of them"): who among
  * the holders GMGN tags as smart money, bundlers and KOLs, how much of the supply they hold now, how much they
  * bought/sold (USD, current holding period), and how many already sold out. Independent of our RPC/Gecko reads:
- * this is GMGN's own wallet labelling. 3 holder calls (weight 5 each), cached 4 min.
+ * this is GMGN's own wallet labelling. 2 holder calls, paced as weight 12 and cached 15 min: 3 calls × 4 positions
+ * per tick got the bot's IP rate-banned (28 Sep). KOLs are left out for the same reason.
  */
 export type Cohort = { wallets: number; holding_pct: number; exited: number; bought_usd: number; sold_usd: number; sold_last_15m: number };
 export async function gmgnCohorts(mint: string): Promise<Record<"smart" | "bundlers" | "kols", Cohort | null>> {
   const one = async (tag: string): Promise<Cohort | null> => {
     try {
-      const j = (await cached(`gmgn:cohort:${tag}:${mint}`, 240, () => run(["token", "holders", "--chain", "sol", "--address", mint, "--tag", tag, "--limit", "100"], 5))) as { list?: Record<string, number>[] };
+      const j = (await cached(`gmgn:cohort:${tag}:${mint}`, 900, () => run(["token", "holders", "--chain", "sol", "--address", mint, "--tag", tag, "--limit", "100"], 12))) as { list?: Record<string, number>[] };
       const L = j.list ?? [];
       const now = Date.now() / 1000;
       return {
@@ -160,5 +161,5 @@ export async function gmgnCohorts(mint: string): Promise<Record<"smart" | "bundl
       return null;
     }
   };
-  return { smart: await one("smart_degen"), bundlers: await one("bundler"), kols: await one("renowned") };
+  return { smart: await one("smart_degen"), bundlers: await one("bundler"), kols: null };
 }
