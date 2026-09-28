@@ -1,7 +1,9 @@
 import { createRequire } from "node:module";
 import { lpOwners, pools, WSOL } from "../meteora";
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
-import { botPubkey, generate } from "./wallet";
+import { botPubkey, generate, loadKeypair, ownerAddress } from "./wallet";
+import { send } from "./send";
+import { TEST_MAX_SOL } from "./guard";
 
 /**
  * `npm run lp:live -- <command>`: build + guard + SIMULATE only. There is deliberately no send command.
@@ -10,6 +12,9 @@ import { botPubkey, generate } from "./wallet";
  *   simulate-close [pool]                    close a REAL position someone holds in the pool, simulated as its owner
  *   simulate-swap <mint> <amountRaw>         token → SOL through Jupiter, as the bot
  *   positions                                the bot's open positions
+ *   test-roundtrip [pool] [--send]           the pre-pilot plumbing test: open a TEST_MAX_SOL (0.05) SOL-sided
+ *                                            position, close it, swap any leftover token to SOL, report costs.
+ *                                            Simulates unless --send; --send still needs LIVE=1 + LIVE_ARMED.
  * Simulations run as the bot's public key (DEXTER_BOT_PUBKEY is enough); an unfunded bot account fails with
  * AccountNotFound, which is expected: the point is that construction and the guard pass. SIM_AS=<funded pubkey>
  * simulates as any funded wallet instead (signatures are off), to exercise the program logic end to end.
@@ -35,12 +40,12 @@ async function main() {
   const [cmd, ...a] = process.argv.slice(2);
   if (cmd === "generate-wallet") return generate(a[0] ?? "bot-wallet.json");
   if (cmd === "simulate-open") {
-    const pool = a[0] ?? (await busiestPool()).address;
+    const pool = a[0] || (await busiestPool()).address;
     const b = await openSolSidedSpot(pool, Number(a[1] ?? 0.5), actor(), { equitySol: Number(a[2] ?? 5), openCount: 0 });
     return show(await simulate(b));
   }
   if (cmd === "simulate-close") {
-    const pool = a[0] ?? (await busiestPool()).address;
+    const pool = a[0] || (await busiestPool()).address;
     const owners = [...(await lpOwners(pool))].sort((x, y) => y[1] - x[1]);
     for (const [owner] of owners.slice(0, 5)) {
       const ps = (await getPositions(new PublicKey(owner))).filter((p) => p.pool === pool).sort((x, y) => Number(y.totalY) + Number(y.totalX) - Number(x.totalY) - Number(x.totalX));
@@ -53,7 +58,38 @@ async function main() {
   }
   if (cmd === "simulate-swap") return show(await simulate(await swapTokenToSol(a[0], a[1], actor())));
   if (cmd === "positions") return console.log(await getPositions(botPubkey()));
-  console.log("usage: generate-wallet <path> | simulate-open [pool] [sizeSol] [equity] | simulate-close [pool] | simulate-swap <mint> <amountRaw> | positions");
+  if (cmd === "test-roundtrip") {
+    const sendIt = a.includes("--send");
+    const pool = a.filter((x) => !x.startsWith("--"))[0] || (await busiestPool()).address;
+    const bot = botPubkey();
+    const c = connection();
+    const bal = async () => (await c.getBalance(bot, "confirmed")) / 1e9;
+    const before = await bal();
+    console.log(`test-roundtrip on ${pool} · ${TEST_MAX_SOL} SOL · bot ${bot.toBase58()} · balance ${before} SOL · ${sendIt ? "SENDING" : "simulate only"}`);
+    const open = await openSolSidedSpot(pool, TEST_MAX_SOL, bot, { equitySol: before, openCount: 0, test: true });
+    if (!sendIt) return show(await simulate(open));
+    const kp = loadKeypair();
+    if (!kp) throw new Error("no bot keypair loaded (DEXTER_BOT_KEYFILE)");
+    const owner = ownerAddress();
+    const sigOpen = await send(open, kp, owner);
+    console.log(`opened: https://solscan.io/tx/${sigOpen}`);
+    await new Promise((r) => setTimeout(r, 15_000));
+    const mine = (await getPositions(bot)).filter((p) => p.pool === pool);
+    const afterOpen = await bal();
+    console.log(`positions in pool: ${mine.length} · balance after open ${afterOpen} SOL (${(afterOpen - before).toFixed(6)})`);
+    for (const p of mine) for (const b of await closePosition(pool, p.position, bot)) console.log(`closed: https://solscan.io/tx/${await send(b, kp, owner)}`);
+    await new Promise((r) => setTimeout(r, 10_000));
+    const mintX = open.detail.tokenMint as string | undefined; // the non-SOL side
+    if (mintX) {
+      const accts = await c.getParsedTokenAccountsByOwner(bot, { mint: new PublicKey(mintX) });
+      const raw = accts.value.reduce((s2, x) => s2 + BigInt(x.account.data.parsed.info.tokenAmount.amount), 0n);
+      if (raw > 0n) console.log(`swapped leftover: https://solscan.io/tx/${await send(await swapTokenToSol(mintX, raw.toString(), bot), kp, owner, [mintX])}`);
+    }
+    const after = await bal();
+    console.log(`DONE · balance ${before} → ${after} SOL · round-trip cost ${(before - after).toFixed(6)} SOL (fees + unrecovered rent)`);
+    return;
+  }
+  console.log("usage: generate-wallet <path> | simulate-open [pool] [sizeSol] [equity] | simulate-close [pool] | simulate-swap <mint> <amountRaw> | positions | test-roundtrip [pool] [--send]");
   void connection;
 }
 

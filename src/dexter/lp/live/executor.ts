@@ -55,8 +55,8 @@ export async function simulate(b: Built): Promise<Built> {
  * SOL-sided Spot: `sizeSol` spread evenly over `bins` bins from the active bin downward (Eys / Evil Panda default).
  * If a pool lists SOL as token X, SOL-sided means the bins ABOVE the active one instead.
  */
-export async function openSolSidedSpot(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number }, bins = 69): Promise<Built> {
-  checkSize(sizeSol, ctx.equitySol, ctx.openCount);
+export async function openSolSidedSpot(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, bins = 69): Promise<Built> {
+  checkSize(sizeSol, ctx.equitySol, ctx.openCount, { test: ctx.test });
   const pool = await DLMM.create(connection(), new PublicKey(poolAddr));
   const solIsY = pool.tokenY.publicKey.toBase58() === WSOL_MINT;
   const solIsX = pool.tokenX.publicKey.toBase58() === WSOL_MINT;

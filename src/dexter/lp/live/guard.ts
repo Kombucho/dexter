@@ -70,8 +70,16 @@ export function checkTransaction(tx: TransactionT | VersionedTransactionT, bot: 
 }
 
 /** Treasury caps at the executor boundary: the caller's sizing is re-checked here, whatever it claims. */
-export function checkSize(sizeSol: number, equitySol: number, openCount: number) {
+/** One-off plumbing test (lp:live test-roundtrip): the only way under the minimum, and never above this. */
+export const TEST_MAX_SOL = 0.05;
+
+export function checkSize(sizeSol: number, equitySol: number, openCount: number, opts: { test?: boolean } = {}) {
   if (!(sizeSol > 0)) throw new GuardError(`size ${sizeSol} SOL is not positive`);
+  if (opts.test) {
+    if (sizeSol > TEST_MAX_SOL) throw new GuardError(`test size ${sizeSol} SOL > test cap ${TEST_MAX_SOL}`);
+    if (openCount > 0) throw new GuardError(`test needs no other open positions (${openCount} open)`);
+    return;
+  }
   if (sizeSol < POLICY.MIN_POSITION_SOL) throw new GuardError(`size ${sizeSol} SOL < minimum ${POLICY.MIN_POSITION_SOL}`);
   if (sizeSol > equitySol * POLICY.MAX_POSITION_SHARE + 1e-9) throw new GuardError(`size ${sizeSol} SOL > ${POLICY.MAX_POSITION_SHARE * 100}% of equity ${equitySol} SOL`);
   if (openCount >= POLICY.MAX_OPEN) throw new GuardError(`${openCount} positions open, max ${POLICY.MAX_OPEN}`);
