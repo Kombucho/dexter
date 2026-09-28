@@ -8,7 +8,8 @@ import { investigate, poolFlows } from "../postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "../treasury";
 import { plan as maintenancePlan } from "./maintain";
-import { openWide, planWideSpot } from "./executor";
+import { openWide, planPosition, planWideSpot } from "./executor";
+import { shapeRange, shapeValue, type Setup, type SetupId, type Strategy as SetupStrategy } from "../setups";
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
 import { get as blGet } from "../blacklist";
@@ -59,6 +60,9 @@ const DRY_START_SOL = Number(process.env.DRY_START_SOL ?? 5); // Pedro's pilot: 
 // while conviction lasts, exits on the round trip. Pair it with LP_MAX_OPEN=3 LP_POSITION_SHARE=0.3 (treasury.ts).
 // Default: the current behaviour (score picker, trail exits, Jev after 6h).
 const MODE = process.env.LP_MODE === "conviction" ? "conviction" : "default";
+// LP_SETUPS=1 (conviction mode): Jev picks the SETUP per coin phase (lp/setups.ts: loading → curve two-sided,
+// pullback → SOL-only bid-ask, chop → wide spot, breakout → token-side half size). Off = LP_SHAPE behaviour.
+const SETUPS_ON = MODE === "conviction" && process.env.LP_SETUPS === "1";
 
 interface LivePos {
   id: string;
@@ -79,6 +83,9 @@ interface LivePos {
   binsAbove?: number; // two-sided: bins above the entry (token side)
   lastWatchPrice?: number;
   shape?: "sol" | "spot";
+  setup?: SetupId; // phase-aware setup (lp/setups.ts): decides the shape and the exit rule
+  strategy?: SetupStrategy;
+  tokenShare?: number;
   peakFeeRate?: number; // trail: highest pool fee rate seen since entry
   conv?: ConvState; // conviction mode: entry baseline, lower-bin checks, round-trip tracking
   value: number; // latest SOL value incl. unclaimed fees
@@ -255,6 +262,66 @@ class Runner {
     log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, shape: "spot", locked: p.locked, sig: swapSig, score: pick.s, ...pick.f });
   }
 
+  /**
+   * Open the setup Jev chose (lp/setups.ts) through the one planner: swap (if the setup holds token) → create →
+   * chunked add; any failure unwinds (tokens sold back, half-built position closed). Dry mode simulates the swap and
+   * the create (the add can't be built before the position exists) and books a virtual position.
+   */
+  async openSetup(st: State, pick: NonNullable<Awaited<ReturnType<typeof pickPool>>["pick"]>, setup: Setup, baseSize: number, before: number, veto: Record<string, unknown>, conv: ConvState | undefined, now: number) {
+    const size = Math.floor(baseSize * setup.sizeMult * 1e4) / 1e4;
+    if (size < POLICY.MIN_POSITION_SOL) {
+      log({ ev: "open_skipped", name: pick.x.name, reason: "setup_size_below_minimum", setup: setup.id, size });
+      return;
+    }
+    const mint = pick.x.token_x.address;
+    const plan = await planPosition(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, { strategy: setup.strategy, tokenShare: setup.tokenShare, bins: setup.bins });
+    let swapSig: string | null = null;
+    let tokenRaw = 0n;
+    if (plan.swap) {
+      const sim = await simulate(plan.swap);
+      if (sim.simulation?.err) {
+        log({ ev: "open_skipped", name: pick.x.name, reason: "swap_simulation_failed", setup: setup.id, err: sim.simulation.err });
+        return;
+      }
+      swapSig = await this.exec(plan.swap, null, [mint]);
+      if (DRY) tokenRaw = BigInt(String((plan.swap.detail as { outRaw?: string }).outRaw ?? "0"));
+      else {
+        await new Promise((r) => setTimeout(r, 4_000));
+        tokenRaw = await tokenBalanceRaw(this.pub, mint);
+      }
+    }
+    let f: Awaited<ReturnType<typeof plan.finish>>;
+    let createSig: string;
+    try {
+      f = await plan.finish(tokenRaw);
+      createSig = await this.exec(f.create, null, [mint]);
+    } catch (e) {
+      log({ ev: "open_failed_rollback", name: pick.x.name, setup: setup.id, stage: "create", err: (e as Error).message.slice(0, 200) });
+      if (!DRY && tokenRaw > 0n) await this.exec(await swapTokenToSol(mint, tokenRaw.toString(), this.pub), null, [mint]).catch(() => {});
+      return;
+    }
+    if (!DRY) {
+      try {
+        for (const add of await f.addLiquidity()) await this.exec(add, null, [mint]);
+      } catch (e) {
+        log({ ev: "open_failed_rollback", name: pick.x.name, setup: setup.id, stage: "add", position: f.detail.position, err: (e as Error).message.slice(0, 200) });
+        await this.closeStray(pick.x.address, f.detail.position, mint);
+        return;
+      }
+    }
+    const locked = DRY ? size : before - (await solBalance(this.pub));
+    const d = f.detail;
+    const p: LivePos = {
+      id: `live:${pick.x.address.slice(0, 6)}:${now}`, pool: pick.x.address, position: d.position, name: pick.x.name, mint,
+      opened: now, size, locked: +locked.toFixed(6), entry: pick.x.current_price, binStep: d.binStep, minBinId: d.minBinId, activeBin: d.activeBin,
+      entryFeeRate: feeRate30m(pick.x), peakValue: size, value: size, fees: 0, bins: setup.bins, binsAbove: plan.binsAbove, shape: setup.tokenShare === 0 ? "sol" : "spot",
+      setup: setup.id, strategy: setup.strategy, tokenShare: setup.tokenShare, peakFeeRate: feeRate30m(pick.x), holders: pick.holders,
+      why: { ...pick.f, score: pick.s, gmgn: veto }, sigs: [swapSig, createSig].filter((x): x is string => !!x), conv,
+    };
+    st.open.push(p);
+    log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, setup: setup.id, strategy: setup.strategy, token_share: setup.tokenShare, bins: setup.bins, locked: p.locked, sig: swapSig ?? createSig, score: pick.s, ...pick.f });
+  }
+
   async openFlow(st: State) {
     const now = Math.floor(Date.now() / 1000);
     const size = positionSize(st.treasury, st.open.length, now);
@@ -263,12 +330,14 @@ class Runner {
     let pick: Awaited<ReturnType<typeof pickPool>>["pick"] = null;
     let veto: Record<string, unknown> = {};
     let conv: ConvState | undefined;
+    let setup: Setup | undefined;
     if (MODE === "conviction") {
-      const cv = await convictionPick(held, log);
+      const cv = await convictionPick(held, log, { setups: SETUPS_ON });
       if (!cv) return;
       pick = cv.c;
-      veto = { jev_p: cv.p };
+      veto = { jev_p: cv.p, ...(cv.setup ? { setup: cv.setup.id, jev_p_setup: cv.pSetup, phase: cv.phase } : {}) };
       conv = newConv(baselineOf(cv.d, cv.c.x));
+      setup = cv.setup;
     } else ({ pick, veto } = await pickPool(held, log));
     if (!pick) return;
     const before = DRY ? 0 : await solBalance(this.pub);
@@ -279,6 +348,7 @@ class Runner {
       log({ ev: "open_skipped", name: pick.x.name, reason: "insufficient_free_sol", free: +before.toFixed(4), need: +need.toFixed(4) });
       return;
     }
+    if (setup) return this.openSetup(st, pick, setup, size, before, veto, conv, now);
     if (SHAPE === "spot" && !DRY) return this.openSpot(st, pick, size, before, veto, conv, now);
     const wide = LIVE_BINS > 69 ? await openWide(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, LIVE_BINS) : null;
     const b = wide ? wide.create : await openSolSidedSpot(pick.x.address, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length });
@@ -399,8 +469,9 @@ class Runner {
       if (!x) continue;
       if (DRY) {
         const dtH = Math.min(1, (Date.now() - st.lastTick) / 3.6e6) || TICK_MS / 3.6e6;
-        const inRange = x.current_price <= p.entry && x.current_price >= rangeLowOf(p);
-        const v = modelValue(p, x.current_price);
+        const rg = p.setup ? shapeRange(p) : { low: rangeLowOf(p), high: p.entry };
+        const inRange = x.current_price <= rg.high && x.current_price >= rg.low;
+        const v = p.setup ? shapeValue(p, x.current_price).value : modelValue(p, x.current_price);
         if (inRange) p.fees += v * feeRate30m(x) * 2 * dtH * FEE_K;
         p.value = v + p.fees;
       } else {
@@ -425,6 +496,7 @@ class Runner {
       st.treasury.events.push({ t: now, ev: "daily_stop_reset", sol: st.treasury.equity, note: readFileSync(resetFile, "utf8").trim().slice(0, 200) });
       log({ ev: "daily_stop_reset", equity: st.treasury.equity, note: readFileSync(resetFile, "utf8").trim().slice(0, 200) });
       unlinkSync(resetFile);
+      save(st); // persist now: a restart mid-tick (deploy) once undid a reset that was only in memory
     }
     // 3. Treasury risk.
     const risk = riskCheck(st.treasury, unrealized, now);
@@ -460,7 +532,10 @@ class Runner {
           price_vs_entry: +(x.current_price / p.entry).toFixed(3), in_range: x.current_price <= p.entry && x.current_price >= rangeLowOf(p), out_above: x.current_price > p.entry,
           fee_rate_now_vs_entry: +feeFade.toFixed(2), drawdown_from_peak: +(p.value / p.peakValue - 1).toFixed(3), vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
         };
-        let reason = await hardExit({ price: x.current_price, rangeLow: rangeLowOf(p), valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: MODE === "conviction" ? CONVICTION.MAX_HOLD_H : undefined });
+        // Setups: the range break is the setup's real bottom; token-only (breakout) has none: below its range it just
+        // holds the token, and the −40% stop + Jev checks decide.
+        const hardLow = p.setup ? (p.tokenShare === 1 ? 0 : shapeRange(p).low) : rangeLowOf(p);
+        let reason = await hardExit({ price: x.current_price, rangeLow: hardLow, valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: MODE === "conviction" ? CONVICTION.MAX_HOLD_H : undefined });
         if (MODE === "conviction") {
           // Conviction exits replace trail + Jev-close: lower bins → Jev conviction checks; round trip → out.
           if (!reason) reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log);
