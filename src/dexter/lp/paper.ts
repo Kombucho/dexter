@@ -34,7 +34,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control" | "trail" | "smart";
+type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee";
 interface Pos {
   id: string;
   variant: Variant;
@@ -64,7 +64,12 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control", "trail", "smart"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee"] as const;
+// HIFEE (Pedro, 28 Sep): real positions earn +0.14%/day of capital in 0-1% base-fee pools, +0.85% in 2-5%, +2.77%
+// in ≥5% (with more blow-ups). This variant only enters pools with base fee ≥ 2%, at the live bot's setup
+// (180 bins, trail exits: momentum 0.4, keep 75% of peak gain, no re-anchor), so it's a clean fee-tier test.
+const HIFEE_MIN_BASE_FEE = 2;
+const HIFEE_BINS = 180;
 const SMART_BINS = 120; // the most consistent real LPs: median 116 bins
 const load = (): State => {
   const now = Math.floor(Date.now() / 1000);
@@ -131,6 +136,14 @@ async function mark(st: State) {
       const j = await jevClose(state);
       log({ ev: "jev", id: p.id, p_close: j.p, ...state });
       if (j.close) reason = `jev_${j.p?.toFixed(2)}`;
+    } else if (!reason && p.variant === "hifee") {
+      // Same exits as the live bot: trail (no re-anchor) anytime, then the 6h-gated soft rules.
+      const rate = feeRate30m(x);
+      p.peakFeeRate = Math.max(p.peakFeeRate ?? 0, rate);
+      const gain = p.value + p.fees - p.size;
+      const peakGain = p.peakValue - p.size;
+      if (hours >= 1 && p.peakFeeRate > 0 && rate < 0.4 * p.peakFeeRate) reason = "momentum_fade";
+      else if (peakGain >= 0.01 * p.size && gain < 0.75 * peakGain) reason = "trail_lock";
     } else if (!reason && p.variant === "trail") {
       /**
        * TRAIL (Pedro, 28 Sep: "ride up and stop once the trend is inverted"), three LP-native pieces:
@@ -189,6 +202,15 @@ async function openNew(st: State) {
       const size = sizeOf("smart");
       st.open.push({ id: `smart:${sm.pick.x.address.slice(0, 6)}:${now}`, variant: "smart", pool: sm.pick.x.address, name: sm.pick.x.name, mint: sm.pick.x.token_x.address, opened: now, size, entry: sm.pick.x.current_price, binStep: sm.pick.x.pool_config.bin_step, fees: 0, value: size, lastPrice: sm.pick.x.current_price, entryFeeRate: feeRate30m(sm.pick.x), peakValue: size, why: { ...sm.pick.f, score: sm.pick.s, gmgn: sm.veto }, holders: sm.pick.holders, bins: SMART_BINS });
       log({ ev: "open_smart", name: sm.pick.x.name, pool: sm.pick.x.address, score: sm.pick.s, ...sm.pick.f });
+    }
+  }
+  if (sizeOf("hifee") > 0) {
+    const mine = new Set(st.open.filter((p) => p.variant === "hifee").flatMap((p) => [p.pool, p.mint]));
+    const hf = await pickPool(mine, log, { minBaseFee: HIFEE_MIN_BASE_FEE });
+    if (hf.pick) {
+      const size = sizeOf("hifee");
+      st.open.push({ id: `hifee:${hf.pick.x.address.slice(0, 6)}:${now}`, variant: "hifee", pool: hf.pick.x.address, name: hf.pick.x.name, mint: hf.pick.x.token_x.address, opened: now, size, entry: hf.pick.x.current_price, binStep: hf.pick.x.pool_config.bin_step, fees: 0, value: size, lastPrice: hf.pick.x.current_price, entryFeeRate: feeRate30m(hf.pick.x), peakValue: size, why: { ...hf.pick.f, score: hf.pick.s, gmgn: hf.veto }, holders: hf.pick.holders, bins: HIFEE_BINS, peakFeeRate: feeRate30m(hf.pick.x) });
+      log({ ev: "open_hifee", name: hf.pick.x.name, pool: hf.pick.x.address, score: hf.pick.s, ...hf.pick.f });
     }
   }
   const { scored, pick, veto } = await pickPool(held, log);
