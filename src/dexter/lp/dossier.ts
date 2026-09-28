@@ -4,7 +4,7 @@ import { get as blGet, screen as blScreen } from "./blacklist";
 import { describe, loadingScore } from "./loading";
 import type { Pool } from "./meteora";
 import { poolFlows } from "./postmortem";
-import { presence } from "./smartlp";
+import { presence, topLps } from "./smartlp";
 import { feeRate30m, type Features } from "./strategy";
 
 /**
@@ -105,10 +105,26 @@ export async function buildDossier(x: Pool, f: Features, score: number): Promise
     const sells = net.filter(([, d]) => d < 0);
     const bought = buys.reduce((a, [, d]) => a + d, 0);
     const sold = -sells.reduce((a, [, d]) => a + d, 0);
+    // Size, not headcount (Pedro, 28 Sep): SOL actually spent buying vs received selling, and WHO is selling.
+    const solOf = (w: string) => flows.solNet.get(w) ?? 0;
+    const solIn = buys.reduce((a, [w]) => a + Math.max(0, -solOf(w)), 0);
+    const solOut = sells.reduce((a, [w]) => a + Math.max(0, solOf(w)), 0);
+    const topHolders = new Set((top10 ?? []).map((h) => h.owner));
+    const smart = new Set(topLps());
+    const soldBy = (f: (w: string) => boolean) => +sells.filter(([w]) => f(w)).reduce((a, [w]) => a + Math.max(0, solOf(w)), 0).toFixed(3);
     flow = {
       txs: flows.txs,
+      lp_txs_excluded: flows.lpTxs,
       buyers: buys.length,
       sellers: sells.length,
+      sol_bought: +solIn.toFixed(3),
+      sol_sold: +solOut.toFixed(3),
+      net_sol: +(solIn - solOut).toFixed(3),
+      sold_sol_by_top_holders: soldBy((w) => topHolders.has(w)),
+      sold_sol_by_smart_lps: soldBy((w) => smart.has(w)),
+      sold_sol_by_creator: soldBy((w) => w === creator),
+      sold_sol_by_blacklisted: soldBy((w) => !!blGet(w)),
+      sold_sol_by_retail: +(solOut - soldBy((w) => topHolders.has(w) || smart.has(w) || w === creator || !!blGet(w))).toFixed(3),
       net_pct_supply: pct((bought - sold) / supply),
       top_buyer_pct_supply: buys.length ? pct(Math.max(...buys.map(([, d]) => d)) / supply) : 0,
       top_seller_pct_supply: sells.length ? pct(-Math.min(...sells.map(([, d]) => d)) / supply) : 0,
@@ -181,7 +197,7 @@ export function summary(d: Dossier): string {
     d.loading ? d.loading.text : "no loading read",
     `smart LPs ${d.smart_lps ?? "?"}`,
     d.holders ? `${d.holders.count ?? "?"} holders, top10 ${((Number(d.holders.top10_rate) || 0) * 100).toFixed(0)}%` : "no holder stats",
-    d.flow_2h ? `2h flow ${d.flow_2h.buyers}b/${d.flow_2h.sellers}s net ${d.flow_2h.net_pct_supply}% supply${d.flow_2h.creator_selling ? ", CREATOR SELLING" : ""}${d.flow_2h.banned_selling ? `, ${d.flow_2h.banned_selling} banned sellers` : ""}` : "no flow",
+    d.flow_2h ? `2h swaps ${d.flow_2h.sol_bought} SOL bought / ${d.flow_2h.sol_sold} SOL sold (net ${d.flow_2h.net_sol}), top holders sold ${d.flow_2h.sold_sol_by_top_holders} SOL, net ${d.flow_2h.net_pct_supply}% supply${d.flow_2h.creator_selling ? ", CREATOR SELLING" : ""}${d.flow_2h.banned_selling ? `, ${d.flow_2h.banned_selling} banned sellers` : ""}` : "no flow",
     d.callouts ? `callouts 24h ${d.callouts.c24}` : "no callouts data",
   ];
   return parts.join(" · ");

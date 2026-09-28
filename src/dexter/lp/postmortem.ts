@@ -28,6 +28,10 @@ interface RawTx {
   transaction?: { signatures?: string[]; message: { accountKeys: (string | { pubkey: string })[] } };
   meta: {
     err: unknown;
+    fee?: number;
+    preBalances?: number[];
+    postBalances?: number[];
+    loadedAddresses?: { writable: string[]; readonly: string[] };
     logMessages?: string[];
     preTokenBalances?: { mint: string; owner?: string; uiTokenAmount: { uiAmount: number | null } }[];
     postTokenBalances?: { mint: string; owner?: string; uiTokenAmount: { uiAmount: number | null } }[];
@@ -36,12 +40,23 @@ interface RawTx {
 
 export interface Subject { id: string; pool: string; mint: string; name: string; opened: number; closed: number; pnl: number; size: number; exitReason: string; holdersAtEntry?: string[] }
 
+/**
+ * Real trading in a pool over [from, to): per wallet, net token delta and net SOL spent/received on SWAPS only.
+ * (Pedro, 28 Sep) Liquidity transactions (add/remove/close/rebalance, ours included) are excluded from the flow:
+ * an LP depositing tokens used to look like a "seller". They're counted separately (lpAdds / pullers).
+ *   net      token delta per owner (negative = sold)
+ *   solNet   SOL delta per owner on those swaps (negative = spent SOL buying; positive = received SOL selling)
+ */
+const LP_IX = /Instruction: (AddLiquidity\w*|RemoveLiquidity\w*|RemoveAllLiquidity|ClosePosition\w*|InitializePosition\w*|RebalanceLiquidity|ClaimFee\w*|ClaimReward\w*)/;
+const WSOL_MINT = "So11111111111111111111111111111111111111112";
 export async function poolFlows(pool: string, mint: string, from: number, to: number) {
   const slice = Math.max(60, Math.floor((to - from) / PAGES));
   const net = new Map<string, number>(); // token delta per owner (negative = sold)
+  const solNet = new Map<string, number>(); // SOL delta per owner on swaps
   const pullers = new Map<string, number>(); // signer → remove-liquidity tx count
   const sigs = new Map<string, string[]>();
   let txs = 0;
+  let lpTxs = 0;
   for (let a = from; a < to; a += slice) {
     const r = await rpc
       .call<{ data: RawTx[] }>("getTransactionsForAddress", [pool, { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: a, lt: Math.min(to, a + slice) } } }])
@@ -50,22 +65,38 @@ export async function poolFlows(pool: string, mint: string, from: number, to: nu
       if (!tx.meta || tx.meta.err) continue;
       txs++;
       const sig = tx.transaction?.signatures?.[0] ?? "";
-      const signer = (() => {
-        const k = tx.transaction?.message.accountKeys[0];
-        return typeof k === "string" ? k : (k?.pubkey ?? "");
-      })();
-      if ((tx.meta.logMessages ?? []).some((l) => /Instruction: RemoveLiquidity|Instruction: RemoveAllLiquidity|Instruction: ClosePosition/.test(l))) pullers.set(signer, (pullers.get(signer) ?? 0) + 1);
+      const keys = [...(tx.transaction?.message.accountKeys ?? []).map((k) => (typeof k === "string" ? k : k.pubkey)), ...(tx.meta.loadedAddresses?.writable ?? []), ...(tx.meta.loadedAddresses?.readonly ?? [])];
+      const signer = keys[0] ?? "";
+      const logs = tx.meta.logMessages ?? [];
+      if (logs.some((l) => /Instruction: RemoveLiquidity|Instruction: RemoveAllLiquidity|Instruction: ClosePosition/.test(l))) pullers.set(signer, (pullers.get(signer) ?? 0) + 1);
+      if (logs.some((l) => LP_IX.test(l))) {
+        lpTxs++;
+        continue; // liquidity management, not trading
+      }
       const delta = new Map<string, number>();
-      for (const b of tx.meta.preTokenBalances ?? []) if (b.mint === mint && b.owner) delta.set(b.owner, (delta.get(b.owner) ?? 0) - (b.uiTokenAmount.uiAmount ?? 0));
-      for (const b of tx.meta.postTokenBalances ?? []) if (b.mint === mint && b.owner) delta.set(b.owner, (delta.get(b.owner) ?? 0) + (b.uiTokenAmount.uiAmount ?? 0));
+      const sol = new Map<string, number>();
+      for (const b of tx.meta.preTokenBalances ?? []) {
+        if (!b.owner) continue;
+        if (b.mint === mint) delta.set(b.owner, (delta.get(b.owner) ?? 0) - (b.uiTokenAmount.uiAmount ?? 0));
+        if (b.mint === WSOL_MINT) sol.set(b.owner, (sol.get(b.owner) ?? 0) - (b.uiTokenAmount.uiAmount ?? 0));
+      }
+      for (const b of tx.meta.postTokenBalances ?? []) {
+        if (!b.owner) continue;
+        if (b.mint === mint) delta.set(b.owner, (delta.get(b.owner) ?? 0) + (b.uiTokenAmount.uiAmount ?? 0));
+        if (b.mint === WSOL_MINT) sol.set(b.owner, (sol.get(b.owner) ?? 0) + (b.uiTokenAmount.uiAmount ?? 0));
+      }
       for (const [o, d] of delta) {
         if (o === pool) continue;
         net.set(o, (net.get(o) ?? 0) + d);
         if (d < 0) sigs.set(o, [...(sigs.get(o) ?? []), sig].slice(0, 5));
+        // Native SOL change of the trader's own account (+ fee back for the signer) plus wrapped SOL.
+        const i = keys.indexOf(o);
+        const nativeSol = i >= 0 && tx.meta.preBalances && tx.meta.postBalances ? (tx.meta.postBalances[i] - tx.meta.preBalances[i] + (i === 0 ? (tx.meta.fee ?? 0) : 0)) / 1e9 : 0;
+        solNet.set(o, (solNet.get(o) ?? 0) + nativeSol + (sol.get(o) ?? 0));
       }
     }
   }
-  return { net, pullers, sigs, txs };
+  return { net, solNet, pullers, sigs, txs, lpTxs };
 }
 
 async function jevVerdict(summary: Record<string, unknown>) {

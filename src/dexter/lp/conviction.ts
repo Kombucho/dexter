@@ -224,7 +224,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, since_entry: since, dossier_now: compact(d) }, {
       exit: {
         type: "noul",
-        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Signals: bundlers/bots no longer pushing (bundler share falling, buy flow drying up), smart money exiting (smart wallets or smart LPs fewer than at entry, top holders reducing), sellers overtaking buyers in the 2h flow, fee flow fading, holders falling, attention/callouts dying. Hold if the drivers are intact.",
+        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. Hold if the drivers are intact.",
       },
     });
     const pExit = j?.answers.exit?.noul ?? null;
