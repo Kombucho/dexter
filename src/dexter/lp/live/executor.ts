@@ -165,7 +165,7 @@ export async function planWideSpot(poolAddr: string, sizeSol: number, bot: Publi
   if (pool.tokenY.publicKey.toBase58() !== WSOL_MINT) throw new GuardError(`pool ${poolAddr}: two-sided spot only for SOL-as-Y pools`);
   const tokenMint = pool.tokenX.publicKey.toBase58();
   const half = Math.floor((sizeSol * 1e9) / 2);
-  const swap = await swapSolToToken(tokenMint, String(half), bot);
+  const swap = await swapSolToToken(tokenMint, String(half), bot, 300); // meme pools move: 1% failed on-chain (28 Sep)
   const finish = async (tokenRaw: bigint) => {
     const fresh = await DLMM.create(connection(), new PublicKey(poolAddr));
     const active = await fresh.getActiveBin();
