@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { buildDossier, jevAsk, summary, type Dossier } from "./dossier";
 import type { Pool } from "./meteora";
 import { features, feeRate30m, vettedCandidates, type Candidate } from "./strategy";
@@ -34,6 +36,28 @@ export const CONVICTION = {
 
 const STRATEGY =
   "SOL-sided Spot liquidity on a Meteora DLMM meme pool, 180 bins BELOW the current price, held hours to days. It earns the pool's fees while price trades inside the range; if price falls, the position gradually buys the token (impermanent loss) and profits if price returns up the range. Few, larger positions: pick only a pool with real conviction.";
+
+/**
+ * CALIBRATION ANCHORS (Pedro, 28 Sep: "anchor Jev with the base rates"). Without them Jev scored every candidate
+ * ~0.40 while 82% of comparable real positions end profitable, so the 0.55 bar never cleared. Jev now sees the
+ * historical outcome distribution of the same population (lp/base_rates.json: SOL-sided positions in ≥2%-fee pools)
+ * and the median of today's candidates, and answers relative to them.
+ */
+const BASE_RATES = JSON.parse(readFileSync(path.join(process.cwd(), "src", "dexter", "lp", "base_rates.json"), "utf8")) as { population: string; stats: Record<string, Record<string, number>> };
+const REFERENCE_NOTE =
+  "Calibrate against `reference.historical`: an average position from this population was profitable about 82% of the time (86% at ≥120 bins), median +0.5%, worst 5% about −3% to −13%. Answer relative to that base rate: go ABOVE it only for clearly better-than-average setups, BELOW it for clear red flags. `reference.candidate_medians` shows what a typical candidate looks like today.";
+
+function medians(ds: Dossier[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  const keys = new Set(ds.flatMap((d) => Object.keys(d.pool_stats ?? {})));
+  for (const k of keys) {
+    const v = ds.map((d) => (d.pool_stats as Record<string, unknown>)[k]).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
+    if (v.length) out[k] = +v[Math.floor(v.length / 2)].toFixed(5);
+  }
+  const lp = ds.map((d) => (d.loading as { pctl?: number } | null)?.pctl).filter((x): x is number => typeof x === "number").sort((a, b) => a - b);
+  if (lp.length) out.loading_pctl = lp[Math.floor(lp.length / 2)];
+  return out;
+}
 
 export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null }
 export interface ConvState { baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null }
@@ -75,8 +99,10 @@ export async function convictionPick(held: Set<string>, log: (e: Record<string, 
       criteria,
     },
   };
-  for (const d of usable) questions[`p_${d.id}`] = { type: "noul", instructions: `Will a SOL-sided LP position in ${d.name} (dossier id ${d.id}) be profitable over the next 24h?` };
-  const j = await jevAsk("Dexter conviction pick", { strategy: STRATEGY, candidates: usable.map(compact) }, questions);
+  for (const d of usable) questions[`p_${d.id}`] = { type: "noul", instructions: `Will a SOL-sided LP position in ${d.name} (dossier id ${d.id}) be profitable over the next 24h? ${REFERENCE_NOTE}` };
+  (questions.pick as { instructions: string }).instructions += ` Rank the candidates against each other and against \`reference\`; ${REFERENCE_NOTE}`;
+  const reference = { historical: BASE_RATES, candidate_medians: medians(usable) };
+  const j = await jevAsk("Dexter conviction pick", { strategy: STRATEGY, reference, candidates: usable.map(compact) }, questions);
   const choice = j?.answers.pick?.choice ?? null;
   const probs = Object.fromEntries(usable.map((d) => [d.id, j?.answers[`p_${d.id}`]?.noul ?? null]));
   const chosen = usable.find((d) => d.id === choice) ?? null;
@@ -125,7 +151,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
         }
       : null;
     const position = { name: p.name, price_vs_entry: +ratio.toFixed(3), lowest_vs_entry: +conv.minRatio.toFixed(3), value_vs_size: +(m.valueWithFees / p.size).toFixed(3), range_bottom_vs_entry: +((1 + p.binStep / 1e4) ** -bins).toFixed(3), checks_so_far: conv.checks };
-    const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, position, since_entry: since, dossier_now: compact(d) }, {
+    const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, since_entry: since, dossier_now: compact(d) }, {
       cut: {
         type: "noul",
         instructions: "The position is in the lower half of its range. Is conviction broken (insiders/creator/blacklisted wallets selling, holders or top holders leaving, smart LPs gone, fee flow dead, attention gone) so that the price is unlikely to come back up the range, and the position should be CUT now rather than held for the return?",
