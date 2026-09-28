@@ -71,7 +71,7 @@ export async function poolFlows(pool: string, mint: string, from: number, to: nu
     do {
       const r: { data: RawTx[]; paginationToken?: string | null } = await rpc
         .call<{ data: RawTx[]; paginationToken?: string | null }>("getTransactionsForAddress", [pool, { transactionDetails: "full", sortOrder: "asc", limit: 100, encoding: "json", maxSupportedTransactionVersion: 1, filters: { blockTime: { gte: a, lt: Math.min(to, a + slice) } }, ...(token ? { paginationToken: token } : {}) }])
-        .catch(() => ({ data: [] as RawTx[], paginationToken: null }));
+        .catch(() => ((complete = false), { data: [] as RawTx[], paginationToken: null })); // an RPC error is NOT an empty window
       pageTxs.push(r.data);
       token = r.paginationToken;
       pages++;

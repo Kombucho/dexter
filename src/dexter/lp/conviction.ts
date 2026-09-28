@@ -119,7 +119,7 @@ export function exitSignals(s: ReturnType<typeof sinceEntry>, recent: Record<str
   if (!s) return [];
   const out: string[] = [];
   // Insiders (entry top-10 people) by their BALANCES since the previous check: exact, whatever the pool's traffic.
-  if (ins && (ins.soldSol >= 1 || ins.soldPctOfEntry >= 3)) out.push(`insiders_sold_${ins.soldSol}_sol_${ins.soldPctOfEntry}pct_since_last_check`);
+  if (ins && (ins.soldSol >= 1 || ins.soldPctOfEntry >= 3)) out.push(`insiders_sold_${ins.soldSol}_sol_${ins.soldPctOfEntry}pct_${prev?.insiderUi ? "since_last_check" : "since_entry"}`);
   const f = recent;
   if (f) {
     const smartSold = ["sold_sol_by_smart_lps", "sold_sol_by_creator", "sold_sol_by_blacklisted"].reduce((a, k) => a + (Number(f[k]) || 0), 0);
