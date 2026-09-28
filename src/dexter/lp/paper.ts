@@ -3,7 +3,7 @@ import path from "node:path";
 import { pool, type Pool } from "./meteora";
 import { all as blAll, seedFromKarma } from "./blacklist";
 import { investigate } from "./postmortem";
-import { BAD_LOSS, BINS, COST_SOL, crashCheck, FEE_K, feeRate30m, hardExit, jevClose, pickPool, type Features } from "./strategy";
+import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool, type Features } from "./strategy";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "./treasury";
 
 /**
@@ -104,7 +104,7 @@ async function mark(st: State) {
     p.value = valueAt(p, price);
     if (inRange) p.fees += p.value * feeRate30m(x) * 2 * dtH * FEE_K; // 30m rate → per hour
     p.peakValue = Math.max(p.peakValue, p.value + p.fees);
-    const pnl = p.value + p.fees - p.size - COST_SOL * p.size;
+    const pnl = p.value + p.fees - p.size - costOf(p.size);
     const { crash, change_1h } = await crashCheck(p.pool);
     const feeFade = p.entryFeeRate > 0 ? feeRate30m(x) / p.entryFeeRate : 1;
     const state = {
@@ -115,13 +115,13 @@ async function mark(st: State) {
     };
     // Hard safety exits: never wait for Jev.
     let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours });
-    if (!reason && p.variant === "jev") {
+    if (!reason && p.variant === "jev" && hours >= MIN_HOLD_H) {
       const j = await jevClose(state);
       log({ ev: "jev", id: p.id, p_close: j.p, ...state });
       if (j.close) reason = `jev_${j.p?.toFixed(2)}`;
-    } else if (!reason) {
-      if (price > p.entry * 1.02 && hours >= 1) reason = "out_above"; // all SOL again, fees banked
-      else if (feeFade < 0.25 && hours >= 1) reason = "fee_fade";
+    } else if (!reason && p.variant !== "jev") {
+      if (price > p.entry * 1.02 && hours >= MIN_HOLD_H) reason = "out_above"; // all SOL again, fees banked
+      else if (feeFade < 0.25 && hours >= MIN_HOLD_H) reason = "fee_fade";
     }
     p.lastPrice = price;
     if (reason) {

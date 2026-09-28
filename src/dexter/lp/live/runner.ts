@@ -5,8 +5,9 @@ import type { Keypair as KeypairT, PublicKey as PublicKeyT } from "@solana/web3.
 import { all as blAll } from "../blacklist";
 import { pool as poolInfo, type Pool } from "../meteora";
 import { investigate } from "../postmortem";
-import { BAD_LOSS, BINS, COST_SOL, crashCheck, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
+import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "../treasury";
+import { plan as maintenancePlan } from "./maintain";
 import { closePosition, connection, getPositions, openSolSidedSpot, simulate, swapTokenToSol, type Built } from "./executor";
 import { checkTransaction } from "./guard";
 import { assertArmed, BlockhashExpired, send } from "./send";
@@ -107,6 +108,7 @@ class Runner {
   pub: PublicKeyT;
   owner: PublicKeyT | null;
   tickNo = 0;
+  openMints: string[] = []; // tokens still inside positions: maintenance must not sell or burn them
   pmQueue: { p: LivePos; trigger: string }[] = [];
 
   constructor() {
@@ -169,7 +171,7 @@ class Runner {
   async closeFlow(p: LivePos, reason: string): Promise<number> {
     if (DRY) {
       log({ ev: "dry_close", id: p.id, reason, note: "virtual position: close/swap not buildable, valued with the bin model" });
-      return p.value - p.size - COST_SOL * p.size;
+      return p.value - p.size - costOf(p.size);
     }
     const before = await solBalance(this.pub);
     for (const b of await closePosition(p.pool, p.position, this.pub)) p.sigs.push(await this.exec(b, null, [p.mint]));
@@ -187,6 +189,14 @@ class Runner {
           }
         }
       }
+    }
+    // Maintenance: close the now-empty token accounts so their rent comes back (native sol-incinerator).
+    try {
+      const pl = await maintenancePlan(this.pub, new Set(this.openMints.filter((m) => m !== p.mint)));
+      for (const b of pl.builds) p.sigs.push(await this.exec(b, null, pl.swaps));
+      if (pl.closes) log({ ev: "maintenance", id: p.id, closes: pl.closes, rent_back_sol: +pl.rentBackSol.toFixed(6) });
+    } catch (e) {
+      log({ ev: "maintenance_failed", id: p.id, err: (e as Error).message.slice(0, 200) });
     }
     return (await solBalance(this.pub)) - before - p.locked;
   }
@@ -216,6 +226,7 @@ class Runner {
     this.tickNo++;
     const now = Math.floor(Date.now() / 1000);
     // 1. Value open positions.
+    this.openMints = st.open.map((p) => p.mint);
     const pools = new Map<string, Pool>();
     for (const p of st.open) {
       const x = await poolInfo(p.pool).catch(() => null);
@@ -262,7 +273,7 @@ class Runner {
           fee_rate_now_vs_entry: +feeFade.toFixed(2), drawdown_from_peak: +(p.value / p.peakValue - 1).toFixed(3), vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
         };
         let reason = await hardExit({ price: x.current_price, rangeLow: rangeLowOf(p), valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours });
-        if (!reason) {
+        if (!reason && hours >= MIN_HOLD_H) {
           const j = await jevClose(state);
           log({ ev: "jev", id: p.id, p_close: j.p, ...state });
           if (j.close) reason = `jev_${j.p?.toFixed(2)}`;

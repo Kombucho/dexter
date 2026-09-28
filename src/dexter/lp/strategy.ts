@@ -13,7 +13,14 @@ export const MAX_HOLD_H = 24;
 // Calibrated 28 Sep 2026 on 1,662 real SOL-sided positions (lp/calibrate.ts): they earn ~0.30x the pool's
 // headline fee/TVL (p25 0.07, p75 0.84) because of time out of range and liquidity spread across bins.
 export const FEE_K = Number(process.env.FEE_K ?? 0.3);
-export const COST_SOL = 0.01; // round-trip tx + swap slippage on the token side, rough (per SOL of size)
+// Measured 28 Sep 2026 (live 0.05 SOL test + account cleanup): a full open/close round trip costs ~0.00015 SOL
+// once rent is reclaimed. Paper charges that fixed cost plus a 0.3% allowance for swapping leftover tokens.
+export const COST_FIXED_SOL = 0.0002;
+export const COST_SOL = 0.003; // per SOL of size
+export const costOf = (size: number) => COST_FIXED_SOL + COST_SOL * size;
+// Soft exits (Jev, fee fade, out-of-range above) wait this long: short holds earn less than a round trip costs
+// (real LPs: +0.1-0.3% under 6h vs +0.5-0.7% for 6-24h). Hard safety exits never wait.
+export const MIN_HOLD_H = 6;
 // Pedro's universe for LPing: established coins, real flow. SOL must be token Y (the executor's tested side).
 export const FILTER = `tvl>=10000 && volume_24h>=200000 && is_blacklisted=false && token_y=${WSOL}`;
 export const MIN_MCAP = 300_000;
