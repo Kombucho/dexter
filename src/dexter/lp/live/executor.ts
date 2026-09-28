@@ -1,3 +1,4 @@
+import { rpc } from "../../rpc";
 import { createRequire } from "node:module";
 import type { Connection as ConnectionT, Keypair as KeypairT, PublicKey as PublicKeyT, Transaction as TransactionT, VersionedTransaction as VersionedTransactionT } from "@solana/web3.js";
 import { checkSize, checkTransaction, GuardError, WSOL_MINT } from "./guard";
@@ -22,8 +23,11 @@ const JUP = "https://lite-api.jup.ag/swap/v1";
 export const MAX_SLIPPAGE_BPS = 300; // 3%: a swap that can't clear this waits instead of dumping into a thin book
 
 let conn: ConnectionT | null = null;
+let fallbackConn: ConnectionT | null = null;
 export function connection(): ConnectionT {
-  // SOLANA_RPC_URL overrides Helius (28 Sep: Helius plan hit "max usage reached"; public RPC as fallback).
+  // Helius first; while its plan is exhausted (the shared rpc client saw "max usage reached"), the public RPC.
+  // Back to Helius by itself once it answers again (Pedro, 28 Sep: "we'll wait for it to reset and use it again").
+  if (rpc.exhaustedUntil > Date.now()) return (fallbackConn ??= new Connection(process.env.SOLANA_FALLBACK_RPC_URL || "https://api.mainnet-beta.solana.com", "confirmed"));
   conn ??= new Connection(process.env.SOLANA_RPC_URL || `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, "confirmed");
   return conn;
 }

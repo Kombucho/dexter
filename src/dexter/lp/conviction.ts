@@ -78,7 +78,7 @@ function medians(ds: Dossier[]): Record<string, number> {
 
 export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number; account?: string; program?: boolean }[]; smart: number | null; feeRate: number; c72: number | null; bundlerPct?: number | null; smartWallets?: number | null; flow?: Record<string, number | boolean> | null }
 /** What the previous exit check saw: each check's hard signals are CHANGES since then (Pedro, 28 Sep). */
-export interface ExitSnap { t: number; top10Pct: number | null; smart: number | null; smartWallets: number | null; bundler: number | null; insiderUi?: Record<string, number> }
+export interface ExitSnap { t: number; top10Pct: number | null; smart: number | null; smartWallets: number | null; bundler: number | null; insiderUi?: Record<string, number>; gmgnSmartPct?: number | null; gmgnBundlerPct?: number | null; gmgnBundlerBought?: number | null }
 
 /**
  * INSIDER SELLING between two reads, from the entry top-10 PEOPLE's balances (program-owned pools excluded):
@@ -121,9 +121,16 @@ export const baselineOf = (d: Dossier, x: Pool): Baseline => ({
  * state as the change since the previous check (or since entry, for the first check). A sale an hour ago can't keep
  * confirming an exit; the 2-check confirmation needs new evidence both times. Entry-relative deltas stay as context.
  */
-export function exitSignals(s: ReturnType<typeof sinceEntry>, recent: Record<string, number | boolean> | null | undefined, prev: ExitSnap | undefined, ins?: { soldSol: number; soldPctOfEntry: number }): string[] {
+export function exitSignals(s: ReturnType<typeof sinceEntry>, recent: Record<string, number | boolean> | null | undefined, prev: ExitSnap | undefined, ins?: { soldSol: number; soldPctOfEntry: number }, co?: Dossier["gmgn_cohorts"]): string[] {
   if (!s) return [];
   const out: string[] = [];
+  // GMGN cohorts vs the previous check (Pedro's signals, from GMGN's own labels): smart money holding ≥ 20% less;
+  // bundlers holding ≥ 20% less (dumping), or not buying at all while selling (not pushing).
+  const sm = co?.smart;
+  const bu = co?.bundlers;
+  if (sm && prev?.gmgnSmartPct && sm.holding_pct < 0.8 * prev.gmgnSmartPct) out.push(`gmgn_smart_money_exiting_${prev.gmgnSmartPct}_to_${sm.holding_pct}pct`);
+  if (bu && prev?.gmgnBundlerPct && bu.holding_pct < 0.8 * prev.gmgnBundlerPct) out.push(`gmgn_bundlers_dumping_${prev.gmgnBundlerPct}_to_${bu.holding_pct}pct`);
+  else if (bu && prev?.gmgnBundlerBought != null && bu.bought_usd <= prev.gmgnBundlerBought && bu.sold_last_15m > 0) out.push("gmgn_bundlers_not_pushing");
   // Insiders (entry top-10 people) by their BALANCES since the previous check: exact, whatever the pool's traffic.
   if (ins && (ins.soldSol >= 1 || ins.soldPctOfEntry >= 3)) out.push(`insiders_sold_${ins.soldSol}_sol_${ins.soldPctOfEntry}pct_${prev?.insiderUi ? "since_last_check" : "since_entry"}`);
   const f = recent;
@@ -257,14 +264,14 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     // Insider balances first: this also flags program-owned (pool) accounts in the entry top 10, so the since-entry
     // holder change isn't faked by pools (swordcat showed "top 10 −26%" from its two pool accounts; real: −0.8%).
     const ins = p.mint ? await insiderSold(conv, p.mint, m.price).catch(() => undefined) : undefined;
-    const d = await buildDossier(m.x, await features(m.x), 0, { entryHolders: conv.baseline?.top10.filter((h) => !h.program).map((h) => h.owner) });
+    const d = await buildDossier(m.x, await features(m.x), 0, { entryHolders: conv.baseline?.top10.filter((h) => !h.program).map((h) => h.owner), cohorts: true });
     const b = conv.baseline;
     const since = sinceEntry(d, b, m.x, m.hours);
     const position = { name: p.name, price_vs_entry: +ratio.toFixed(3), lowest_vs_entry: +conv.minRatio.toFixed(3), value_vs_size: +(m.valueWithFees / p.size).toFixed(3), range_bottom_vs_entry: +((1 + p.binStep / 1e4) ** -bins).toFixed(3), checks_so_far: conv.checks };
     const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, insiders_since_entry: ins ? { entry_top10_people_sold_pct_of_holdings: ins.cumPct } : null, since_entry: since, dossier_now: compact(d) }, {
       cut: {
         type: "noul",
-        instructions: "The position is in the lower half of its range. Is conviction broken (insiders/creator/blacklisted wallets selling, holders or top holders leaving, smart LPs gone, fee flow dead, attention gone) so that the price is unlikely to come back up the range, and the position should be CUT now rather than held for the return? Judge flow by SOL size (2h swaps, LP transactions excluded), not wallet counts. For a memecoin a FLAT market is weakness (Pedro): balanced or declining net SOL buying means no one is supporting the price; a recovery needs buyers clearly dominating again.",
+        instructions: "The position is in the lower half of its range. Is conviction broken (insiders/creator/blacklisted wallets selling, holders or top holders leaving, smart LPs gone, fee flow dead, attention gone) so that the price is unlikely to come back up the range, and the position should be CUT now rather than held for the return? Judge flow by SOL size (2h swaps, LP transactions excluded), not wallet counts. `dossier_now.gmgn_cohorts` is GMGN's own labelling: how much of the supply smart money, bundlers and KOLs hold now, what they bought/sold (USD) and how many sold out; `insiders_since_entry` is the entry top-10 people's balance change. For a memecoin a FLAT market is weakness (Pedro): balanced or declining net SOL buying means no one is supporting the price; a recovery needs buyers clearly dominating again.",
       },
     });
     const pCut = j?.answers.cut?.noul ?? null;
@@ -288,7 +295,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     // Window = since the previous exit check (first check: last 5 min), clamped to 2..15 min.
     const nowS = Math.floor(Date.now() / 1000);
     const from = Math.min(nowS - 120, Math.max(nowS - 900, conv.exitPrev?.t ?? nowS - 300));
-    const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from, entryHolders: conv.baseline?.top10.filter((h) => !h.program).map((h) => h.owner) });
+    const d = await buildDossier(m.x, await features(m.x), 0, { recentFrom: from, entryHolders: conv.baseline?.top10.filter((h) => !h.program).map((h) => h.owner), cohorts: true });
     const since = sinceEntry(d, conv.baseline, m.x, m.hours);
     const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
     const ins = p.mint ? await insiderSold(conv, p.mint, m.price, conv.exitPrev?.insiderUi).catch(() => undefined) : undefined;
@@ -297,8 +304,9 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
       log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "exit(insider_cluster_exit)", insiders_sold_pct_since_entry: ins.cumPct, position, cost: 0 });
       return `insider_exit_${ins.cumPct}pct`;
     }
-    const hard = exitSignals(since, d.flow_recent, conv.exitPrev, ins);
-    conv.exitPrev = { ...snapOf(since), insiderUi: ins?.now ?? conv.exitPrev?.insiderUi };
+    const co = d.gmgn_cohorts;
+    const hard = exitSignals(since, d.flow_recent, conv.exitPrev, ins, co);
+    conv.exitPrev = { ...snapOf(since), insiderUi: ins?.now ?? conv.exitPrev?.insiderUi, gmgnSmartPct: co?.smart?.holding_pct ?? conv.exitPrev?.gmgnSmartPct, gmgnBundlerPct: co?.bundlers?.holding_pct ?? conv.exitPrev?.gmgnBundlerPct, gmgnBundlerBought: co?.bundlers?.bought_usd ?? conv.exitPrev?.gmgnBundlerBought };
     if (!hard.length) {
       conv.exitStreak = 0;
       log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "hold(no_hard_signal)", position, flow_recent: d.flow_recent, since_entry: since, cost: 0 });

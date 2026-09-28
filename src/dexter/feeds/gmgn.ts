@@ -134,3 +134,31 @@ export async function gmgnSnapshot(mint: string): Promise<Record<string, number 
     gmgn_twitter_renames: Array.isArray(d.twitter_name_change_history) ? d.twitter_name_change_history.length : null,
   };
 }
+
+/**
+ * GMGN COHORTS (Pedro, 28 Sep: "we have multiple data sources, it's Jev deciding based on all of them"): who among
+ * the holders GMGN tags as smart money, bundlers and KOLs, how much of the supply they hold now, how much they
+ * bought/sold (USD, current holding period), and how many already sold out. Independent of our RPC/Gecko reads:
+ * this is GMGN's own wallet labelling. 3 holder calls (weight 5 each), cached 4 min.
+ */
+export type Cohort = { wallets: number; holding_pct: number; exited: number; bought_usd: number; sold_usd: number; sold_last_15m: number };
+export async function gmgnCohorts(mint: string): Promise<Record<"smart" | "bundlers" | "kols", Cohort | null>> {
+  const one = async (tag: string): Promise<Cohort | null> => {
+    try {
+      const j = (await cached(`gmgn:cohort:${tag}:${mint}`, 240, () => run(["token", "holders", "--chain", "sol", "--address", mint, "--tag", tag, "--limit", "100"], 5))) as { list?: Record<string, number>[] };
+      const L = j.list ?? [];
+      const now = Date.now() / 1000;
+      return {
+        wallets: L.length,
+        holding_pct: +(L.reduce((a, h) => a + (Number(h.amount_percentage) || 0), 0) * 100).toFixed(3),
+        exited: L.filter((h) => !Number(h.amount_percentage) && Number(h.sell_volume_cur) > 0).length,
+        bought_usd: Math.round(L.reduce((a, h) => a + (Number(h.buy_volume_cur) || 0), 0)),
+        sold_usd: Math.round(L.reduce((a, h) => a + (Number(h.sell_volume_cur) || 0), 0)),
+        sold_last_15m: L.filter((h) => Number(h.sell_volume_cur) > 0 && now - Number(h.last_active_timestamp) < 900).length,
+      };
+    } catch {
+      return null;
+    }
+  };
+  return { smart: await one("smart_degen"), bundlers: await one("bundler"), kols: await one("renowned") };
+}

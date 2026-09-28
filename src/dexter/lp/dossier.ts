@@ -1,4 +1,4 @@
-import { gmgnSnapshot, tokenInfo } from "../feeds/gmgn";
+import { gmgnCohorts, gmgnSnapshot, tokenInfo, type Cohort } from "../feeds/gmgn";
 import { rpc } from "../rpc";
 import { get as blGet, screen as blScreen } from "./blacklist";
 import { describe, loadingScore } from "./loading";
@@ -38,6 +38,8 @@ export interface Dossier {
   flow_2h: Record<string, number | boolean> | null;
   // Same labelled flow over the window since the previous decision (exit checks): signals match the decision cadence.
   flow_recent?: Record<string, number | boolean> | null;
+  // GMGN's labelled cohorts (smart money, bundlers, KOLs): holding % of supply, USD bought/sold, sold out (checks only).
+  gmgn_cohorts?: Record<"smart" | "bundlers" | "kols", Cohort | null> | null;
   callouts: { c24: number; c72: number; x_callers_24h: number; truncated: boolean } | null;
   age_h: number | null;
   top10: { owner: string; ui: number; account?: string }[];
@@ -161,7 +163,7 @@ function labelFlow(flows: Flows, pool: string, top10: { owner: string }[], creat
 }
 
 /** `recentFrom`: also label the flow since that time (the previous decision), as `flow_recent`. */
-export async function buildDossier(x: Pool, f: Features, score: number, opts: { recentFrom?: number; entryHolders?: string[] } = {}): Promise<Dossier> {
+export async function buildDossier(x: Pool, f: Features, score: number, opts: { recentFrom?: number; entryHolders?: string[]; cohorts?: boolean } = {}): Promise<Dossier> {
   const missing: string[] = [];
   const now = Math.floor(Date.now() / 1000);
   const mint = x.token_x.address;
@@ -176,7 +178,7 @@ export async function buildDossier(x: Pool, f: Features, score: number, opts: { 
   // Token info first: gmgnSnapshot reads the same GMGN record, so it then comes from cache (two concurrent
   // gmgn-cli calls per coin tripped GMGN's rate limit in the first dry run).
   const info = await opt("token_info", tokenInfo(mint, "sol", 3600));
-  const [load, smart, gm, top10, flows, calls, recent] = await Promise.all([
+  const [load, smart, gm, top10, flows, calls, recent, cohorts] = await Promise.all([
     opt("loading", loadingScore(x.address, mint)),
     opt("smart_lps", presence()),
     opt("gmgn", gmgnSnapshot(mint)),
@@ -184,6 +186,7 @@ export async function buildDossier(x: Pool, f: Features, score: number, opts: { 
     opt("flow_2h", poolFlows(x.address, mint, now - 2 * 3600, now)),
     opt("callouts", callouts(mint)),
     opts.recentFrom ? opt("flow_recent", poolFlows(x.address, mint, opts.recentFrom, now, { full: true, maxPages: 5 })) : Promise.resolve(null),
+    opts.cohorts ? opt("gmgn_cohorts", gmgnCohorts(mint)) : Promise.resolve(null),
   ]);
   if (load === null && !missing.includes("loading")) missing.push("loading(no read)");
   if (calls === null && !missing.includes("callouts")) missing.push("callouts(unreachable)");
@@ -240,6 +243,7 @@ export async function buildDossier(x: Pool, f: Features, score: number, opts: { 
     blacklist: { veto: bl.veto, hits: bl.hits.length, bans: bl.hits.filter((h) => h.level === "ban").length },
     flow_2h: flow,
     ...(opts.recentFrom ? { flow_recent: flowRecent } : {}),
+    ...(opts.cohorts ? { gmgn_cohorts: cohorts } : {}),
     callouts: calls,
     age_h: info?.creation_timestamp ? +((now - info.creation_timestamp) / 3600).toFixed(1) : null,
     top10: top10 ?? [],
