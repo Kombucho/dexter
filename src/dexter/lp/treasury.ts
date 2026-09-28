@@ -6,6 +6,9 @@
  *              before anything is paid out again. Payouts under MIN_PAYOUT_SOL roll over to the next week.
  *   hot cap    if equity passes MAX_HOT_MULTIPLE × the funded amount, the excess goes to Pedro at once, any day,
  *              so the hot wallet never holds more than it needs.
+ *   compound   (Pedro, 28 Sep: "I don't want a salary out of it, I need it profitable over years") below
+ *              COMPOUND_UNTIL_SOL nothing is paid out: all profit is reinvested, and the hot cap is at least that
+ *              milestone. From the milestone on, the weekly payout (≥ SWEEP_SHARE) resumes, unless Pedro moves it.
  *   costs      infrastructure (Fly, OpenRouter/Jev, APIs) is booked daily against the bot's equity, so its
  *              reported performance is net of what it costs to run. Pedro pays the bills from his share.
  *   sizing     one position ≤ MAX_POSITION_SHARE of equity, ≤ MAX_OPEN open.
@@ -18,6 +21,7 @@ export const POLICY = {
   SETTLE_EVERY_S: Number(process.env.SETTLE_EVERY_DAYS ?? 7) * 86400,
   MIN_PAYOUT_SOL: 0.1,
   MAX_HOT_MULTIPLE: 2,
+  COMPOUND_UNTIL_SOL: Number(process.env.COMPOUND_UNTIL_SOL ?? 0),
   MAX_POSITION_SHARE: 0.1,
   MAX_OPEN: 8,
   DAILY_LOSS: 0.1,
@@ -91,7 +95,8 @@ export function settle(tr: Treasury, now: number): { paid: number } {
     tr.costs += cost;
     tr.lastCostBook = now;
   }
-  const cap = tr.funded * POLICY.MAX_HOT_MULTIPLE;
+  // After the milestone, 50% keeps compounding, so the cap must leave room to grow (2x the milestone).
+  const cap = Math.max(tr.funded * POLICY.MAX_HOT_MULTIPLE, POLICY.COMPOUND_UNTIL_SOL * POLICY.MAX_HOT_MULTIPLE);
   if (tr.equity > cap) {
     const paid = +(tr.equity - cap).toFixed(6);
     tr.equity -= paid;
@@ -101,6 +106,13 @@ export function settle(tr: Treasury, now: number): { paid: number } {
     return { paid };
   }
   if (now - tr.lastSettle < POLICY.SETTLE_EVERY_S) return { paid: 0 };
+  if (tr.equity < POLICY.COMPOUND_UNTIL_SOL) {
+    // Compounding: everything stays in; the high-water mark follows equity so payouts later only count new profit.
+    tr.hwm = Math.max(tr.hwm, tr.equity);
+    tr.lastSettle = now;
+    tr.events.push({ t: now, ev: "settle", sol: 0, note: `compounding: ${tr.equity.toFixed(3)} of ${POLICY.COMPOUND_UNTIL_SOL} SOL, nothing paid` });
+    return { paid: 0 };
+  }
   const profit = tr.equity - tr.hwm;
   const due = profit * POLICY.SWEEP_SHARE;
   if (profit <= 0 || due < POLICY.MIN_PAYOUT_SOL) {

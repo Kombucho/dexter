@@ -10,6 +10,8 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   DEXTER_SERVICES = "paper,notify,runner"
   LIVE = "1"
   DEXTER_BOT_KEYFILE = "/app/data/secrets/bot-wallet.json"
+  # Pedro, 28 Sep: reinvest everything until the bot reaches 10 SOL, then weekly payouts (≥50%) resume.
+  COMPOUND_UNTIL_SOL = "10"
 
 [[mounts]]
   source = "dexter_data"

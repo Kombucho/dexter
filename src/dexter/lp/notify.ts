@@ -77,6 +77,13 @@ export function summary(): string {
     );
     const sorted = [...c24].sort((a, b) => (b.pnl ?? 0) - (a.pnl ?? 0));
     if (sorted.length) lines.push(`best ${sorted[0].name} ${sol(sorted[0].pnl)} · worst ${sorted.at(-1)!.name} ${sol(sorted.at(-1)!.pnl)} (${sorted.at(-1)!.exitReason})`);
+    // The economics model's three numbers: deployed SOL, r (24h return on deployed SOL), and the tail.
+    const deployed = live.open.reduce((a, p) => a + p.size, 0);
+    const r = deployed > 0 ? ((pnl24 + unreal) / deployed) * 100 : null;
+    const worstPct = c24.length ? Math.min(...c24.map((p) => ((p.pnl ?? 0) / (p.size ?? 1)) * 100)) : null;
+    lines.push(`model: deployed ${deployed.toFixed(2)} SOL · r ${r === null ? "?" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}%`}/day (base 0.30) · worst position ${worstPct === null ? "–" : `${worstPct.toFixed(1)}%`}`);
+    const goal = Number(process.env.COMPOUND_UNTIL_SOL ?? 0);
+    if (goal > 0 && t.equity < goal) lines.push(`🌱 compounding: ${t.equity.toFixed(3)} / ${goal} SOL (${((t.equity / goal) * 100).toFixed(0)}%), nothing paid out until then`);
     if (t.killed) lines.push("⛔ KILL SWITCH active: waiting for you");
     else if (t.pausedUntil > Date.now() / 1000) lines.push("⏸ paused by the daily stop");
   }
