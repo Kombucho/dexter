@@ -48,15 +48,42 @@ const sol = (x: unknown) => (typeof x === "number" ? `${x >= 0 ? "+" : ""}${x.to
 
 /** One Telegram line per log event worth Pedro's attention, or null. */
 function format(e: Record<string, unknown>, src: string): string | null {
-  // Pedro, 28 Sep: "ping me only the daily report with highlights, not every position". The only immediate
-  // messages are the ones that mean the bot stopped trading and needs him: treasury stops (kill switch comes
-  // from the ALERT file). Everything else lands in the daily report.
+  // Pedro, 28 Sep (later): "ping me with updates on my positions". With conviction mode there are only 2-3 big
+  // positions, so every LIVE open, close and lower-bin conviction verdict is sent, plus a snapshot of all open
+  // positions every SNAPSHOT_EVERY_H hours. Paper stays in the daily report.
   e.variant ??= src.startsWith("live_dry") ? "live-dry" : src.startsWith("live") ? "LIVE" : "paper";
-  if (e.ev === "treasury" && e.variant === "LIVE") return `⚠️ LIVE treasury stop: ${(e.last as { note?: string } | undefined)?.note ?? e.action}. All positions closed, paused 24h.`;
-  return null;
+  if (e.variant !== "LIVE") return null;
+  switch (e.ev) {
+    case "treasury":
+      return `⚠️ LIVE treasury stop: ${(e.last as { note?: string } | undefined)?.note ?? e.action}. All positions closed, paused 24h.`;
+    case "open":
+      return `🟢 Opened ${e.name} · ${typeof e.size === "number" ? e.size.toFixed(2) : "?"} SOL · mcap $${typeof e.mcap === "number" ? Math.round(e.mcap / 1000) : "?"}k · base fee ${e.base_fee ?? "?"}%${e.sig ? `\nhttps://solscan.io/tx/${e.sig}` : ""}`;
+    case "close":
+      return `${typeof e.pnl === "number" && e.pnl >= 0 ? "✅" : "🔻"} Closed ${e.name} ${sol(e.pnl)} · ${e.reason} · held ${e.held_h ?? "?"}h`;
+    case "conviction_check": {
+      const pos = (e.position ?? {}) as { price_vs_entry?: number; value_vs_size?: number };
+      return `🔍 ${e.name} in the lower bins (price ${pos.price_vs_entry ?? "?"}× entry, value ${pos.value_vs_size ?? "?"}× size): Jev says ${String(e.verdict).toUpperCase()} (P cut ${typeof e.p_cut === "number" ? e.p_cut.toFixed(2) : "?"})`;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Every open LIVE position in one message: size, value, fees, price vs entry, time held. */
+export function snapshot(): string | null {
+  const live = readJson<{ open: { name: string; size: number; value: number; fees: number; entry: number; opened: number; conv?: { wasLow?: boolean; lastPCut?: number | null } }[]; treasury: { equity: number } }>(path.join(DIR, "live_state.json"));
+  if (!live || !live.open.length) return null;
+  const now = Date.now() / 1000;
+  const lines = [`📍 Positions · equity ${live.treasury.equity.toFixed(3)} SOL`];
+  for (const p of live.open) {
+    const pnl = p.value - p.size;
+    lines.push(`${pnl >= 0 ? "🟩" : "🟥"} ${p.name} ${p.size.toFixed(2)} SOL · ${sol(pnl)} (${((pnl / p.size) * 100).toFixed(1)}%) · fees ${(p.fees ?? 0).toFixed(4)} · ${((now - p.opened) / 3600).toFixed(1)}h${p.conv?.wasLow ? ` · dipped, last P cut ${p.conv.lastPCut?.toFixed(2) ?? "–"}` : ""}`);
+  }
+  return lines.join("\n");
 }
 
 type Closed = { variant?: string; name?: string; pnl?: number; closed?: number; exitReason?: string; size?: number };
+const SNAPSHOT_EVERY_H = Number(process.env.SNAPSHOT_EVERY_H ?? 4);
 const readJson = <T>(f: string): T | null => (existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : null);
 
 /** The daily report: LIVE first (equity, 24h result, best/worst, payouts, stops), then the paper leaderboard. */
@@ -109,7 +136,7 @@ export function summary(): string {
 }
 
 async function watch() {
-  type Off = { bytes: Record<string, number>; alerts: string[]; summaryDay: string };
+  type Off = { bytes: Record<string, number>; alerts: string[]; summaryDay: string; lastSnap?: number };
   const off: Off = existsSync(OFFSET) ? JSON.parse(readFileSync(OFFSET, "utf8")) : { bytes: {}, alerts: [], summaryDay: "" };
   if (typeof (off as unknown as { bytes: unknown }).bytes === "number") off.bytes = { "paper_log.jsonl": (off as unknown as { bytes: number }).bytes }; // old format
   off.alerts ??= [];
@@ -145,6 +172,11 @@ async function watch() {
       }
       const now = new Date();
       const today = now.toISOString().slice(0, 10);
+      if (Date.now() - (off.lastSnap ?? 0) >= SNAPSHOT_EVERY_H * 3.6e6) {
+        const snap = snapshot();
+        if (snap) await send(snap);
+        off.lastSnap = Date.now();
+      }
       if (now.getUTCHours() === SUMMARY_HOUR_UTC && off.summaryDay !== today) {
         await send(summary());
         off.summaryDay = today;
@@ -160,6 +192,7 @@ async function watch() {
 if (process.argv[1]?.endsWith("notify.ts")) {
   if (process.argv.includes("chat-id")) chatId();
   else if (process.argv.includes("summary")) send(summary());
+  else if (process.argv.includes("snapshot")) send(snapshot() ?? "no open positions");
   else if (process.argv.includes("test")) send("✅ Dexter notifier connected.");
   else watch();
 }
