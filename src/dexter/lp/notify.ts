@@ -48,47 +48,55 @@ const sol = (x: unknown) => (typeof x === "number" ? `${x >= 0 ? "+" : ""}${x.to
 
 /** One Telegram line per log event worth Pedro's attention, or null. */
 function format(e: Record<string, unknown>, src: string): string | null {
-  // Live lines carry no variant; label them by log so Pedro always sees paper vs LIVE.
+  // Pedro, 28 Sep: "ping me only the daily report with highlights, not every position". The only immediate
+  // messages are the ones that mean the bot stopped trading and needs him: treasury stops (kill switch comes
+  // from the ALERT file). Everything else lands in the daily report.
   e.variant ??= src.startsWith("live_dry") ? "live-dry" : src.startsWith("live") ? "LIVE" : "paper";
-  switch (e.ev) {
-    case "ALERT":
-      return null; // sent from the ALERT_*.json file itself, with its details
-    case "treasury":
-      return `⚠️ Treasury stop (${e.variant}): ${(e.last as { note?: string } | undefined)?.note ?? e.action}. All positions closed.`;
-    case "payout":
-      return `💸 Payout (${e.variant}): ${sol(e.sol)} to Pedro · equity now ${typeof e.equity === "number" ? e.equity.toFixed(3) : "?"} SOL${e.sig ? `\nhttps://solscan.io/tx/${e.sig}` : ""}`;
-    case "payout_booked_only":
-      return `💸 Payout booked (${e.variant}, no transfer): ${sol(e.sol)}`;
-    case "postmortem":
-      return `🔎 Post-mortem ${String(e.id).split(":").slice(0, 2).join(":")}: cause ${e.cause ?? "?"}, avoidable ${typeof e.avoidable === "number" ? `${Math.round(e.avoidable * 100)}%` : "?"} (${e.trigger})`;
-    case "open":
-      // Every LIVE open (Pedro wants to see each one); paper opens stay quiet.
-      return e.variant === "LIVE" ? `🟢 LIVE opened ${e.name} · ${typeof e.size === "number" ? e.size.toFixed(3) : "?"} SOL · mcap $${typeof e.mcap === "number" ? Math.round(e.mcap / 1000) : "?"}k${e.sig ? `\nhttps://solscan.io/tx/${e.sig}` : ""}` : null;
-    case "close":
-      if (e.variant === "LIVE") return `${typeof e.pnl === "number" && e.pnl >= 0 ? "✅" : "🔻"} LIVE closed ${e.name} at ${sol(e.pnl)} (${e.reason}, ${e.held_h ?? "?"}h)`;
-      return typeof e.pnl === "number" && e.pnl <= -0.15 ? `📉 ${e.variant} closed ${e.name} at ${sol(e.pnl)} (${e.reason}, ${e.held_h}h)` : null;
-    default:
-      return null;
-  }
+  if (e.ev === "treasury" && e.variant === "LIVE") return `⚠️ LIVE treasury stop: ${(e.last as { note?: string } | undefined)?.note ?? e.action}. All positions closed, paused 24h.`;
+  return null;
 }
 
+type Closed = { variant?: string; name?: string; pnl?: number; closed?: number; exitReason?: string; size?: number };
+const readJson = <T>(f: string): T | null => (existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : null);
+
+/** The daily report: LIVE first (equity, 24h result, best/worst, payouts, stops), then the paper leaderboard. */
 export function summary(): string {
-  if (!existsSync(STATE)) return "Dexter: no paper state yet.";
-  const st = JSON.parse(readFileSync(STATE, "utf8")) as {
-    open: { variant: string; value: number; fees: number; size: number }[];
-    closed: { variant: string; pnl?: number; closed?: number }[];
-    treasury?: Record<string, { equity: number; swept: number; hwm: number; costs: number; killed: boolean; pausedUntil: number }>;
-  };
   const day = Date.now() / 1000 - 86400;
-  const lines = ["📊 Dexter daily (paper)"];
-  for (const [v, t] of Object.entries(st.treasury ?? {})) {
-    const open = st.open.filter((p) => p.variant === v);
-    const unreal = open.reduce((a, p) => a + p.value + p.fees - p.size, 0);
-    const c24 = st.closed.filter((p) => p.variant === v && (p.closed ?? 0) > day);
-    const wins = c24.filter((p) => (p.pnl ?? 0) > 0).length;
+  const lines = [`📊 Dexter daily · ${new Date().toISOString().slice(0, 10)}`];
+  const live = readJson<{ open: { name: string; size: number; value: number; locked: number }[]; closed: Closed[]; treasury: { equity: number; swept: number; hwm: number; costs: number; killed: boolean; pausedUntil: number; funded?: number } }>(path.join(DIR, "live_state.json"));
+  if (live) {
+    const t = live.treasury;
+    const c24 = live.closed.filter((p) => (p.closed ?? 0) > day);
+    const pnl24 = c24.reduce((a, p) => a + (p.pnl ?? 0), 0);
+    const unreal = live.open.reduce((a, p) => a + p.value - p.locked, 0);
+    const funded = t.funded ?? t.hwm;
+    const total = t.equity + t.swept - funded;
     lines.push(
-      `${v}: equity ${t.equity.toFixed(3)} (${unreal >= 0 ? "+" : ""}${unreal.toFixed(3)} open, ${open.length} pos) · paid ${t.swept.toFixed(3)} · 24h ${c24.length} closed, ${c24.length ? Math.round((wins / c24.length) * 100) : 0}% won, ${sol(c24.reduce((a, p) => a + (p.pnl ?? 0), 0))}${t.killed ? " · KILLED" : ""}${t.pausedUntil > Date.now() / 1000 ? " · paused" : ""}`,
+      `\n🟢 LIVE · equity ${t.equity.toFixed(3)} SOL (${unreal >= 0 ? "+" : ""}${unreal.toFixed(3)} in ${live.open.length} open) · since start ${sol(total)} incl. ${t.swept.toFixed(3)} paid to you`,
+      `24h: ${c24.length} closed · ${c24.length ? Math.round((c24.filter((p) => (p.pnl ?? 0) > 0).length / c24.length) * 100) : 0}% green · ${sol(pnl24)}`,
     );
+    const sorted = [...c24].sort((a, b) => (b.pnl ?? 0) - (a.pnl ?? 0));
+    if (sorted.length) lines.push(`best ${sorted[0].name} ${sol(sorted[0].pnl)} · worst ${sorted.at(-1)!.name} ${sol(sorted.at(-1)!.pnl)} (${sorted.at(-1)!.exitReason})`);
+    if (t.killed) lines.push("⛔ KILL SWITCH active: waiting for you");
+    else if (t.pausedUntil > Date.now() / 1000) lines.push("⏸ paused by the daily stop");
+  }
+  // Post-mortems and payouts in the last 24h, from the logs.
+  const events = (f: string) => (existsSync(path.join(DIR, f)) ? readFileSync(path.join(DIR, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => (e.t as number) > day) : []);
+  const liveEv = events("live_log.jsonl");
+  const pays = liveEv.filter((e) => e.ev === "payout");
+  if (pays.length) lines.push(`💸 paid to you: ${pays.map((e) => sol(e.sol)).join(", ")}`);
+  const pms = [...liveEv, ...events("paper_log.jsonl")].filter((e) => e.ev === "postmortem");
+  if (pms.length) lines.push(`🔎 post-mortems: ${pms.map((e) => `${e.cause ?? "?"}${typeof e.avoidable === "number" ? ` (avoidable ${Math.round(e.avoidable * 100)}%)` : ""}`).join(", ")}`);
+  // Paper leaderboard: which brain would have done best.
+  const st = readJson<{ open: { variant: string; value: number; fees: number; size: number }[]; closed: Closed[]; treasury?: Record<string, { equity: number; swept: number }> }>(STATE);
+  if (st?.treasury) {
+    const rows = Object.entries(st.treasury).map(([v, t]) => {
+      const unreal = st.open.filter((p) => p.variant === v).reduce((a, p) => a + p.value + p.fees - p.size, 0);
+      const all = st.closed.filter((p) => p.variant === v);
+      return { v, total: t.equity + t.swept + unreal - 10, n: all.length, win: all.length ? all.filter((p) => (p.pnl ?? 0) > 0).length / all.length : 0 };
+    });
+    rows.sort((a, b) => b.total - a.total);
+    lines.push(`\n🧪 paper (10 SOL each): ${rows.map((r) => `${r.v} ${sol(r.total)} (${r.n}, ${Math.round(r.win * 100)}%)`).join(" · ")}`);
   }
   return lines.join("\n");
 }
