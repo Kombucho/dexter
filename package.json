@@ -43,7 +43,9 @@
     "lp:keepalive": "tsx --no-warnings --env-file=.env.local src/dexter/lp/keepalive.ts",
     "lp:runner": "tsx --no-warnings --env-file=.env.local src/dexter/lp/live/runner.ts",
     "lp:exitlab": "tsx --no-warnings --env-file=.env.local src/dexter/lp/exitlab.ts",
-    "lp:toplps": "tsx --no-warnings src/dexter/lp/smartlp.ts rank"
+    "lp:toplps": "tsx --no-warnings src/dexter/lp/smartlp.ts rank",
+    "lp:loading": "tsx --no-warnings --env-file=.env.local src/dexter/lp/loading.ts",
+    "lab:export-loading": "uv run -q --with scikit-learn --with pandas python src/dexter/lab/export_loading.py"
   },
   "dependencies": {
     "@browserbasehq/sdk": "^2.21.0",
