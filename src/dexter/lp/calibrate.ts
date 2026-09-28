@@ -62,11 +62,12 @@ async function setups(rs: Row[]) {
   const done = new Set(existsSync(OUT) ? readFileSync(OUT, "utf8").split("\n").slice(1).map((l) => l.split(",")[0]) : []);
   if (!existsSync(OUT)) writeFileSync(OUT, "key,pool,opened,n,wallets,hold_h,bins,bin_step,base_fee,pnl_pct,fee_pct,range_6h,change_24h,change_1h,vol_1h,vol_24h,vol_ratio,upper_wick_6h\n");
   let i = 0;
-  for (const [k, g] of byKey) {
-    if (done.has(k)) continue;
+  // 8 in flight: each setup is one slow API round trip; pacing in meteora.ts still spaces the starts.
+  const todo = [...byKey].filter(([k]) => !done.has(k));
+  const work = async ([k, g]: [string, Row[]]) => {
     const t = Math.floor(g[0].opened / 3600) * 3600;
     const cs = (await ohlcv(g[0].pool, "1h", t - 25 * 3600, t).catch(() => [])).filter((c) => c.timestamp < t && c.close > 0);
-    if (cs.length < 8) continue;
+    if (cs.length < 8) return;
     const last6 = cs.slice(-6);
     const closes6 = last6.map((c) => c.close);
     const vol24 = cs.slice(-24).reduce((s, c) => s + c.volume, 0);
@@ -83,8 +84,9 @@ async function setups(rs: Row[]) {
       (Math.max(...last6.map((c) => c.high)) / Math.max(...closes6)).toFixed(3),
     ].join(",");
     appendFileSync(OUT, line + "\n");
-    if (++i % 500 === 0) console.log(`  ${i}/${byKey.size} setups`);
-  }
+    if (++i % 500 === 0) console.log(`  ${i}/${todo.length} setups`);
+  };
+  for (let b = 0; b < todo.length; b += 8) await Promise.all(todo.slice(b, b + 8).map(work));
   console.log(`setups: ${byKey.size} pool-hours from ${rs.length} SOL-sided positions ≥${MIN_DEP} SOL`);
 }
 
