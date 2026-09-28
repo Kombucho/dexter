@@ -109,7 +109,21 @@ async function hourly(mint: string, from: number, to: number) {
   return out.filter((k) => k.c > 0 && !seen.has(k.t) && (seen.add(k.t), true)).sort((a, b) => a.t - b.t);
 }
 
+/** Graduation time per mint (universe 2), for the day-7 probe. */
+const gradT = new Map<string, number>();
+/** MIN_AGE_D: a coin still trading at MIN_AGE_D days is the only kind that can enter Pedro's universe, so one
+ *  kline probe at days MIN_AGE_D..MIN_AGE_D+4 after graduation decides whether the full scan is worth it. Dead
+ *  coins are written with zero windows (they contribute nothing either way), which is outcome-safe. */
+const MIN_AGE_D = Number(process.env.MIN_AGE_D ?? 0);
+
 async function scan(mint: string) {
+  const g = gradT.get(mint);
+  if (MIN_AGE_D && g) {
+    const a = g + MIN_AGE_D * 86400;
+    if (a > Date.now() / 1000 - 3600) return { mint, pool: "", hours: 0, events: [], windows: 0, windows_before_pump: 0, sample: [], probe: "too_young" };
+    const probe = await kline(mint, "1h", a, a + 96 * 3600).catch(() => null);
+    if (probe && !probe.length) return { mint, pool: "", hours: 0, events: [], windows: 0, windows_before_pump: 0, sample: [], probe: "dead_by_day" };
+  }
   const info = await tokenInfo(mint, "sol", 86400).catch(() => null);
   const pool = { id: (info as { biggest_pool_address?: string } | null)?.biggest_pool_address ?? "" };
   if (!info || !pool.id) return null;
@@ -163,6 +177,7 @@ async function scan(mint: string) {
   return {
     mint,
     pool: pool.id.replace("solana_", ""),
+    created_t: info.creation_timestamp ?? null,
     hours: rows.length,
     first_t: rows[0].t,
     events,
@@ -176,7 +191,9 @@ async function main() {
   const done = new Set(existsSync(OUT) ? readFileSync(OUT, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).mint) : []);
   let all0: string[];
   if (UNIVERSE) {
-    const list = readFileSync(path.join(process.cwd(), "data", "lab", UNIVERSE), "utf8").trim().split("\n").map((l) => JSON.parse(l).mint as string);
+    const rows = readFileSync(path.join(process.cwd(), "data", "lab", UNIVERSE), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { mint: string; t: number });
+    for (const r of rows) gradT.set(r.mint, r.t);
+    const list = rows.map((r) => r.mint);
     let r = 20260928;
     const rnd = () => ((r = (r * 1664525 + 1013904223) % 4294967296) / 4294967296);
     all0 = list.map((m) => [rnd(), m] as const).sort((a, b) => a[0] - b[0]).slice(0, SAMPLE).map((x) => x[1]);

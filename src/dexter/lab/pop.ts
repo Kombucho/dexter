@@ -15,6 +15,9 @@ import { loadCandles, type C } from "./candles";
  * Output: data/lab/pop.csv (one row per window) for lab/rounds.py.
  */
 const LAB = path.join(process.cwd(), "data", "lab");
+/** PEDRO'S UNIVERSE (28 Sep 2026): what he would actually trade, judged only with what is known at zone end.
+ *  age ≥ 7 days · market cap $300k-20M · ≥ $100k traded in the last 24h. Every round from here is scored inside it. */
+export const TRADEABLE = { minAgeH: 7 * 24, minMcap: 300_000, maxMcap: 20_000_000, minUsd24h: 100_000 };
 // Target and zone are parameters (Pedro, 28 Sep: ≥2x and longer horizons are fine targets too).
 const ZONE_H = Number(process.env.ZONE_H ?? 6);
 const H = Number(process.env.H ?? 6);
@@ -140,7 +143,7 @@ function features(cs: C[], i: number, mint: string, verifiedOnsets: number[]): R
 
 function main() {
   const coins = readFileSync(path.join(LAB, process.env.ZONES_OUT ?? "gt_zones.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  const lines = [["key", "mint", "zone_to", "y", "fwd", ...FEATS].join(",")];
+  const lines = [["key", "mint", "zone_to", "y", "fwd", "tradeable", ...FEATS].join(",")];
   let n = 0;
   let pos = 0;
   let dropped = 0;
@@ -185,7 +188,11 @@ function main() {
         y = -1;
       }
       const f = features(cs, i, c.mint, verified);
-      lines.push([`${c.mint}:${cs[i].t}`, c.mint, cs[i].t + 3600, y, fwd.toFixed(3), ...FEATS.map((k) => (f[k] === null || !Number.isFinite(f[k]!) ? "" : +f[k]!.toFixed(5)))].join(","));
+      // Age from the coin's creation (gt_zones created_t) when known, else from its first candle.
+      const ageH = (cs[i].t + 3600 - (c.created_t ?? cs[0].t)) / 3600;
+      const mcap = f.mcap_log === null ? null : 10 ** f.mcap_log;
+      const tradeable = ageH >= TRADEABLE.minAgeH && mcap !== null && mcap >= TRADEABLE.minMcap && mcap <= TRADEABLE.maxMcap && 10 ** (f.usd_24h_log ?? 0) - 1 >= TRADEABLE.minUsd24h ? 1 : 0;
+      lines.push([`${c.mint}:${cs[i].t}`, c.mint, cs[i].t + 3600, y, fwd.toFixed(3), tradeable, ...FEATS.map((k) => (f[k] === null || !Number.isFinite(f[k]!) ? "" : +f[k]!.toFixed(5)))].join(","));
       n++;
       if (y === 1) pos++;
     }

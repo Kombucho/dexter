@@ -24,7 +24,7 @@ from sklearn.impute import SimpleImputer
 
 LAB = os.path.join(os.getcwd(), "data", "lab")
 TOPS = [0.005, 0.01, 0.02, 0.05, 0.10]
-META = {"key", "mint", "zone_to", "y", "fwd"}
+META = {"key", "mint", "zone_to", "y", "fwd", "tradeable"}
 
 
 def load(pop, extra):
@@ -142,7 +142,9 @@ def main():
     df = load(a.pop, [x for x in a.extra.split(",") if x])
     cut = holdout_cut(df[df.y >= 0], a.pop)
     df = df[df.y >= 0] if a.unconfirmed == "exclude" else df.assign(y=df.y.clip(lower=0))
-    if a.universe:
+    if a.universe == "tradeable":  # Pedro's universe, decided at zone end (pop.ts TRADEABLE)
+        df = df[df.tradeable == 1]
+    elif a.universe:
         df = df.query(a.universe)
     feats = [c for c in df.columns if c not in META]
     if a.only:
