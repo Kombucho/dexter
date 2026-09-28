@@ -122,6 +122,7 @@ class Runner {
   owner: PublicKeyT | null;
   tickNo = 0;
   openMints: string[] = []; // tokens still inside positions: maintenance must not sell or burn them
+  orphanSeen = new Set<string>(); // untracked positions seen last tick
   pmQueue: { p: LivePos; trigger: string }[] = [];
 
   constructor() {
@@ -293,10 +294,15 @@ class Runner {
     // marking runs before opening), so it's closed now and its SOL comes back before equity is measured.
     if (!DRY) {
       const tracked = new Set(st.open.map((p) => p.position));
+      const seenNow = new Set<string>();
       for (const c of chain.filter((q) => !tracked.has(q.position))) {
+        seenNow.add(c.position);
+        // Only when seen on two consecutive ticks: a manual test round trip (~1 min) is never mistaken for an orphan.
+        if (!this.orphanSeen.has(c.position)) continue;
         log({ ev: "orphan_found", pool: c.pool, position: c.position, totalY: c.totalY, totalX: c.totalX });
         await this.closeStray(c.pool, c.position, null);
       }
+      this.orphanSeen = seenNow;
     }
     for (const p of st.open) {
       const x = pools.get(p.pool);
