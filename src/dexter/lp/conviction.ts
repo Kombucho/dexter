@@ -32,6 +32,9 @@ export const CONVICTION = {
   MAX_OPEN: 3,
   MAX_HOLD_H: 336, // hold engine: up to 14 days
   TAKE_PROFIT: 0.5, // Pedro: profit triggers at +50% at least
+  EXIT_MIN: 0.6, // in-profit signal exit: Jev P(exit) bar
+  EXIT_MIN_GAIN: 0.003, // "thin profit" floor: at least +0.3% so the close + swap back doesn't turn it into a loss
+  EXIT_CHECK_EVERY: 1, // ticks (5 min)
   LOW_RATIO: 0.8,
   // Out of range ABOVE (price rose past the top bin): the position is all SOL and earns nothing. After this long,
   // close it (nothing to swap, ~0.0003 SOL) and give the slot back to Jev, which may re-pick the same pool at the
@@ -65,8 +68,8 @@ function medians(ds: Dossier[]): Record<string, number> {
   return out;
 }
 
-export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null }
-export interface ConvState { baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
+export interface Baseline { t: number; holders: number | null; top10: { owner: string; ui: number }[]; smart: number | null; feeRate: number; c72: number | null; bundlerPct?: number | null; smartWallets?: number | null; flow?: Record<string, number | boolean> | null }
+export interface ConvState { lastExitCheckTick?: number; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
 
 const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
@@ -80,7 +83,33 @@ export const baselineOf = (d: Dossier, x: Pool): Baseline => ({
   smart: d.smart_lps,
   feeRate: feeRate30m(x),
   c72: d.callouts?.c72 ?? null,
+  bundlerPct: (d.holders?.bundler_pct as number | null) ?? null,
+  smartWallets: (d.holders?.smart_wallets as number | null) ?? null,
+  flow: d.flow_2h,
 });
+
+/** What changed since entry: the evidence for both the lower-bin cut and the in-profit exit. */
+function sinceEntry(d: Dossier, b: Baseline | null, x: Pool, hours: number) {
+  if (!b) return null;
+  const top10Now = new Map(d.top10.map((h) => [h.owner, h.ui]));
+  const top10Entry = b.top10.reduce((a, h) => a + h.ui, 0);
+  return {
+    hours_since_entry: +hours.toFixed(1),
+    holders_change_pct: b.holders && d.holders?.count ? +(((Number(d.holders.count) - b.holders) / b.holders) * 100).toFixed(1) : null,
+    entry_top10_balance_change_pct: b.top10.length ? +(((b.top10.reduce((a, h) => a + (top10Now.get(h.owner) ?? 0), 0) - top10Entry) / Math.max(1, top10Entry)) * 100).toFixed(1) : null,
+    smart_lps_entry: b.smart,
+    smart_lps_now: d.smart_lps,
+    smart_wallets_entry: b.smartWallets ?? null,
+    smart_wallets_now: (d.holders?.smart_wallets as number | null) ?? null,
+    bundler_pct_entry: b.bundlerPct ?? null,
+    bundler_pct_now: (d.holders?.bundler_pct as number | null) ?? null,
+    flow_2h_entry: b.flow ?? null,
+    flow_2h_now: d.flow_2h,
+    fee_rate_vs_entry: b.feeRate > 0 ? +(feeRate30m(x) / b.feeRate).toFixed(2) : null,
+    callouts_72h_entry: b.c72,
+    callouts_72h_now: d.callouts?.c72 ?? null,
+  };
+}
 
 /**
  * Jev picks one pool (or none) from full dossiers. With `setups` (LP_SETUPS=1), Jev then picks the SETUP for that
@@ -163,19 +192,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     conv.checks++;
     const d = await buildDossier(m.x, await features(m.x), 0);
     const b = conv.baseline;
-    const top10Now = new Map(d.top10.map((h) => [h.owner, h.ui]));
-    const since = b
-      ? {
-          hours_since_entry: +m.hours.toFixed(1),
-          holders_change_pct: b.holders && d.holders?.count ? +(((Number(d.holders.count) - b.holders) / b.holders) * 100).toFixed(1) : null,
-          entry_top10_balance_change_pct: b.top10.length ? +(((b.top10.reduce((a, h) => a + (top10Now.get(h.owner) ?? 0), 0) - b.top10.reduce((a, h) => a + h.ui, 0)) / Math.max(1, b.top10.reduce((a, h) => a + h.ui, 0))) * 100).toFixed(1) : null,
-          smart_lps_entry: b.smart,
-          smart_lps_now: d.smart_lps,
-          fee_rate_vs_entry: b.feeRate > 0 ? +(feeRate30m(m.x) / b.feeRate).toFixed(2) : null,
-          callouts_72h_entry: b.c72,
-          callouts_72h_now: d.callouts?.c72 ?? null,
-        }
-      : null;
+    const since = sinceEntry(d, b, m.x, m.hours);
     const position = { name: p.name, price_vs_entry: +ratio.toFixed(3), lowest_vs_entry: +conv.minRatio.toFixed(3), value_vs_size: +(m.valueWithFees / p.size).toFixed(3), range_bottom_vs_entry: +((1 + p.binStep / 1e4) ** -bins).toFixed(3), checks_so_far: conv.checks };
     const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, since_entry: since, dossier_now: compact(d) }, {
       cut: {
@@ -195,6 +212,25 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
   // Hold engine: no momentum stop (a quiet pool is not a reason to leave a conviction hold).
   const gain = m.valueWithFees - p.size;
   const peakGain = p.peakValue - p.size;
+  // EXIT ON SIGNALS (Pedro, 28 Sep: "TP shouldn't be only at 50%: if signals to go out arrive, like bundlers not
+  // pushing, smart money exiting and any other relevant signal, we out even if profit is thin"). While the position is
+  // in profit, every EXIT_CHECK_EVERY ticks Jev reads the same pool/wallet evidence (since-entry deltas) and decides
+  // whether the move is over; at P(exit) ≥ EXIT_MIN it closes with whatever profit there is.
+  if (gain > CONVICTION.EXIT_MIN_GAIN * p.size && m.tickNo - (conv.lastExitCheckTick ?? -1e9) >= CONVICTION.EXIT_CHECK_EVERY) {
+    conv.lastExitCheckTick = m.tickNo;
+    const d = await buildDossier(m.x, await features(m.x), 0);
+    const since = sinceEntry(d, conv.baseline, m.x, m.hours);
+    const position = { name: p.name, setup: p.setup ?? null, gain_pct: +((gain / p.size) * 100).toFixed(2), peak_gain_pct: +((peakGain / p.size) * 100).toFixed(2), price_vs_entry: +ratio.toFixed(3) };
+    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, since_entry: since, dossier_now: compact(d) }, {
+      exit: {
+        type: "noul",
+        instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Signals: bundlers/bots no longer pushing (bundler share falling, buy flow drying up), smart money exiting (smart wallets or smart LPs fewer than at entry, top holders reducing), sellers overtaking buyers in the 2h flow, fee flow fading, holders falling, attention/callouts dying. Hold if the drivers are intact.",
+      },
+    });
+    const pExit = j?.answers.exit?.noul ?? null;
+    log({ ev: "exit_check", id: p.id, name: p.name, p_exit: pExit, verdict: pExit !== null && pExit >= CONVICTION.EXIT_MIN ? "exit" : "hold", position, since_entry: since, cost: j?.usage?.cost ?? null });
+    if (pExit !== null && pExit >= CONVICTION.EXIT_MIN) return `signal_exit_${pExit.toFixed(2)}`;
+  }
   // PULLBACK setup exit (lp/setups.ts): the cheap tokens bought on the dip sold back up: armed once the position is
   // ≥ +minGain and price is back near the top of the range, then trails (keeps `keep` of the peak gain).
   const su = p.setup ? SETUPS[p.setup] : null;
