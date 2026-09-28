@@ -10,8 +10,9 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   DEXTER_SERVICES = "paper,notify,runner"
   LIVE = "1"
   DEXTER_BOT_KEYFILE = "/app/data/secrets/bot-wallet.json"
-  # Pedro, 28 Sep: reinvest everything until the bot reaches 10 SOL, then weekly payouts (≥50%) resume.
-  COMPOUND_UNTIL_SOL = "10"
+  # Payouts: weekly, 50% of profit above the high-water mark (Pedro, 28 Sep: back from compounding mode).
+  # Compounding mode stays available: set COMPOUND_UNTIL_SOL = "<milestone>" to reinvest everything until then.
+  COMPOUND_UNTIL_SOL = "0"
 
 [[mounts]]
   source = "dexter_data"
