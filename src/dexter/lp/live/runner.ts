@@ -1,4 +1,4 @@
-import { appendFileSync, unlinkSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, unlinkSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Keypair as KeypairT, PublicKey as PublicKeyT } from "@solana/web3.js";
@@ -707,6 +707,36 @@ class Runner {
       try {
         unlinkSync(reqFile);
       } catch {}
+    }
+    // POST-MORTEM RE-RUNS (data/lp/RERUN_POSTMORTEM.json: {"ids": [closed ids], "lastTry"?: unix s}): for post-mortems that
+    // read no pool transactions (28 Sep: swordcat's ran while Helius was out of credits; public RPC lacks
+    // getTransactionsForAddress). Tried at most hourly, only while Helius answers; the old verdict is kept as .v1.json.
+    // Ids whose re-run still reads 0 txs stay in the file for the next try.
+    const rerunFile = path.join(DIR, "RERUN_POSTMORTEM.json");
+    if (!DRY && existsSync(rerunFile) && rpc.exhaustedUntil < Date.now()) {
+      const rq = JSON.parse(readFileSync(rerunFile, "utf8")) as { ids: string[]; lastTry?: number };
+      if (now - (rq.lastTry ?? 0) >= 3600) {
+        const left: string[] = [];
+        for (const id of rq.ids) {
+          const p = st.closed.find((q) => q.id === id);
+          if (!p) continue;
+          const f = path.join(DIR, "postmortems", `${id.replace(/[:/]/g, "_")}.json`);
+          const v1 = f.replace(/\.json$/, ".v1.json");
+          if (existsSync(f) && !existsSync(v1)) renameSync(f, v1);
+          else if (existsSync(f)) unlinkSync(f);
+          const pm = (await investigate({ id: p.id, pool: p.pool, mint: p.mint, name: p.name, opened: p.opened, closed: p.closed!, pnl: p.pnl!, size: p.size, exitReason: p.exitReason!, holdersAtEntry: p.holders }, "rerun_with_pool_txs").catch((e) => ({ error: (e as Error).message }))) as { verdict?: { cause?: string; avoidable?: number }; crash?: { pool_txs_read?: number }; error?: string };
+          const txs = pm.crash?.pool_txs_read ?? 0;
+          if (!txs) {
+            left.push(id);
+            if (existsSync(f)) unlinkSync(f);
+            if (existsSync(v1)) renameSync(v1, f); // keep the old verdict in place until a real one exists
+          }
+          log({ ev: "postmortem_rerun", id, ok: txs > 0, pool_txs_read: txs, cause: pm.verdict?.cause ?? null, avoidable: pm.verdict?.avoidable ?? null, err: pm.error });
+          if (txs) log({ ev: "postmortem", id, trigger: "rerun_with_pool_txs", cause: pm.verdict?.cause ?? null, avoidable: pm.verdict?.avoidable ?? null });
+        }
+        if (left.length) writeFileSync(rerunFile, JSON.stringify({ ids: left, lastTry: now }));
+        else unlinkSync(rerunFile);
+      }
     }
     // Post-mortems (one per pool per tick).
     const seen = new Set<string>();
