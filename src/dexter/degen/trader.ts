@@ -267,11 +267,14 @@ async function scan(st: State, p: Params) {
       smart_money_holders: num(t.smart_degen_count), kol_holders: num(t.renowned_count), gmgn_hot_level: num(t.hot_level), visitors: num(t.visiting_count), gmgn_signals: sigC.get(t.address) ?? 0, hot_search_rank: hotR.get(t.address) ?? null,
       has_twitter: !!t.twitter_username, twitter_reused_by_tokens: num(t.twitter_dup), ath_mcap: Math.round(num(t.history_highest_market_cap)), pump_fun: pb,
     };
-    const j = await jevAsk("Dexter degen ape", {
-      question: "Dexter is a fast memecoin spot trader (paper). Should it ape this token NOW? The trade: buy with SOL, sell part at +TP1 to take the initial stake out, trail the rest; stop-loss below; time stop if it goes nowhere.",
+    // Pedro, 29 Sep: Jev's question must fit the PULLBACK setup the chart rules now select. The old reference told Jev
+    // to want momentum and called "first red after a vertical run" a warning: exactly what the pullback rules pick.
+    const j = await jevAsk("Dexter degen pullback", {
+      question: "Dexter is a fast memecoin spot trader (paper). It only buys hot coins on a PULLBACK: the coin ran, then cooled (1m RSI 30-55, price near the middle Bollinger band, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest with no time limit; stop-loss below; time stop if it goes nowhere.",
       exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
-      reference: "Most trending memecoins give back their move within hours. Ape only when momentum, buzz and holder quality line up and the chart isn't already exhausted (RSI stretched, far above VWAP, first red after a vertical run). Dev sold out, heavy bundling, recycled Twitter accounts and a big gap to ATH after a dump are warning signs.",
-    }, { ape: { type: "noul", instructions: `Will this trade reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}% within ${p.exits.time_stop_min} minutes?` } }).catch(() => null);
+      setup: { pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), rsi14: c.rsi14, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
+      reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it.",
+    }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}% within ${p.exits.time_stop_min} minutes?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
     const bar = apeBar(p.exits, p.jev_margin);
     log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, bar: +bar.toFixed(3), score, facts, chart: c });
