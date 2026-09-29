@@ -64,8 +64,8 @@ export const DEFAULTS = {
   jev_margin: 0,
   filters: { min_liq: 5000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
   // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
-  // band". Buy the pullback on a hot coin, never the top: RSI 30-50, Bollinger %B mid-band, 10%+ off the recent high and ATH.
-  chart: { min_rsi: 30, max_rsi: 50, min_pctb: 0.2, max_pctb: 0.65, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
+  // band" (then: "RSI 55 or less is fine if the coin is vetted and the mid-band is good"). Buy the pullback, never the top: RSI 30-55, Bollinger %B mid-band, 10%+ off the recent high and ATH.
+  chart: { min_rsi: 30, max_rsi: 55, min_pctb: 0.2, max_pctb: 0.65, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
   exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.3, time_stop_min: 30, time_stop_min_gain: 0.05, max_hold_min: 180 },
   dip: {
     min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
