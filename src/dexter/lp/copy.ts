@@ -220,7 +220,8 @@ export async function rankWallets(file = path.join(DIR, "positions.jsonl")) {
   const by = new Map<string, Row[]>();
   for (const r of rows) if (r.opened >= end - RANK.WINDOW_D * 86400) (by.get(r.owner) ?? by.set(r.owner, []).get(r.owner)!).push(r);
   const dropped = new Set(Object.keys(existsSync(DROPPED) ? JSON.parse(readFileSync(DROPPED, "utf8")) : {}));
-  const out: { owner: string; n: number; roi: number; hold_h: number; fast_share: number; recent: number }[] = [];
+  const out: { owner: string; n: number; roi: number; median: number; win: number; hold_h: number; fast_share: number; recent: number }[] = [];
+  const rets = new Map<string, number[]>();
   for (const [owner, rs] of by) {
     if (rs.length < RANK.MIN_N || dropped.has(owner) || blGet(owner)?.level === "ban") continue;
     const holds = rs.map((r) => r.hold_h).sort((a, b) => a - b);
@@ -228,11 +229,19 @@ export async function rankWallets(file = path.join(DIR, "positions.jsonl")) {
     const fast = holds.filter((h) => h < RANK.FAST_H).length / holds.length;
     const recent = rs.filter((r) => r.opened >= end - 7 * 86400).length;
     if (recent < RANK.MIN_RECENT || med < RANK.MIN_MEDIAN_H || fast > RANK.MAX_FAST_SHARE) continue;
-    const roi = rs.reduce((a, r) => a + Math.min(5, Math.max(-1, r.pnl_sol! / r.dep_sol)), 0) / rs.length;
-    out.push({ owner, n: rs.length, roi: +roi.toFixed(4), hold_h: +med.toFixed(3), fast_share: +fast.toFixed(2), recent });
+    const r = rs.map((x) => Math.min(5, Math.max(-1, x.pnl_sol! / x.dep_sol))).sort((a, b) => a - b);
+    const roi = r.reduce((a, b) => a + b, 0) / r.length;
+    rets.set(owner, r);
+    out.push({ owner, n: rs.length, roi: +roi.toFixed(4), median: +r[Math.floor(r.length / 2)].toFixed(4), win: +(r.filter((x) => x > 0).length / r.length).toFixed(3), hold_h: +med.toFixed(3), fast_share: +fast.toFixed(2), recent });
   }
   out.sort((a, b) => b.roi - a.roi);
-  const list = { ranked: new Date().toISOString().slice(0, 10), harvest_until: new Date(end * 1000).toISOString().slice(0, 16), window_days: RANK.WINDOW_D, wallets: out.slice(0, RANK.TOP) };
+  const top = out.slice(0, RANK.TOP);
+  // BASE RATES of the list (Jev's reference: its first answers sat at ~0.3 for everything without one).
+  const all = top.flatMap((w) => rets.get(w.owner)!).sort((a, b) => a - b);
+  const base = all.length
+    ? { positions: all.length, win: +(all.filter((x) => x > 0).length / all.length).toFixed(3), median: +all[Math.floor(all.length / 2)].toFixed(4), mean: +(all.reduce((a, b) => a + b, 0) / all.length).toFixed(4), share_ge_20pct: +(all.filter((x) => x >= 0.2).length / all.length).toFixed(3), share_le_minus15pct: +(all.filter((x) => x <= -0.15).length / all.length).toFixed(3) }
+    : null;
+  const list = { ranked: new Date().toISOString().slice(0, 10), harvest_until: new Date(end * 1000).toISOString().slice(0, 16), window_days: RANK.WINDOW_D, base, wallets: top };
   writeFileSync(LIVE_WALLETS, JSON.stringify(list, null, 1));
   return list;
 }
@@ -244,6 +253,12 @@ export function walletStats(w: string): Record<string, number> | null {
   if (!row) return null;
   const { owner: _o, ...rest } = row;
   return rest;
+}
+
+/** Base rates of the current list (win share, median/mean return per fast position, tails). */
+export function listBase(): Record<string, number> | null {
+  const f = existsSync(LIVE_WALLETS) ? LIVE_WALLETS : WALLETS;
+  return (JSON.parse(readFileSync(f, "utf8")) as { base?: Record<string, number> }).base ?? null;
 }
 
 /** Wallets to follow now: the volume's daily list (else the committed one), minus dropped and banned wallets. */

@@ -18,7 +18,7 @@ import { rpc } from "../../rpc";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, insiderSold, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
 import { add as blAdd } from "../blacklist";
-import { copyWallets, detail as copyDetail, num, openPools, rankWallets, transferCheck, walletStats, WSOL_MINT, type OpenPool } from "../copy";
+import { copyWallets, detail as copyDetail, listBase, num, openPools, rankWallets, transferCheck, walletStats, WSOL_MINT, type OpenPool } from "../copy";
 import { tokenInfo } from "../../feeds/gmgn";
 import { jevAsk, topHolderBalances } from "../dossier";
 import { dump2h } from "../dump2h";
@@ -630,6 +630,13 @@ class Runner {
     const ours = st.closed.filter((q) => q.copy?.wallet === w);
     const jevState = {
       question: "A wallet on our copy list (fast memecoin LPs who kept winning out of sample) just opened this Meteora DLMM position. Copying = the same bins, ~10% of our equity, exit when they exit (2h cap, -40% stop). Round-trip cost ~1-2% (swaps + fees).",
+      // Reference (29 Sep: Jev answered ~0.3 to everything without one): what a TYPICAL copy from this list does.
+      reference: {
+        list_base_rates: listBase(),
+        meaning: "list_base_rates are the fast positions (held <= 3h) of all wallets on the list over the last 21 days: win = share that ended above 0, median/mean = return per position (fees included, before our copy costs), share_ge_20pct / share_le_minus15pct = the tails. Out of sample, the top fifth of such wallets kept making ~+1.4%/position with ~69% winners.",
+        our_costs: "~1-2% of the position per round trip; a copy of a median position nets roughly median - 1.5%.",
+        how_to_answer: "Start from the list's win rate as the prior for 'profitable before costs', then move it up or down for THIS wallet (its own win/median vs the list), THIS position and pool (fees, size vs TVL, how late we are) and the 2h dump read. Only answer far below the prior with a concrete reason.",
+      },
       wallet: { record_21d: walletStats(w), our_copies: ours.length ? { n: ours.length, mean_ret: +(ours.reduce((a, q) => a + (q.pnl ?? 0) / q.size, 0) / ours.length).toFixed(4), their_mean_ret: +(ours.reduce((a, q) => a + (q.copy?.theirPnlPct ?? 0), 0) / ours.length).toFixed(4) } : null },
       their_position: { sol: +theirSol.toFixed(3), usd: Math.round(theirUsd), share_of_pool_tvl: x.tvl > 0 ? +(theirUsd / x.tvl).toFixed(3) : null, bins: d.upperBinId - d.lowerBinId + 1, token_share_of_deposit: +theirTokenShare.toFixed(2), age_s: now - d.createdAt },
       pool: { name: x.name, base_fee_pct: x.pool_config.base_fee_pct, bin_step: x.pool_config.bin_step, tvl: Math.round(x.tvl), mcap: x.token_x.market_cap ? Math.round(x.token_x.market_cap) : null, fee_rate_30m: +feeRate30m(x).toFixed(5), vol_1h: Math.round(x.volume["1h"]), vol_24h: Math.round(x.volume["24h"]) },
