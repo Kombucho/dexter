@@ -243,6 +243,7 @@ async function scan(st: State, p: Params) {
     const [c, pb] = await Promise.all([chart(t.address).catch(() => null), pumpBuzz(t.address)]);
     if (!c) {
       log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_chart" });
+      st.cooldown[t.address] = now() + CHART_COOLDOWN_MIN * 60; // thin trading (<30 traded minutes of 100): don't let it hog a slot
       continue;
     }
     const rsi = c.rsi14 ?? 50;
