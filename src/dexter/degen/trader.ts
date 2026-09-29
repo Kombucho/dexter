@@ -72,7 +72,7 @@ export const DEFAULTS = {
 type Params = typeof DEFAULTS;
 /** What Claude may change, and within what range. Anything else it proposes is ignored. */
 const BOUNDS: Record<string, [number, number]> = {
-  size_sol: [0.1, 0.35], max_open: [2, 6], jev_margin: [0, 0.2], candidates_per_scan: [1, 3],
+  size_sol: [0.1, 0.35], max_open: [2, 6], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
   "filters.min_liq": [5000, 100000], "filters.min_mcap": [10000, 500000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [2, 1440],
   "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.5], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.max_rsi": [55, 95], "chart.min_vol_z": [-1, 3],
