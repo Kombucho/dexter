@@ -101,6 +101,22 @@ export const kline = (mint: string, resolution: string, from: number, to: number
     return j.list ?? [];
   });
 
+/** GMGN trending (95 fields per token: price changes 1m/5m/1h, volume, liquidity, mcap, holders, top-10 share,
+ *  renounce flags, smart-money / KOL / sniper / bundler / bot counts, rug ratio, hot level, socials). Degen scanner. */
+export type Trending = Record<string, string | number | boolean | null> & { address: string; symbol: string; price: number };
+export const trending = (interval: "1m" | "5m" | "1h" | "6h" | "24h", limit = 100, extra: string[] = []) =>
+  cached(`gmgn:trending:${interval}:${limit}:${extra.join(" ")}`, 20, async () => {
+    const j = (await run(["market", "trending", "--chain", "sol", "--interval", interval, "--limit", String(limit), ...extra], 1)) as { data?: { rank?: Trending[] } };
+    return j.data?.rank ?? [];
+  });
+
+/** GMGN token signals (smart-money buys, large buys, price spikes, KOL buys...), newest first, per signal group. */
+export const signals = (extra: string[] = []) =>
+  cached(`gmgn:signal:${extra.join(" ")}`, 30, async () => (await run(["market", "signal", "--chain", "sol", ...extra], 1)) as unknown);
+
+/** GMGN hot searches: what traders are looking up right now (buzz). */
+export const hotSearches = () => cached(`gmgn:hot`, 60, async () => (await run(["market", "hot-searches", "--chain", "sol"], 1)) as unknown);
+
 /**
  * Decision-time snapshot for Dexter's live read: GMGN's own read of who holds the coin. Flattened to
  * numbers with a gmgn_ prefix so they sit beside Dexter's features and get graded with them.

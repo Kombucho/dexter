@@ -22,6 +22,10 @@ const SERVICES = {
   // Rising wallets (lp/rising.ts): human vs bot profiles from the harvest + Claude's daily strategy brief
   // (data/lp/rising/YYYY-MM-DD.md), 06:00 UTC and on start when today's is missing. Needs ANTHROPIC_API_KEY.
   rising: ["src/dexter/lp/rising.ts", "daemon"],
+  // DEGEN (Pedro, 29 Sep): Dexter as a fast memecoin spot trader, PAPER (3.5 SOL). GMGN trending/signals/hot +
+  // pump.fun buzz, Karma's 1m chart read, Jev apes, Jupiter-quoted fills, TP1 + trail; every trade to Telegram;
+  // Claude tunes the params every 10 trades.
+  degen: ["src/dexter/degen/trader.ts"],
 };
 const wanted = (process.env.DEXTER_SERVICES ?? "paper,notify").split(",").map((s) => s.trim()).filter(Boolean);
 

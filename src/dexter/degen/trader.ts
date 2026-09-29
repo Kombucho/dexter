@@ -1,0 +1,371 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { hotSearches, kline, signals, trending, type Trending } from "../feeds/gmgn";
+import { jevAsk } from "../lp/dossier";
+import { send } from "../lp/notify";
+import { tokenTraps } from "../lp/strategy";
+import { drawdownFromHigh, emaSpread, higherLows, macdCross, rsi14, volumeZ, vwapDist } from "../../karma/quant/indicators";
+import type { Candle as KCandle } from "../../karma/sources/ta";
+
+/**
+ * DEXTER · DEGEN (Pedro, 29 Sep: "no liquidity pools ... Dexter is a degen trader, he can see the coin's buzz on
+ * pump.fun and X, decides to ape and take profit (or take initials and trail up), in and out, quick, profit driven
+ * ... continuously scanning GMGN trending and pump.fun movers ... inherits Karma's chart analysis ... Claude works
+ * every 10 trades to improve it ... paper with 3.5 SOL, report every trade").
+ *
+ *   scan     every params.scan_every_s: GMGN trending 1m + 5m (95 fields/token), signals, hot searches
+ *   filter   hard safety (mint + freeze renounced, no honeypot, no wash trading) and params.filters (liquidity,
+ *            mcap, holders, age, top-10, bundlers, rug ratio, bots, momentum band)
+ *   rank     momentum + buzz: smart money, KOLs, GMGN hot level, visitors, signals, hot-search rank, pump.fun replies
+ *   read     top candidates: Karma's indicators on 1m candles (RSI, EMA 9/21, MACD cross, VWAP distance, volume
+ *            z-score, higher lows, drawdown from high), Token-2022 / mint / freeze traps (fail closed)
+ *   decide   Jev: P(this trade reaches +TP1 before -SL within the time stop); ape at >= params.jev_min
+ *   fill     PAPER: Jupiter quotes for the exact size both ways (price impact + pool fees included), plus a swap fee
+ *   exits    every MARK_S on a fresh sell quote: SL; TP1 sells params.exits.tp1_sell (the initials), the rest trails
+ *            params.exits.trail below its peak with the stop at breakeven; time stop; max hold; no route = rugged
+ *   report   every open and close to Telegram; the tally to Pedro
+ *   improve  every 10 closed trades Claude reviews them and tunes params within BOUNDS (logged, versioned, sent)
+ * State: data/degen/{state.json, log.jsonl, params.json, reviews/}. Go-live is never automatic.
+ */
+const DIR = process.env.DEGEN_DIR ?? path.join(process.cwd(), "data", "degen");
+const STATE = path.join(DIR, "state.json");
+const LOG = path.join(DIR, "log.jsonl");
+const PARAMS = path.join(DIR, "params.json");
+const WSOL = "So11111111111111111111111111111111111111112";
+const JUP = "https://lite-api.jup.ag/swap/v1";
+const START_SOL = Number(process.env.DEGEN_START_SOL ?? 3.5);
+const MARK_S = 10;
+const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
+const COOLDOWN_H = 6;
+const REVIEW_EVERY = 10;
+const PROFIT_GOAL = 10; // Pedro: "if we hit 10 profits we can move out" (a review, never an automatic go-live)
+const MODEL = process.env.DEGEN_REVIEW_MODEL ?? "claude-opus-5";
+
+export const DEFAULTS = {
+  version: 1,
+  size_sol: 0.25,
+  max_open: 5,
+  scan_every_s: 45,
+  candidates_per_scan: 2,
+  jev_min: 0.5,
+  filters: { min_liq: 15000, min_mcap: 30000, max_mcap: 5_000_000, min_holders: 200, min_age_min: 10, max_top10: 0.35, max_bundler: 0.5, max_rug_ratio: 0.3, max_bot_rate: 0.75, min_change_5m: 0.03, max_change_5m: 1.5, min_buy_sell: 1.05 },
+  chart: { max_rsi: 80, min_vol_z: 0.3 },
+  exits: { sl: 0.2, tp1: 0.5, tp1_sell: 0.5, trail: 0.25, time_stop_min: 40, time_stop_min_gain: 0.1, max_hold_min: 180 },
+};
+type Params = typeof DEFAULTS;
+/** What Claude may change, and within what range. Anything else it proposes is ignored. */
+const BOUNDS: Record<string, [number, number]> = {
+  size_sol: [0.1, 0.35], max_open: [2, 6], jev_min: [0.35, 0.75], candidates_per_scan: [1, 3],
+  "filters.min_liq": [5000, 100000], "filters.min_mcap": [10000, 500000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [2, 1440],
+  "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.5], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
+  "chart.max_rsi": [55, 95], "chart.min_vol_z": [-1, 3],
+  "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], "exits.trail": [0.1, 0.5], "exits.time_stop_min": [10, 180], "exits.time_stop_min_gain": [0, 0.5], "exits.max_hold_min": [30, 720],
+};
+
+type Pos = {
+  id: string; mint: string; symbol: string; opened: number; size: number; cost: number; raw: string; rawLeft: string; realized: number; tp1Done: boolean; peakLeft: number;
+  lastValue: number; lastRet: number; noRoute: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
+};
+type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean };
+
+const now = () => Math.floor(Date.now() / 1000);
+const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: now(), ...e }) + "\n");
+const loadParams = (): Params => (existsSync(PARAMS) ? { ...DEFAULTS, ...JSON.parse(readFileSync(PARAMS, "utf8")) } : structuredClone(DEFAULTS));
+const loadState = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { cash: START_SOL, open: [], closed: [], cooldown: {}, started: now(), reviewedAt: 0 });
+const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
+const num = (x: unknown) => (typeof x === "number" ? x : Number(x ?? NaN));
+const pct = (x: number) => `${x >= 0 ? "+" : ""}${(100 * x).toFixed(1)}%`;
+
+// ---------- fills (Jupiter quotes: what that exact size gets right now) ----------
+async function quote(inputMint: string, outputMint: string, amount: string): Promise<{ out: bigint; impact: number } | null> {
+  const r = await fetch(`${JUP}/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=500`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const q = (await r.json().catch(() => null)) as { outAmount?: string; priceImpactPct?: string } | null;
+  return q?.outAmount ? { out: BigInt(q.outAmount), impact: Number(q.priceImpactPct ?? 0) } : null;
+}
+const sellValue = async (mint: string, raw: bigint) => (raw > 0n ? await quote(mint, WSOL, raw.toString()) : { out: 0n, impact: 0 });
+
+// ---------- scan ----------
+function hotRank(h: unknown): Map<string, number> {
+  const m = new Map<string, number>();
+  const groups = Array.isArray(h) ? (h as { tokens?: { address: string }[] }[]) : [];
+  for (const g of groups) (g.tokens ?? []).forEach((t, i) => m.set(t.address, Math.min(m.get(t.address) ?? 999, i + 1)));
+  return m;
+}
+function signalCount(sig: unknown): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const s of Array.isArray(sig) ? (sig as { token_address: string; signal_times?: number }[]) : []) m.set(s.token_address, (m.get(s.token_address) ?? 0) + (s.signal_times ?? 1));
+  return m;
+}
+async function pumpBuzz(mint: string) {
+  if (!mint.endsWith("pump")) return null;
+  const r = await fetch(`https://frontend-api-v3.pump.fun/coins/${mint}`, { headers: { accept: "application/json", origin: "https://pump.fun" }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+  if (!r?.ok) return null;
+  const c = (await r.json().catch(() => null)) as { reply_count?: number; is_currently_live?: boolean; king_of_the_hill_timestamp?: number | null; complete?: boolean } | null;
+  return c ? { replies: c.reply_count ?? 0, live: !!c.is_currently_live, koth: !!c.king_of_the_hill_timestamp, graduated: !!c.complete } : null;
+}
+
+function filterReason(t: Trending, p: Params): string | null {
+  const f = p.filters;
+  const age = (now() - num(t.open_timestamp || t.creation_timestamp)) / 60;
+  const ch5 = num(t.price_change_percent5m) / 100;
+  const bs = num(t.buys) / Math.max(1, num(t.sells));
+  if (num(t.renounced_mint) !== 1 || num(t.renounced_freeze_account) !== 1) return "not_renounced";
+  if (num(t.is_honeypot) === 1 || t.is_wash_trading === true) return "honeypot_or_wash";
+  if (num(t.liquidity) < f.min_liq) return "low_liquidity";
+  if (num(t.market_cap) < f.min_mcap || num(t.market_cap) > f.max_mcap) return "mcap_band";
+  if (num(t.holder_count) < f.min_holders) return "few_holders";
+  if (!(age >= f.min_age_min)) return "too_new";
+  if (num(t.top_10_holder_rate) > f.max_top10) return "top10_heavy";
+  if (num(t.bundler_rate) > f.max_bundler) return "bundled";
+  if (num(t.rug_ratio) > f.max_rug_ratio) return "rug_ratio";
+  if (num(t.bot_degen_rate) > f.max_bot_rate) return "bots";
+  if (!(ch5 >= f.min_change_5m && ch5 <= f.max_change_5m)) return "momentum_band";
+  if (bs < f.min_buy_sell) return "sellers_win";
+  return null;
+}
+const buzzScore = (t: Trending, hot: Map<string, number>, sig: Map<string, number>) =>
+  Math.log1p(num(t.smart_degen_count) || 0) * 2 + Math.log1p(num(t.renowned_count) || 0) * 2 + (num(t.hot_level) || 0) + Math.log1p(num(t.visiting_count) || 0) * 0.5 +
+  Math.min(3, sig.get(t.address) ?? 0) + (hot.has(t.address) ? 3 - Math.min(2, hot.get(t.address)! / 10) : 0) + (t.twitter_username ? 0.5 : 0);
+
+// ---------- chart (Karma indicators on 1m candles) ----------
+async function chart(mint: string) {
+  const to = now();
+  const cs = (await kline(mint, "1m", to - 100 * 60, to).catch(() => [])).map((k) => ({ t: Math.floor(k.time > 1e12 ? k.time / 1000 : k.time), o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume })).filter((k) => k.c > 0).sort((a, b) => a.t - b.t) as KCandle[];
+  if (cs.length < 30) return null;
+  const closes = cs.map((k) => k.c);
+  return { candles_1m: cs.length, rsi14: rsi14(closes), ema9_21_spread: emaSpread(closes, 9, 21), macd_cross: macdCross(closes), vwap_dist_30m: vwapDist(cs, 30), volume_z: volumeZ(cs, 3, 30), higher_lows: higherLows(cs, 3, 2), drawdown_from_high: drawdownFromHigh(cs), ret_15m: closes.at(-1)! / closes.at(-16)! - 1, ret_60m: closes.length > 60 ? closes.at(-1)! / closes.at(-61)! - 1 : null };
+}
+
+// ---------- the loop ----------
+async function scan(st: State, p: Params) {
+  const room = p.max_open - st.open.length;
+  if (room <= 0 || st.cash < p.size_sol + 2 * SWAP_FEE_SOL) return;
+  const [t1, t5, sig, hot] = await Promise.all([trending("1m", 100).catch(() => []), trending("5m", 100).catch(() => []), signals().catch(() => []), hotSearches().catch(() => [])]);
+  const hotR = hotRank(hot);
+  const sigC = signalCount(sig);
+  const seen = new Map<string, Trending>();
+  for (const t of [...t1, ...t5]) if (!seen.has(t.address)) seen.set(t.address, t);
+  const held = new Set(st.open.map((q) => q.mint));
+  const pass: { t: Trending; score: number }[] = [];
+  const rejects: Record<string, number> = {};
+  for (const t of seen.values()) {
+    if (held.has(t.address) || (st.cooldown[t.address] ?? 0) > now()) continue;
+    const r = filterReason(t, p);
+    if (r) {
+      rejects[r] = (rejects[r] ?? 0) + 1;
+      continue;
+    }
+    pass.push({ t, score: buzzScore(t, hotR, sigC) + Math.min(3, num(t.price_change_percent5m) / 20) });
+  }
+  pass.sort((a, b) => b.score - a.score);
+  log({ ev: "scan", tokens: seen.size, pass: pass.length, rejects });
+  for (const { t, score } of pass.slice(0, Math.min(room, p.candidates_per_scan))) {
+    const traps = await tokenTraps(t.address).catch(() => null);
+    if (traps === null || traps.length) {
+      log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: traps === null ? "token_unverified" : "token_traps", traps });
+      st.cooldown[t.address] = now() + COOLDOWN_H * 3600;
+      continue;
+    }
+    const [c, pb] = await Promise.all([chart(t.address).catch(() => null), pumpBuzz(t.address)]);
+    if (!c) {
+      log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_chart" });
+      continue;
+    }
+    if ((c.rsi14 ?? 0) > p.chart.max_rsi || (c.volume_z ?? 0) < p.chart.min_vol_z) {
+      log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: (c.rsi14 ?? 0) > p.chart.max_rsi ? "overbought" : "volume_fading", chart: c });
+      continue;
+    }
+    const facts = {
+      symbol: t.symbol, age_min: Math.round((now() - num(t.open_timestamp || t.creation_timestamp)) / 60), mcap_usd: Math.round(num(t.market_cap)), liquidity_usd: Math.round(num(t.liquidity)), launchpad: t.launchpad_platform, graduated_pool: t.exchange,
+      change: { m1: num(t.price_change_percent1m) / 100, m5: num(t.price_change_percent5m) / 100, h1: num(t.price_change_percent1h) / 100 }, volume_usd: Math.round(num(t.volume)), buys: num(t.buys), sells: num(t.sells),
+      holders: num(t.holder_count), top10: num(t.top_10_holder_rate), bundler_rate: num(t.bundler_rate), rug_ratio: num(t.rug_ratio), bot_rate: num(t.bot_degen_rate), snipers: num(t.sniper_count), dev_sold_out: t.creator_close,
+      smart_money_holders: num(t.smart_degen_count), kol_holders: num(t.renowned_count), gmgn_hot_level: num(t.hot_level), visitors: num(t.visiting_count), gmgn_signals: sigC.get(t.address) ?? 0, hot_search_rank: hotR.get(t.address) ?? null,
+      has_twitter: !!t.twitter_username, twitter_reused_by_tokens: num(t.twitter_dup), ath_mcap: Math.round(num(t.history_highest_market_cap)), pump_fun: pb,
+    };
+    const j = await jevAsk("Dexter degen ape", {
+      question: "Dexter is a fast memecoin spot trader (paper). Should it ape this token NOW? The trade: buy with SOL, sell part at +TP1 to take the initial stake out, trail the rest; stop-loss below; time stop if it goes nowhere.",
+      exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
+      reference: "Most trending memecoins give back their move within hours. Ape only when momentum, buzz and holder quality line up and the chart isn't already exhausted (RSI stretched, far above VWAP, first red after a vertical run). Dev sold out, heavy bundling, recycled Twitter accounts and a big gap to ATH after a dump are warning signs.",
+    }, { ape: { type: "noul", instructions: `Will this trade reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}% within ${p.exits.time_stop_min} minutes?` } }).catch(() => null);
+    const pJ = j?.answers.ape?.noul ?? null;
+    log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, score, facts, chart: c });
+    if (pJ === null || pJ < p.jev_min) {
+      st.cooldown[t.address] = now() + 3600; // look again in an hour
+      continue;
+    }
+    await open(st, p, t, { p: pJ, score, facts, chart: c });
+  }
+}
+
+async function open(st: State, p: Params, t: Trending, why: Record<string, unknown>) {
+  const lamports = BigInt(Math.floor(p.size_sol * 1e9));
+  const q = await quote(WSOL, t.address, lamports.toString());
+  if (!q || q.out <= 0n) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_buy_route" });
+  if (q.impact > 0.05) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "price_impact", impact: q.impact });
+  const cost = p.size_sol + SWAP_FEE_SOL;
+  const pos: Pos = { id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: q.out.toString(), rawLeft: q.out.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version };
+  st.cash -= cost;
+  st.open.push(pos);
+  st.cooldown[t.address] = now() + COOLDOWN_H * 3600;
+  log({ ev: "open", id: pos.id, symbol: t.symbol, mint: t.address, size: p.size_sol, p: why.p, impact: q.impact, mcap: num(t.market_cap) });
+  const f = why.facts as { mcap_usd: number; smart_money_holders: number; kol_holders: number; change: { m5: number } };
+  await send(`🟢 APE ${t.symbol} · ${p.size_sol} SOL (paper)\nmcap $${Math.round(f.mcap_usd / 1000)}k · 5m ${pct(f.change.m5)} · smart ${f.smart_money_holders} · KOL ${f.kol_holders}\nJev ${(why.p as number).toFixed(2)} · TP1 ${pct(p.exits.tp1)} (sell ${Math.round(p.exits.tp1_sell * 100)}%) · SL -${Math.round(p.exits.sl * 100)}% · trail ${Math.round(p.exits.trail * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
+}
+
+async function mark(st: State, p: Params) {
+  for (const q of [...st.open]) {
+    const left = BigInt(q.rawLeft);
+    const v = await sellValue(q.mint, left);
+    if (!v) {
+      if (++q.noRoute >= 6) await close(st, q, 0, "no_route_rugged");
+      continue;
+    }
+    q.noRoute = 0;
+    const value = Number(v.out) / 1e9;
+    const leftShare = Number(left) / Number(BigInt(q.raw));
+    const total = q.realized + value - SWAP_FEE_SOL; // what we'd hold if we sold the rest now
+    const ret = total / q.cost - 1;
+    q.lastValue = value;
+    q.lastRet = ret;
+    const fullMultiple = leftShare > 0 ? value / leftShare / q.size : 0; // price move vs entry, impact included
+    const age = (now() - q.opened) / 60;
+    if (!q.tp1Done) {
+      if (ret <= -p.exits.sl) {
+        await close(st, q, value, "stop_loss");
+        continue;
+      }
+      if (fullMultiple - 1 >= p.exits.tp1) {
+        const sellRaw = (left * BigInt(Math.round(p.exits.tp1_sell * 1000))) / 1000n;
+        const s = await sellValue(q.mint, sellRaw);
+        if (s) {
+          const got = Number(s.out) / 1e9 - SWAP_FEE_SOL;
+          q.realized += got;
+          q.rawLeft = (left - sellRaw).toString();
+          q.tp1Done = true;
+          q.peakLeft = value - Number(s.out) / 1e9;
+          log({ ev: "tp1", id: q.id, symbol: q.symbol, sold_sol: +got.toFixed(4), multiple: +fullMultiple.toFixed(3) });
+          await send(`💰 TP1 ${q.symbol}: sold ${Math.round(p.exits.tp1_sell * 100)}% at ${pct(fullMultiple - 1)} → +${got.toFixed(3)} SOL back (paper). Trailing the rest.`);
+        }
+        continue;
+      }
+    } else {
+      q.peakLeft = Math.max(q.peakLeft, value);
+      if (q.realized + value - SWAP_FEE_SOL <= q.cost) {
+        await close(st, q, value, "breakeven_stop");
+        continue;
+      }
+      if (value <= q.peakLeft * (1 - p.exits.trail)) {
+        await close(st, q, value, "trail_stop");
+        continue;
+      }
+    }
+    if (age >= p.exits.time_stop_min && ret < p.exits.time_stop_min_gain && !q.tp1Done) await close(st, q, value, "time_stop");
+    else if (age >= p.exits.max_hold_min) await close(st, q, value, "max_hold");
+  }
+}
+
+async function close(st: State, q: Pos, value: number, reason: string) {
+  const back = q.realized + value - (value > 0 ? SWAP_FEE_SOL : 0);
+  q.pnl = +(back - q.cost).toFixed(5);
+  q.ret = +(back / q.cost - 1).toFixed(4);
+  q.closed = now();
+  q.exitReason = reason;
+  st.cash += q.realized + value - (value > 0 ? SWAP_FEE_SOL : 0);
+  st.open = st.open.filter((x) => x !== q);
+  st.closed.push(q);
+  const wins = st.closed.filter((x) => (x.pnl ?? 0) > 0).length;
+  const net = st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0);
+  const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
+  log({ ev: "close", id: q.id, symbol: q.symbol, reason, pnl: q.pnl, ret: q.ret, held_min: Math.round((q.closed - q.opened) / 60), wins, trades: st.closed.length });
+  await send(`${(q.pnl ?? 0) > 0 ? "✅" : "🔴"} CLOSE ${q.symbol} · ${reason} · ${pct(q.ret ?? 0)} (${(q.pnl ?? 0) >= 0 ? "+" : ""}${(q.pnl ?? 0).toFixed(3)} SOL) · ${Math.round((q.closed - q.opened) / 60)}m\nTally: ${st.closed.length} trades · ${wins} profitable · net ${net >= 0 ? "+" : ""}${net.toFixed(3)} SOL · equity ≈${equity.toFixed(3)} SOL (start ${START_SOL})`);
+}
+
+// ---------- Claude: every 10 closed trades ----------
+function applyChanges(p: Params, changes: Record<string, number>) {
+  const applied: Record<string, [number, number]> = {};
+  const next = structuredClone(p) as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(changes)) {
+    const b = BOUNDS[k];
+    if (!b || typeof v !== "number" || !Number.isFinite(v)) continue;
+    const val = Math.min(b[1], Math.max(b[0], v));
+    const [a, c] = k.split(".");
+    const tgt = (c ? next[a] : next) as Record<string, number>;
+    const key = c ?? a;
+    if (typeof tgt[key] !== "number") continue;
+    applied[k] = [tgt[key], +val.toFixed(4)];
+    tgt[key] = +val.toFixed(4);
+  }
+  (next as { version: number }).version = p.version + 1;
+  return { next: next as unknown as Params, applied };
+}
+
+async function review(st: State, p: Params) {
+  if (!process.env.ANTHROPIC_API_KEY) return;
+  const batch = st.closed.slice(-REVIEW_EVERY);
+  const slim = batch.map((q) => ({ symbol: q.symbol, reason: q.exitReason, ret: q.ret, pnl: q.pnl, held_min: Math.round(((q.closed ?? 0) - q.opened) / 60), tp1: q.tp1Done, jev_p: q.why.p, buzz: q.why.score, entry_impact: q.why.entry_impact, token: q.why.facts, chart_1m: q.why.chart, params_version: q.version }));
+  const recentSkips = readFileSync(LOG, "utf8").trim().split("\n").slice(-400).map((l) => JSON.parse(l)).filter((e) => e.ev === "decide").slice(-20).map((e) => ({ symbol: e.symbol, p: e.p }));
+  const client = new Anthropic();
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 16000,
+    thinking: { type: "adaptive" },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: `You tune Dexter, a paper memecoin spot trader on Solana. Every ${REVIEW_EVERY} closed trades you get the trades (entry facts, 1m chart read, Jev's probability, exit reason and result) and the current parameters. Find what separated winners from losers and propose small, evidence-backed parameter changes. Ten trades is a small sample: change at most 3 parameters, move each by a modest step, and prefer changes that cut clear losers over ones that chase a single winner. Allowed keys and ranges: ${JSON.stringify(BOUNDS)}. Reply with a short plain-text rationale (under 900 characters, no Markdown), then one line: CHANGES {json object of key: new value}. Use {} when nothing should change.`,
+    messages: [{ role: "user", content: `Current params (v${p.version}): ${JSON.stringify(p)}\nLast ${batch.length} trades: ${JSON.stringify(slim)}\nOverall: ${st.closed.length} trades, ${st.closed.filter((x) => (x.pnl ?? 0) > 0).length} profitable, net ${st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0).toFixed(3)} SOL.\nRecent Jev decisions (incl. rejected): ${JSON.stringify(recentSkips)}` }],
+  } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+  if (res.stop_reason === "refusal") return log({ ev: "review_refused" });
+  const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+  const m = text.match(/CHANGES\s*(\{[\s\S]*\})/);
+  let changes: Record<string, number> = {};
+  try {
+    changes = m ? JSON.parse(m[1]) : {};
+  } catch {
+    changes = {};
+  }
+  const { next, applied } = applyChanges(p, changes);
+  const rationale = text.replace(/CHANGES[\s\S]*$/, "").trim();
+  mkdirSync(path.join(DIR, "reviews"), { recursive: true });
+  writeFileSync(path.join(DIR, "reviews", `v${p.version}-to-v${next.version}.json`), JSON.stringify({ t: now(), rationale, proposed: changes, applied, trades: slim }, null, 1));
+  if (Object.keys(applied).length) writeFileSync(PARAMS, JSON.stringify(next, null, 1));
+  log({ ev: "review", from: p.version, to: Object.keys(applied).length ? next.version : p.version, applied });
+  await send(`🧠 Claude review after ${st.closed.length} trades\n${rationale.slice(0, 1500)}\n${Object.keys(applied).length ? `Changes (v${p.version}→v${next.version}): ${Object.entries(applied).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(", ")}` : "No parameter changes."}`);
+}
+
+async function main() {
+  mkdirSync(DIR, { recursive: true });
+  const st = loadState();
+  save(st);
+  if (!existsSync(PARAMS)) writeFileSync(PARAMS, JSON.stringify(DEFAULTS, null, 1));
+  console.log(`dexter degen (paper): ${st.cash.toFixed(3)} SOL cash, ${st.open.length} open, ${st.closed.length} closed`);
+  if (!st.closed.length && !st.open.length) await send(`🚀 Dexter DEGEN started (paper, ${START_SOL} SOL). Scanning GMGN trending + signals + hot searches + pump.fun buzz; Jev apes, Karma reads the 1m chart; TP1 takes the initials, the rest trails. Every trade reported here; Claude reviews every ${REVIEW_EVERY} trades.`);
+  let lastScan = 0;
+  for (;;) {
+    const p = loadParams();
+    try {
+      await mark(st, p);
+      if (Date.now() - lastScan >= p.scan_every_s * 1000) {
+        lastScan = Date.now();
+        await scan(st, p);
+      }
+      if (st.closed.length >= st.reviewedAt + REVIEW_EVERY) {
+        st.reviewedAt = st.closed.length;
+        save(st);
+        await review(st, p).catch((e) => log({ ev: "error", where: "review", msg: (e as Error).message.slice(0, 300) }));
+      }
+      const wins = st.closed.filter((x) => (x.pnl ?? 0) > 0).length;
+      if (wins >= PROFIT_GOAL && !st.goalSent) {
+        st.goalSent = true;
+        await send(`🏁 ${PROFIT_GOAL} profitable paper trades reached (${st.closed.length} trades, net ${st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0).toFixed(3)} SOL). Time to review before going live: nothing goes live automatically.`);
+      }
+    } catch (e) {
+      log({ ev: "error", msg: (e as Error).message.slice(0, 300) });
+    }
+    save(st);
+    await new Promise((r) => setTimeout(r, MARK_S * 1000));
+  }
+}
+
+if (path.basename(process.argv[1] ?? "") === "trader.ts") main();
