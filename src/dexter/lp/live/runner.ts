@@ -93,6 +93,12 @@ const COPY = {
   DUMP_CHECK_S: 120,
   RANK_EVERY_S: 86_400,
   SHADOW_MAX_H: 6, // a shadowed position still open after this long is closed out of the ledger as "expired"
+  // TOO FAST (29 Sep, BOT-SOL: a listed wallet opening and closing within ~1 min, which a copy 20 s behind can't
+  // follow; its harvest history looked slower). Hold times are measured live from every position we see open and
+  // close; a wallet whose last ≥ FAST_MIN_OBS holds have a median under FAST_MEDIAN_MIN is skipped before Jev.
+  FAST_MIN_OBS: 3,
+  FAST_MEDIAN_MIN: 3,
+  HOLDS_KEEP: 10,
   // JEV DECIDES (Pedro, 29 Sep: "now Jev's decision is: do I copy it?"): every copy that passes the hard screens goes
   // to Jev with the wallet's record, our record copying it, their position, the pool and the 2h dump read; copy only
   // at P(profitable after costs by their exit) ≥ JEV_MIN. Jev unreachable: the screens stand and the copy goes ahead.
@@ -152,7 +158,8 @@ interface LivePos {
  * or not. `tsx src/dexter/lp/copy.ts shadow` compares approved vs rejected vs vetoed and bins by Jev's P.
  */
 export interface Shadow { t: number; wallet: string; pool: string; name: string; theirPos: string; decision: "copied" | "jev_no" | "dump_veto" | "jev_yes_not_opened"; p: number | null; tp: number | null; sl: number | null; dumpPctl: number | null; theirRet?: number | null; closedAt?: number; expired?: boolean }
-interface State { open: LivePos[]; closed: LivePos[]; lastTick: number; treasury: Treasury; shadow?: Shadow[] }
+// holds: per wallet, the last observed hold times (minutes) of positions we saw open AND close (copy mode).
+interface State { open: LivePos[]; closed: LivePos[]; lastTick: number; treasury: Treasury; shadow?: Shadow[]; holds?: Record<string, number[]> }
 
 const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: Math.floor(Date.now() / 1000), dry: DRY, ...e }) + "\n");
 const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
@@ -199,6 +206,7 @@ class Runner {
   pmQueue: { p: LivePos; trigger: string }[] = [];
   trail: string[] | null = null; // signatures sent by the flow in progress (open or close), for the chain ledger
   copySeen = new Set<string>(); // their position ids already seen (copy mode)
+  seenAt = new Map<string, { w: string; t: number; fresh: boolean }>(); // when each position was first seen (holds)
   copyPrimed = false; // first pass only learns what's already open
   lastRank = 0;
 
@@ -505,11 +513,21 @@ class Runner {
       for (const pl of pools)
         for (const id of pl.listPositions) {
           ids.add(id);
+          if (!this.seenAt.has(id)) this.seenAt.set(id, { w, t: now, fresh: this.copyPrimed });
           if (pl.tokenYMint !== WSOL_MINT || this.copySeen.has(id)) continue;
           this.copySeen.add(id);
           if (this.copyPrimed) fresh.push({ w, pl, id });
         }
       theirOpen.set(w, ids);
+      // Holds: positions of this wallet seen before and gone now. Only ones first seen after priming have a known start.
+      for (const [id, z] of this.seenAt) {
+        if (z.w !== w || ids.has(id)) continue;
+        this.seenAt.delete(id);
+        if (!z.fresh) continue;
+        const h = ((st.holds ??= {})[w] ??= []);
+        h.push(+((now - z.t) / 60).toFixed(1));
+        if (h.length > COPY.HOLDS_KEEP) h.splice(0, h.length - COPY.HOLDS_KEEP);
+      }
     }
     this.copyPrimed = true;
     // Shadow outcomes: their position closed → store what it made.
@@ -598,6 +616,11 @@ class Runner {
     const cooling = st.closed.filter((p) => p.closed && now - p.closed < (RISK.test(p.exitReason ?? "") ? 12 : 1) * 3600);
     if ([...st.open, ...cooling].some((p) => p.pool === pl.poolAddress || p.mint === pl.tokenXMint)) return skip("held_or_cooling");
     if (blGet(w)?.level === "ban") return skip("wallet_banned");
+    const holds = st.holds?.[w] ?? [];
+    if (holds.length >= COPY.FAST_MIN_OBS) {
+      const med = [...holds].sort((a, b) => a - b)[Math.floor(holds.length / 2)];
+      if (med < COPY.FAST_MEDIAN_MIN) return skip("too_fast", { median_hold_min: med, holds });
+    }
     const d = await copyDetail(pl.poolAddress, w, "open", theirPos);
     if (!d) return skip("no_detail");
     const theirSol = num(d.allTimeDeposits?.total?.sol);
