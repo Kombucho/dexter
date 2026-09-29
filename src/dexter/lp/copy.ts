@@ -295,7 +295,7 @@ export function transferCheck(closed: { wallet?: string; pnl?: number; size: num
 /** The shadow ledger (live_state.json): did Jev's P, and the dump veto, separate good copies from bad? */
 function shadowReport() {
   const f = path.join(DIR, "live_state.json");
-  const zs = ((existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).shadow : null) ?? []) as { decision: string; p: number | null; theirRet?: number | null; closedAt?: number; expired?: boolean }[];
+  const zs = ((existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).shadow : null) ?? []) as { decision: string; p: number | null; cq?: number | null; theirRet?: number | null; closedAt?: number; expired?: boolean }[];
   const done = zs.filter((z) => typeof z.theirRet === "number");
   console.log(`shadow ledger: ${zs.length} decisions · ${done.length} resolved · ${zs.filter((z) => z.closedAt === undefined && !z.expired).length} pending · ${zs.filter((z) => z.expired).length} expired`);
   const line = (label: string, xs: typeof done) => {
@@ -306,6 +306,8 @@ function shadowReport() {
   for (const dcs of ["copied", "jev_yes_not_opened", "jev_no", "dump_veto"]) line(dcs, done.filter((z) => z.decision === dcs));
   console.log("  by Jev P:");
   for (const [lo, hi] of [[0, 0.3], [0.3, 0.4], [0.4, 0.5], [0.5, 0.6], [0.6, 1.01]]) line(`P ${lo}-${Math.min(hi, 1)}`, done.filter((z) => z.p !== null && z.p >= lo && z.p < hi));
+  console.log("  by copy-quality score:");
+  for (const [lo, hi] of [[0, 0.41], [0.41, 0.49], [0.49, 0.56], [0.56, 0.74], [0.74, 1.01]]) line(`CQ ${lo}-${Math.min(hi, 1)}`, done.filter((z) => typeof z.cq === "number" && z.cq >= lo && z.cq < hi));
 }
 
 function report() {

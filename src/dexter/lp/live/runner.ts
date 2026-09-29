@@ -22,6 +22,7 @@ import { copyWallets, detail as copyDetail, listBase, num, openPools, rankWallet
 import { tokenInfo } from "../../feeds/gmgn";
 import { jevAsk, topHolderBalances } from "../dossier";
 import { dump2h } from "../dump2h";
+import { copyQuality } from "../copyquality";
 import { sumDeltas } from "./ledger";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
 
@@ -157,7 +158,7 @@ interface LivePos {
  * dump veto is recorded; the copied wallet is followed until its position closes, and its result is stored, copied
  * or not. `tsx src/dexter/lp/copy.ts shadow` compares approved vs rejected vs vetoed and bins by Jev's P.
  */
-export interface Shadow { t: number; wallet: string; pool: string; name: string; theirPos: string; decision: "copied" | "jev_no" | "dump_veto" | "jev_yes_not_opened"; p: number | null; tp: number | null; sl: number | null; dumpPctl: number | null; theirRet?: number | null; closedAt?: number; expired?: boolean }
+export interface Shadow { t: number; wallet: string; pool: string; name: string; theirPos: string; decision: "copied" | "jev_no" | "dump_veto" | "jev_yes_not_opened"; p: number | null; tp: number | null; sl: number | null; dumpPctl: number | null; cq?: number | null; theirRet?: number | null; closedAt?: number; expired?: boolean }
 // holds: per wallet, the last observed hold times (minutes) of positions we saw open AND close (copy mode).
 interface State { open: LivePos[]; closed: LivePos[]; lastTick: number; treasury: Treasury; shadow?: Shadow[]; holds?: Record<string, number[]> }
 
@@ -643,8 +644,16 @@ class Runner {
     if (creator && blGet(creator)?.level === "ban") return skip("creator_banned");
     // Dump veto.
     const dump = await dump2h(pl.poolAddress, pl.tokenXMint).catch(() => null);
+    // Copy quality (lp/copyquality.ts): is THIS position one of the wallet's genuine setups or a loop/scalp?
+    const cq = (() => {
+      try {
+        return copyQuality(DIR, { wallet: w, pool: pl.poolAddress, t: now, depSol: theirSol, tokShare: theirTokenShare, bins: d.upperBinId - d.lowerBinId + 1, minPrice: num(d.minPrice), maxPrice: num(d.maxPrice), binStep: pl.binStep, baseFee: x.pool_config.base_fee_pct });
+      } catch {
+        return null;
+      }
+    })();
     const shadow = (decision: Shadow["decision"], p: number | null, tp: number | null, sl: number | null) =>
-      (st.shadow ??= []).push({ t: now, wallet: w, pool: pl.poolAddress, name: x.name, theirPos, decision, p, tp, sl, dumpPctl: dump?.pctl ?? null });
+      (st.shadow ??= []).push({ t: now, wallet: w, pool: pl.poolAddress, name: x.name, theirPos, decision, p, tp, sl, dumpPctl: dump?.pctl ?? null, cq: cq?.score ?? null });
     if (dump && dump.pctl >= COPY.DUMP_VETO_PCTL) {
       shadow("dump_veto", null, null, null);
       return skip("dump_veto", { dump_pctl: dump.pctl, dumped2h: dump.dumped2h });
@@ -663,10 +672,18 @@ class Runner {
       wallet: { record_21d: walletStats(w), our_copies: ours.length ? { n: ours.length, mean_ret: +(ours.reduce((a, q) => a + (q.pnl ?? 0) / q.size, 0) / ours.length).toFixed(4), their_mean_ret: +(ours.reduce((a, q) => a + (q.copy?.theirPnlPct ?? 0), 0) / ours.length).toFixed(4) } : null },
       their_position: { sol: +theirSol.toFixed(3), usd: Math.round(theirUsd), share_of_pool_tvl: x.tvl > 0 ? +(theirUsd / x.tvl).toFixed(3) : null, bins: d.upperBinId - d.lowerBinId + 1, token_share_of_deposit: +theirTokenShare.toFixed(2), age_s: now - d.createdAt },
       pool: { name: x.name, base_fee_pct: x.pool_config.base_fee_pct, bin_step: x.pool_config.bin_step, tvl: Math.round(x.tvl), mcap: x.token_x.market_cap ? Math.round(x.token_x.market_cap) : null, fee_rate_30m: +feeRate30m(x).toFixed(5), vol_1h: Math.round(x.volume["1h"]), vol_24h: Math.round(x.volume["24h"]) },
+      copy_quality: cq
+        ? { score: cq.score, fifth_of_list: cq.fifth, historical_band: cq.band, meaning: "A model trained on 289k real LP positions scores THIS position at open (wallet record before now, its burst activity, its record in this pool, the position's shape). On held-out days, among list-quality wallets: top fifth netted +2.6% mean / +3.1% median after costs with 76% winners (median hold ~61 min, the genuine setups); the bottom two fifths lost (loopers, repeat-pool scalps). historical_band = what positions in this score band did out of sample." }
+        : "no score (the harvest knows < 10 closed fast positions of this wallet)",
+      experience: {
+        this_wallet_recent: (st.shadow ?? []).filter((z) => z.wallet === w && typeof z.theirRet === "number").slice(-6).map((z) => ({ name: z.name, their_ret: z.theirRet, held_min: z.closedAt ? Math.round((z.closedAt - z.t) / 60) : null })),
+        this_pool_recent: (st.shadow ?? []).filter((z) => z.pool === pl.poolAddress && typeof z.theirRet === "number").slice(-6).map((z) => ({ their_ret: z.theirRet, held_min: z.closedAt ? Math.round((z.closedAt - z.t) / 60) : null })),
+        observed_holds_min: st.holds?.[w] ?? [],
+      },
       dump_2h: dump ? { pctl: dump.pctl, historical_dump_rate_2h: dump.dumped2h, base_rate: 0.052, note: "chance of a <= -15% 5m close within 2h at this score; top 5% of scores = 30-38%" } : "no read (pool < 24h of candles)",
     };
     const j = await jevAsk("Dexter copy decision", jevState, {
-      copy: { type: "noul", instructions: "Will copying this position be profitable after costs by the time the wallet exits (usually minutes to 2h)? Weigh the wallet's record and how our copies of it did, how much of the move it may already have taken, pool fees vs size, and the 2h dump risk." },
+      copy: { type: "noul", instructions: "Will copying this position be profitable after costs by the time the wallet exits (usually minutes to 2h)? The copy_quality score is the strongest single input (out-of-sample: top fifth 76% winners after costs, bottom fifths lose); weigh it with the wallet's record and experience (loops of 1-3 min, recent crashes), how our copies of it did, pool fees vs size, and the 2h dump risk." },
       tp: { type: "choice", instructions: "Take-profit for our copy: close when our P&L incl. fees reaches +X% (before the wallet exits). 'none' = ride until the wallet exits or the 2h cap. These wallets' positions end at a median +2.1% but a mean +6.2%: the edge is the tail (14% end >= +20%), so only cap it when this setup looks like a quick spike.", criteria: Object.fromEntries(COPY.TP_CHOICES.map((c) => [c, c === "none" ? "no take-profit: follow the wallet out" : `close at +${c}%`])) },
       sl: { type: "choice", instructions: "Stop-loss for our copy: close when our P&L incl. fees falls to -Y%, even if the wallet stays in. Tighter for high dump risk, wider for volatile pools where the wallet usually recovers.", criteria: Object.fromEntries(COPY.SL_CHOICES.map((c) => [c, `close at -${c}%`])) },
     }).catch(() => null);
@@ -675,7 +692,7 @@ class Runner {
     const slC = j?.answers.sl?.choice;
     const tp = tpC && COPY.TP_CHOICES.includes(tpC) ? (tpC === "none" ? null : Number(tpC) / 100) : COPY.TP_DEFAULT;
     const sl = slC && COPY.SL_CHOICES.includes(slC) ? Number(slC) / 100 : COPY.SL_DEFAULT;
-    log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cost: j?.usage?.cost ?? null });
+    log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, cost: j?.usage?.cost ?? null });
     if (pJev !== null && pJev < COPY.JEV_MIN) {
       shadow("jev_no", pJev, tp, sl);
       return skip("jev_no", { p: pJev });
