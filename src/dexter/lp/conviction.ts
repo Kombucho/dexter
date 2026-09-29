@@ -35,6 +35,13 @@ export const CONVICTION = {
   // Pedro, 28 Sep ("we just killed possible more profits again"): OP was closed at +1.1% on retail selling + fee fade
   // alone. A thin-profit exit now needs (1) a HARD smart-side signal in the data (exitSignals), (2) Jev ≥ EXIT_MIN
   // (3) on EXIT_CONFIRM consecutive checks. Retail flow, flat price and fading fees are context, never a trigger.
+  // FEE-DEAD EXIT (Pedro, 29 Sep: "hardcode the decisions that made you close them"; CALI/YAP). An LP is paid to
+  // wait by fees; other LPs in our pools left within ~0.5h, when the burst ended. Underwater + fees under
+  // FEE_DEAD_RATIO of the entry rate for FEE_DEAD_FOR_H (after FEE_DEAD_MIN_HOLD_H) = holding a falling bag for free:
+  // out, no Jev vote. Positions in profit or still earning are untouched.
+  FEE_DEAD_RATIO: 0.1,
+  FEE_DEAD_FOR_H: 1,
+  FEE_DEAD_MIN_HOLD_H: 2,
   EXIT_MIN: 0.7, // in-profit signal exit: Jev P(exit) bar
   EXIT_CONFIRM: 2, // consecutive checks at/above the bar
   EXIT_MIN_GAIN: 0.003, // "thin profit" floor: at least +0.3% so the close + swap back doesn't turn it into a loss
@@ -95,7 +102,7 @@ export async function insiderSold(conv: ConvState, mint: string, price: number, 
   for (const h of hs) if (!h.program && now.has(h.owner)) cumTok += Math.max(0, h.ui - now.get(h.owner)!);
   return { soldSol: +(tok * price).toFixed(2), soldPctOfEntry: entryTotal > 0 ? +((tok / entryTotal) * 100).toFixed(1) : 0, cumPct: entryTotal > 0 ? +((cumTok / entryTotal) * 100).toFixed(1) : 0, now: Object.fromEntries(now) };
 }
-export interface ConvState { watchUi?: Record<string, number>; lastExitCheckTick?: number; exitStreak?: number; exitPrev?: ExitSnap; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; pullArmed?: boolean; pullPeak?: number }
+export interface ConvState { watchUi?: Record<string, number>; lastExitCheckTick?: number; exitStreak?: number; exitPrev?: ExitSnap; baseline: Baseline | null; wasLow: boolean; minRatio: number; holdActive: boolean; lastCheckTick: number; checks: number; lastPCut: number | null; aboveSince?: number | null; feeDeadSince?: number | null; pullArmed?: boolean; pullPeak?: number }
 
 const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
@@ -256,6 +263,15 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     // keeps the 90-minute idle rule).
     if (inProfit && aboveMin >= CONVICTION.ABOVE_BANK_MIN) return "above_range_bank";
     if (aboveMin >= CONVICTION.IDLE_ABOVE_MIN) return "out_above_idle";
+  }
+  const entryRate = conv.baseline?.feeRate ?? 0;
+  const rateNow = feeRate30m(m.x);
+  const nowS = Math.floor(Date.now() / 1000);
+  if (entryRate > 0 && rateNow < CONVICTION.FEE_DEAD_RATIO * entryRate && m.valueWithFees < p.size) conv.feeDeadSince ??= nowS;
+  else conv.feeDeadSince = null;
+  if (conv.feeDeadSince && m.hours >= CONVICTION.FEE_DEAD_MIN_HOLD_H && nowS - conv.feeDeadSince >= CONVICTION.FEE_DEAD_FOR_H * 3600) {
+    log({ ev: "exit_rule", id: p.id, name: p.name, rule: "fee_dead", fee_rate_vs_entry: +(rateNow / entryRate).toFixed(3), value_vs_size: +(m.valueWithFees / p.size).toFixed(3), dead_min: Math.round((nowS - conv.feeDeadSince) / 60), held_h: +m.hours.toFixed(1) });
+    return "fee_dead";
   }
   if (lowerHalf) {
     if (m.tickNo - conv.lastCheckTick < CONVICTION.CHECK_EVERY) return null;

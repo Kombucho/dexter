@@ -411,7 +411,7 @@ class Runner {
     // RE-ENTRY COOLDOWN (Pedro, 28 Sep: FROINK was re-bought token-side 40 s after he closed it for an insider-cluster
     // exit). A pool/coin closed by a risk exit (insiders, cut, stop, Pedro) is off-limits for 12h; after a profit bank
     // or idle recycle, for 1h.
-    const RISK = /insider|cut|stop|crash|pedro|blacklist|signal_exit/;
+    const RISK = /insider|cut|stop|crash|pedro|blacklist|signal_exit|fee_dead/;
     const cooling = st.closed.filter((p) => p.closed && now - p.closed < (RISK.test(p.exitReason ?? "") ? 12 : 1) * 3600);
     const held = new Set([...st.open, ...cooling].flatMap((p) => [p.pool, p.mint]));
     let pick: Awaited<ReturnType<typeof pickPool>>["pick"] = null;
