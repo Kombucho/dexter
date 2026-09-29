@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { rpc } from "../rpc";
+import { decisionsReport } from "./decisions";
 
 /**
  * TELEGRAM NOTIFIER for Pedro. A watcher, not a hook: it tails the paper and live logs (paper_log.jsonl,
@@ -197,6 +198,10 @@ export function summary(): string {
   if (outside.length) lines.push(`🧾 outside positions (failed opens, strays): ${sol(outside.reduce((a, e) => a + Number(e.sol ?? 0), 0))} in ${outside.length}`);
   const pms = [...liveEv, ...events("paper_log.jsonl")].filter((e) => e.ev === "postmortem");
   if (pms.length) lines.push(`🔎 post-mortems: ${pms.map((e) => `${e.cause ?? "?"}${typeof e.avoidable === "number" ? ` (avoidable ${Math.round(e.avoidable * 100)}%)` : ""}`).join(", ")}`);
+  // The decision ledger's brief (full ledger in the weekly review).
+  try {
+    lines.push("", ...decisionsReport().brief);
+  } catch {}
   // Paper leaderboard: which brain would have done best.
   const st = readJson<{ open: { variant: string; value: number; fees: number; size: number }[]; closed: Closed[]; treasury?: Record<string, { equity: number; swept: number }> }>(STATE);
   if (st?.treasury) {

@@ -20,7 +20,8 @@ import path from "node:path";
  * Split: by COIN (a position's checks are correlated: swordcat had 54), 30% of coins held out as test; confidence
  * intervals bootstrap coins, not checks. Open positions have no outcome yet and are left out (counted).
  *
- * `npm run lp:decisions` (LP_DIR=… to read copied logs) → data/lp/decisions/<date>.{md,json} + stdout.
+ * `npm run lp:decisions` (LP_DIR=… to read copied logs) → data/lp/decisions/<date>.{md,json} + stdout. The daily report
+ * carries decisionsReport().brief; the weekly review carries the whole ledger.
  */
 const DIR = process.env.LP_DIR ?? path.join(process.cwd(), "data", "lp");
 const TEST_SHARE = 0.3;
@@ -40,7 +41,7 @@ const readLog = (f: string): Ev[] =>
     : [];
 const readJson = (f: string) => (existsSync(path.join(DIR, f)) ? JSON.parse(readFileSync(path.join(DIR, f), "utf8")) : null);
 
-interface Pos { id: string; source: "live" | "paper"; coin: string; size: number; pnl: number; closedAt: number; reason: string }
+interface Pos { id: string; source: "live" | "paper"; coin: string; name: string; size: number; pnl: number; closedAt: number; reason: string; ageH?: number | null }
 interface Check { t: number; p: number; v: number }
 const coinOf = (id: string) => id.split(":")[1];
 const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
@@ -58,12 +59,12 @@ function load() {
   const pos = new Map<string, Pos>();
   // Live: sizes from opens, results from closes, then restatements (chain ledger corrections) on top.
   const liveSize = new Map(live.filter((e) => e.ev === "open").map((e) => [e.id as string, e.size as number]));
-  for (const e of live.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "live", coin: coinOf(e.id), size: liveSize.get(e.id) ?? 0, pnl: e.pnl, closedAt: e.t, reason: e.reason });
+  for (const e of live.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "live", coin: coinOf(e.id), name: e.name, size: liveSize.get(e.id) ?? 0, pnl: e.pnl, closedAt: e.t, reason: e.reason });
   for (const e of live.filter((e) => e.ev === "restate")) if (pos.has(e.id)) pos.get(e.id)!.pnl = e.pnl;
   // Paper: sizes from its state.
   const ps = readJson("paper_state.json") as { closed: { id: string; size: number }[]; open: { id: string; size: number }[] } | null;
   const paperSize = new Map([...(ps?.closed ?? []), ...(ps?.open ?? [])].map((p) => [p.id, p.size]));
-  for (const e of paper.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "paper", coin: coinOf(e.id), size: paperSize.get(e.id) ?? 1, pnl: e.pnl, closedAt: e.t, reason: e.reason });
+  for (const e of paper.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "paper", coin: coinOf(e.id), name: e.name, size: paperSize.get(e.id) ?? 1, pnl: e.pnl, closedAt: e.t, reason: e.reason });
   for (const p of pos.values()) if (!p.size) pos.delete(p.id);
 
   const checks = { cut: new Map<string, Check[]>(), exit: new Map<string, Check[]>(), close: new Map<string, Check[]>() };
@@ -78,6 +79,8 @@ function load() {
       openSkipped++;
       continue;
     }
+    // Coin age at entry, fallback: the first check's dossier age minus the hours since entry.
+    if (e.ev === "conviction_check" && p.ageH == null && typeof e.dossier?.age_h === "number" && typeof e.since_entry?.hours_since_entry === "number") p.ageH = e.dossier.age_h - e.since_entry.hours_since_entry;
     if (e.ev === "conviction_check" && typeof e.position?.value_vs_size === "number") add(checks.cut, e.id, { t: e.t, p: e.p_cut, v: e.position.value_vs_size });
     if (e.ev === "exit_check" && typeof e.position?.gain_pct === "number") add(checks.exit, e.id, { t: e.t, p: e.p_exit, v: 1 + e.position.gain_pct / 100 });
     if (e.ev === "jev" && typeof e.value_sol === "number") add(checks.close, e.id, { t: e.t, p: e.p_close, v: e.value_sol / p.size });
@@ -95,6 +98,8 @@ function load() {
         .sort((a, b) => a.d - b.d)[0];
       if (!cand) continue;
       used.add(cand.p.id);
+      const d = (e.dossiers as { id: string; age_h?: number | null }[] | undefined)?.find((x) => x.id === e.choice);
+      if (typeof d?.age_h === "number") cand.p.ageH = d.age_h;
       picks.push({ t: e.t, p: e.p_choice, pos: cand.p });
     }
   }
@@ -160,7 +165,8 @@ function calibration(pairs: { p: number; y: boolean }[]) {
 const f2 = (x: number | null) => (x === null ? "–" : x.toFixed(2));
 const sg = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}`;
 
-function main() {
+/** The ledger as markdown, plus a few lines for the daily report. */
+export function decisionsReport(): { md: string; brief: string[]; json: Record<string, unknown> } {
   const { pos, checks, picks, openSkipped } = load();
   const gap = closeGap(pos, checks.cut);
   const L: string[] = [];
@@ -228,14 +234,52 @@ function main() {
     L.push("");
     json.pick = { calibration: cal, sweep: rows };
   }
+  // COIN AGE (Pedro, 29 Sep: "holding through the lower bins of established coins instead of coins 1-2h old might be
+  // better"). Per age at entry: outcomes, and cut-at-the-first-lower-bin-check vs what holding actually returned.
+  const bucket = (a: number | null | undefined) => (a == null ? "unknown" : a < 6 ? "<6h" : a < 48 ? "6–48h" : a < 168 ? "2–7d" : "7d+");
+  const order = ["<6h", "6–48h", "2–7d", "7d+", "unknown"];
+  const aged = [...pos.values()].filter((p) => p.ageH != null || checks.cut.has(p.id));
+  L.push("## Coin age at entry", "", "Hold-through-the-lower-bins is judged per position: cutting at its FIRST lower-bin check vs what holding returned (+ = holding lost). Positions with an age: picked ones; each bucket needs ≥5 coins to mean anything.", "");
+  L.push("| Age | positions | coins | green | mean P&L/size | lower-bin holds | cut-first better | holding cost [95% CI] |", "|---|---|---|---|---|---|---|---|");
+  const ageRows: Record<string, unknown>[] = [];
+  for (const b of order) {
+    const ps = aged.filter((p) => bucket(p.ageH) === b);
+    if (!ps.length) continue;
+    const holds = ps.filter((p) => checks.cut.has(p.id)).map((p) => ({ coin: p.coin, gain: checks.cut.get(p.id)![0].v - (1 + p.pnl / p.size + gap[p.source]) }));
+    const ci = boot(holds);
+    const row = { age: b, positions: ps.length, coins: new Set(ps.map((p) => p.coin)).size, green: ps.filter((p) => p.pnl > 0).length, meanPnl: ps.reduce((a, p) => a + p.pnl / p.size, 0) / ps.length, holds: holds.length, cutBetter: holds.filter((h) => h.gain > 0).length, holdCost: ci };
+    ageRows.push(row);
+    L.push(`| ${b} | ${row.positions} | ${row.coins} | ${row.green} | ${sg(row.meanPnl * 100)}% | ${row.holds} | ${row.holds ? `${row.cutBetter}/${row.holds}` : "–"} | ${row.holds ? `${sg(ci.sum)} [${sg(ci.lo)}, ${sg(ci.hi)}]` : "–"} |`);
+  }
+  L.push("");
+  json.age = ageRows;
   L.push("Gains are vs what actually happened (0 at the bar in use, by construction for cut/close). A change is only worth a paper variant when the TEST interval clears zero; otherwise it's noise.");
 
+  // Daily brief: the pick calibration, each bar's verdict, and the young-vs-established hold split.
+  const brief: string[] = [];
+  const pc = (json.pick as { calibration?: { n: number; bins: { n: number; said: number | null }[]; base: number } } | undefined)?.calibration;
+  if (pc) brief.push(`🧭 Jev picks: said ${f2(picks.reduce((a, x) => a + x.p, 0) / picks.length)} on average, ${Math.round(pc.base * 100)}% ended green (n ${pc.n})`);
+  const short = (k: string, bar: number) => {
+    const v = String((json[k] as { verdict?: string } | undefined)?.verdict ?? "");
+    const m = v.match(/picks (\d\.\d\d)/);
+    return !v ? "no data" : /candidate/.test(v) ? `try ${m?.[1]} on paper` : /too few/.test(v) ? `keep ${bar} (too few test coins)` : `keep ${bar}`;
+  };
+  brief.push(`bars: cut ${short("cut", 0.6)} · exit ${short("exit", 0.7)}`);
+  const young = ageRows.filter((r) => r.age === "<6h" || r.age === "6–48h") as { holds: number; cutBetter: number }[];
+  const old = ageRows.filter((r) => r.age === "2–7d" || r.age === "7d+") as { holds: number; cutBetter: number }[];
+  const frac = (rs: { holds: number; cutBetter: number }[]) => `${rs.reduce((a, r) => a + r.cutBetter, 0)}/${rs.reduce((a, r) => a + r.holds, 0)}`;
+  brief.push(`lower-bin holds lost (cut-first better): coins <48h ${frac(young)} · ≥48h ${frac(old)}`);
+  return { md: L.join("\n") + "\n", brief, json };
+}
+
+function main() {
+  const { md, json } = decisionsReport();
   const out = path.join(DIR, "decisions");
   mkdirSync(out, { recursive: true });
   const day = new Date().toISOString().slice(0, 10);
-  writeFileSync(path.join(out, `${day}.md`), L.join("\n") + "\n");
+  writeFileSync(path.join(out, `${day}.md`), md);
   writeFileSync(path.join(out, `${day}.json`), JSON.stringify(json, null, 1));
-  console.log(L.join("\n"));
+  console.log(md);
 }
 
-main();
+if (process.argv[1]?.endsWith("decisions.ts")) main();

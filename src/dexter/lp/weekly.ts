@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { decisionsReport } from "./decisions";
 import path from "node:path";
 
 /**
@@ -77,6 +78,12 @@ export function weekly(): string {
   const log = jsonl(path.join(DIR, "paper_log.jsonl")).filter((e) => e.t >= since);
   const count = (ev: string) => log.filter((e) => e.ev === ev).length;
   out.push("", "## Activity", "", `opens ${count("open")} · controls ${count("open_control")} · rug vetoes ${count("veto")} · blacklist vetoes ${count("veto_blacklist")} · Jev close calls ${count("jev")} · treasury stops ${count("treasury")} · errors ${count("error")}`);
+  // The decision ledger (Jev's calibration, bar sweeps, coin age), one heading level down.
+  try {
+    out.push("", decisionsReport().md.replace(/^## /gm, "### ").replace(/^# Decision ledger.*$/m, "## Decision ledger"));
+  } catch (e) {
+    out.push("", "## Decision ledger", "", `failed: ${(e as Error).message}`);
+  }
   return out.join("\n") + "\n";
 }
 
