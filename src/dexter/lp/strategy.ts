@@ -72,7 +72,7 @@ export function score(f: Features) {
  */
 const TRAP_EXTENSIONS = new Set(["transferFeeConfig", "transferHook", "permanentDelegate", "nonTransferable", "confidentialTransferMint", "pausableConfig"]);
 const trapCache = new Map<string, string[]>();
-type MintAccount = { value: { owner: string; data: { parsed?: { info?: { mintAuthority?: string | null; freezeAuthority?: string | null; extensions?: { extension: string; state?: { newerTransferFee?: { transferFeeBasisPoints?: number } } }[] } } } } | null };
+type MintAccount = { value: { owner: string; data: { parsed?: { info?: { mintAuthority?: string | null; freezeAuthority?: string | null; extensions?: { extension: string; state?: { newerTransferFee?: { transferFeeBasisPoints?: number }; uri?: string } }[] } } } } | null };
 /**
  * null = UNVERIFIED (both RPCs failed): callers must treat it as unsafe, never as "no traps". Until 29 Sep a failed
  * read returned [] and was cached, so an RPC outage (Helius out of credits) marked every token safe for good.
@@ -95,6 +95,10 @@ export async function tokenTraps(mint: string): Promise<string[] | null> {
   // freeze holders' accounts. Both are revoked on a normal pump.fun / graduated memecoin.
   if (info?.mintAuthority) traps.push("mintAuthority");
   if (info?.freezeAuthority) traps.push("freezeAuthority");
+  // No rapid-launch coins (Pedro, 29-30 Sep): GMGN's launchpad field misses some (Super Inu, DEW9dSN6: launchpad
+  // unknown, metadata on m.rapidlaunch.io), so read the launcher from the Token-2022 metadata URI itself.
+  const uri = exts.find((e) => e.extension === "tokenMetadata")?.state?.uri ?? "";
+  if (/rapidlaunch\.io|bags\.fm/i.test(uri)) traps.push("rapid_launch");
   trapCache.set(mint, traps);
   return traps;
 }
