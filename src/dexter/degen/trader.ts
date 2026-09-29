@@ -55,12 +55,14 @@ const PINNED: Record<string, string> = { "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacp
 export const DEFAULTS = {
   version: 1,
   size_sol: 0.25,
-  max_open: 5,
+  max_open: 6,
   scan_every_s: 45,
-  candidates_per_scan: 2,
-  jev_margin: 0.05,
-  filters: { min_liq: 15000, min_mcap: 30000, max_mcap: 5_000_000, min_holders: 200, min_age_min: 10, max_top10: 0.35, max_bundler: 0.5, max_rug_ratio: 0.3, max_bot_rate: 0.75, min_change_5m: 0.03, max_change_5m: 1.5, min_buy_sell: 1.05 },
-  chart: { max_rsi: 80, min_vol_z: 0.3 },
+  // Pedro, 29 Sep: "since it's paper, loosen the filters and see how it goes, then slowly make it more stringent".
+  // Loose start; Claude's reviews tighten from evidence. Safety (renounce, honeypot, traps, vamped/rapid) stays hard.
+  candidates_per_scan: 3,
+  jev_margin: 0,
+  filters: { min_liq: 5000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
+  chart: { max_rsi: 90, min_vol_z: -1 },
   exits: { sl: 0.2, tp1: 0.5, tp1_sell: 0.5, trail: 0.25, time_stop_min: 40, time_stop_min_gain: 0.1, max_hold_min: 180 },
   dip: {
     min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
