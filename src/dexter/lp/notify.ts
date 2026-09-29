@@ -25,6 +25,11 @@ const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT = process.env.TELEGRAM_CHAT_ID;
 
 export async function send(text: string, html = false) {
+  // Mute switch (touch data/lp/MUTE_TELEGRAM, rm to resume): Pedro is following live, nothing goes out
+  if (existsSync(path.join(DIR, "MUTE_TELEGRAM"))) {
+    console.log(`[notify] muted: ${text.replace(/\n/g, " | ").slice(0, 300)}`);
+    return;
+  }
   if (!TOKEN || !CHAT) {
     console.log(`[notify] would send (TELEGRAM_* missing): ${text.replace(/\n/g, " | ").slice(0, 300)}`);
     return;
