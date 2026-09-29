@@ -65,6 +65,10 @@ export const DEFAULTS = {
   // Loose start; Claude's reviews tighten from evidence. Safety (renounce, honeypot, traps, vamped/rapid) stays hard.
   candidates_per_scan: 3,
   jev_margin: 0,
+  // Pedro, 30 Sep: pullback apes use a fixed bar. Checked 14 rejected pullbacks: 8 of 14 hit neither +TP1 nor -SL in
+  // 30 min (the time stop exits them near flat), so break-even is P(TP1) vs P(stop), not sl/(tp1+sl). Jev ranked well:
+  // every stop-first coin scored <= 0.24, none >= 0.25 stopped. Paper test at 0.25 for ~20 trades.
+  ape_bar: 0.25,
   filters: { min_liq: 5000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
   // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
   // band" (then: "RSI 55 or less is fine if the coin is vetted and the mid-band is good"). Buy the pullback, never the top: RSI 30-55, Bollinger %B mid-band, 10%+ off the recent high and ATH.
@@ -78,7 +82,7 @@ export const DEFAULTS = {
 type Params = typeof DEFAULTS;
 /** What Claude may change, and within what range. Anything else it proposes is ignored. */
 const BOUNDS: Record<string, [number, number]> = {
-  size_sol: [0.1, 0.35], max_open: [2, 6], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
+  size_sol: [0.1, 0.35], max_open: [2, 6], ape_bar: [0.2, 0.5], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
   "filters.min_liq": [5000, 100000], "filters.min_mcap": [10000, 500000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [2, 1440],
   "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.5], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.min_rsi": [20, 40], "chart.max_rsi": [40, 55], "chart.min_pctb": [0, 0.4], "chart.max_pctb": [0.5, 0.8], "chart.min_drawdown": [0.05, 0.3], "chart.max_ath_share": [0.6, 0.95], "chart.min_vol_z": [-1, 3],
@@ -276,7 +280,7 @@ async function scan(st: State, p: Params) {
       reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it.",
     }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}% within ${p.exits.time_stop_min} minutes?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
-    const bar = apeBar(p.exits, p.jev_margin);
+    const bar = p.ape_bar;
     log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, bar: +bar.toFixed(3), score, facts, chart: c });
     if (pJ === null || pJ < bar) {
       st.cooldown[t.address] = now() + 3600; // look again in an hour
