@@ -138,11 +138,25 @@ async function pumpBuzz(mint: string) {
   return c ? { replies: c.reply_count ?? 0, live: !!c.is_currently_live, koth: !!c.king_of_the_hill_timestamp, graduated: !!c.complete } : null;
 }
 
+/**
+ * VAMPED / RAPID LAUNCH (Pedro, 29 Sep, on three BAGSPAY copies: "no vamped by rapidlaunch coins please"). Hard,
+ * never tuned. Vamped = not the original (GMGN is_og false) and its logo, Twitter or website is reused by other
+ * tokens (GMGN *_dup counts). Rapid launch = bags.fm-style one-click launches (launchpad "bags", mints ending BAGS).
+ */
+export const RAPID_LAUNCH = new Set(["bags", "rapidlaunch", "rapid_launch"]);
+export function copycat(t: { address: string; is_og?: unknown; image_dup?: unknown; twitter_dup?: unknown; website_dup?: unknown; launchpad_platform?: unknown }): string | null {
+  if (t.address.endsWith("BAGS") || RAPID_LAUNCH.has(String(t.launchpad_platform ?? "").toLowerCase())) return "rapid_launch";
+  if (t.is_og !== true && (num(t.image_dup) >= 2 || num(t.twitter_dup) >= 2 || num(t.website_dup) >= 2)) return "vamped";
+  return null;
+}
+
 function filterReason(t: Trending, p: Params): string | null {
   const f = p.filters;
   const age = (now() - num(t.open_timestamp || t.creation_timestamp)) / 60;
   const ch5 = num(t.price_change_percent5m) / 100;
   const bs = num(t.buys) / Math.max(1, num(t.sells));
+  const cc = copycat(t);
+  if (cc) return cc;
   if (num(t.renounced_mint) !== 1 || num(t.renounced_freeze_account) !== 1) return "not_renounced";
   if (num(t.is_honeypot) === 1 || t.is_wash_trading === true) return "honeypot_or_wash";
   if (num(t.liquidity) < f.min_liq) return "low_liquidity";
@@ -253,7 +267,7 @@ async function dipScan(st: State, p: Params) {
   const big = await trending("1h", 100, ["--min-marketcap", String(p.dip.min_mcap), "--min-liquidity", String(p.dip.min_liq)]).catch(() => []);
   for (const t of big) {
     const age = (now() - num(t.open_timestamp || t.creation_timestamp)) / 86400;
-    if (age >= 3 && !w[t.address] && num(t.renounced_mint) === 1 && num(t.renounced_freeze_account) === 1) w[t.address] = { symbol: t.symbol, added: now(), source: "auto" };
+    if (age >= 3 && !w[t.address] && num(t.renounced_mint) === 1 && num(t.renounced_freeze_account) === 1 && !copycat(t)) w[t.address] = { symbol: t.symbol, added: now(), source: "auto" };
   }
   const due = Object.entries(w).sort((a, b) => (a[1].lastRead ?? 0) - (b[1].lastRead ?? 0)).slice(0, DIP_PER_ROUND);
   for (const [mint, entry] of due) {

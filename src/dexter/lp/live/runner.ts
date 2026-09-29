@@ -711,9 +711,12 @@ class Runner {
     log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, cost: j?.usage?.cost ?? null });
     if (SCAN_ONLY) {
       const fee30 = feeRate30m(x);
-      const worthy = !!cq && cq.fifth >= SCAN.MIN_CQ_FIFTH && fee30 >= SCAN.MIN_FEE_30M && x.tvl >= SCAN.MIN_TVL;
+      // No vamped or rapid-launch coins (Pedro, 29 Sep): GMGN's og flag, duplicate-logo count and launchpad.
+      const inf = info as unknown as { og?: boolean; image_dup_count?: number; launchpad_platform?: string } | null;
+      const copy = pl.tokenXMint.endsWith("BAGS") || ["bags", "rapidlaunch", "rapid_launch"].includes(String(inf?.launchpad_platform ?? "").toLowerCase()) ? "rapid_launch" : inf && inf.og !== true && (inf.image_dup_count ?? 0) >= 2 ? "vamped" : null;
+      const worthy = !copy && !!cq && cq.fifth >= SCAN.MIN_CQ_FIFTH && fee30 >= SCAN.MIN_FEE_30M && x.tvl >= SCAN.MIN_TVL;
       shadow(pJev !== null && pJev >= COPY.JEV_MIN ? "jev_yes_not_opened" : "jev_no", pJev, tp, sl);
-      log({ ev: "lp_scan", wallet: w, pool: pl.poolAddress, name: x.name, worthy, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, fee_30m: +fee30.toFixed(5), tvl: Math.round(x.tvl), p: pJev });
+      log({ ev: "lp_scan", wallet: w, pool: pl.poolAddress, name: x.name, worthy, copycat: copy, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, fee_30m: +fee30.toFixed(5), tvl: Math.round(x.tvl), p: pJev });
       if (!worthy || now - (scanSent.get(pl.poolAddress) ?? 0) < SCAN.DEDUPE_H * 3600) return;
       scanSent.set(pl.poolAddress, now);
       const sig = { t: now, mint: pl.tokenXMint, symbol: pl.tokenX, pool: pl.poolAddress, wallet: w, their_sol: +theirSol.toFixed(2), bins: d.upperBinId - d.lowerBinId + 1, token_share: +theirTokenShare.toFixed(2), fee_30m: +fee30.toFixed(5), tvl: Math.round(x.tvl), mcap: x.token_x.market_cap ? Math.round(x.token_x.market_cap) : null, cq: cq!.score, cq_fifth: cq!.fifth, jev_p: pJev, dump_pctl: dump?.pctl ?? null };
