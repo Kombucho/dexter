@@ -44,6 +44,7 @@ const START_SOL = Number(process.env.DEGEN_START_SOL ?? 3.5);
 const MARK_S = 10;
 const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
 const COOLDOWN_H = 6;
+const CHART_COOLDOWN_MIN = 10;
 const REVIEW_EVERY = 10;
 const PROFIT_GOAL = 10; // Pedro: "if we hit 10 profits we can move out" (a review, never an automatic go-live)
 const MODEL = process.env.DEGEN_REVIEW_MODEL ?? "claude-opus-5";
@@ -62,7 +63,9 @@ export const DEFAULTS = {
   candidates_per_scan: 3,
   jev_margin: 0,
   filters: { min_liq: 5000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
-  chart: { max_rsi: 90, min_vol_z: -1 },
+  // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
+  // band". Buy the pullback on a hot coin, never the top: RSI 30-50, Bollinger %B mid-band, 10%+ off the recent high and ATH.
+  chart: { min_rsi: 30, max_rsi: 50, min_pctb: 0.2, max_pctb: 0.65, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
   exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.3, time_stop_min: 30, time_stop_min_gain: 0.05, max_hold_min: 180 },
   dip: {
     min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
@@ -75,7 +78,7 @@ const BOUNDS: Record<string, [number, number]> = {
   size_sol: [0.1, 0.35], max_open: [2, 6], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
   "filters.min_liq": [5000, 100000], "filters.min_mcap": [10000, 500000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [2, 1440],
   "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.5], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
-  "chart.max_rsi": [55, 95], "chart.min_vol_z": [-1, 3],
+  "chart.min_rsi": [20, 40], "chart.max_rsi": [40, 55], "chart.min_pctb": [0, 0.4], "chart.max_pctb": [0.5, 0.8], "chart.min_drawdown": [0.05, 0.3], "chart.max_ath_share": [0.6, 0.95], "chart.min_vol_z": [-1, 3],
   "dip.near_support": [0.01, 0.1], "dip.near_ema50": [0.01, 0.08], "dip.max_rsi_1h": [30, 60], "dip.min_bounce_15m": [0, 0.03],
   "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], "exits.trail": [0.1, 0.5], "exits.time_stop_min": [10, 180], "exits.time_stop_min_gain": [0, 0.5], "exits.max_hold_min": [30, 720],
 };
@@ -195,7 +198,12 @@ async function chart(mint: string) {
   const cs = (await kline(mint, "1m", to - 100 * 60, to).catch(() => [])).map((k) => ({ t: Math.floor(k.time > 1e12 ? k.time / 1000 : k.time), o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume })).filter((k) => k.c > 0).sort((a, b) => a.t - b.t) as KCandle[];
   if (cs.length < 30) return null;
   const closes = cs.map((k) => k.c);
-  return { candles_1m: cs.length, rsi14: rsi14(closes), ema9_21_spread: emaSpread(closes, 9, 21), macd_cross: macdCross(closes), vwap_dist_30m: vwapDist(cs, 30), volume_z: volumeZ(cs, 3, 30), higher_lows: higherLows(cs, 3, 2), drawdown_from_high: drawdownFromHigh(cs), ret_15m: closes.at(-1)! / closes.at(-16)! - 1, ret_60m: closes.length > 60 ? closes.at(-1)! / closes.at(-61)! - 1 : null };
+  // Bollinger (20, 2) %B: 0 = lower band, 0.5 = middle (SMA20), 1 = upper band
+  const w = closes.slice(-20);
+  const mid = w.reduce((a, b) => a + b, 0) / w.length;
+  const sd = Math.sqrt(w.reduce((a, b) => a + (b - mid) ** 2, 0) / w.length);
+  const bb_pctb = sd > 0 ? (closes.at(-1)! - (mid - 2 * sd)) / (4 * sd) : 0.5;
+  return { candles_1m: cs.length, bb_pctb, rsi14: rsi14(closes), ema9_21_spread: emaSpread(closes, 9, 21), macd_cross: macdCross(closes), vwap_dist_30m: vwapDist(cs, 30), volume_z: volumeZ(cs, 3, 30), higher_lows: higherLows(cs, 3, 2), drawdown_from_high: drawdownFromHigh(cs), ret_15m: closes.at(-1)! / closes.at(-16)! - 1, ret_60m: closes.length > 60 ? closes.at(-1)! / closes.at(-61)! - 1 : null };
 }
 
 // ---------- the loop ----------
@@ -218,7 +226,7 @@ async function scan(st: State, p: Params) {
       rejects[r] = (rejects[r] ?? 0) + 1;
       continue;
     }
-    pass.push({ t, score: buzzScore(t, hotR, sigC, lpS) + Math.min(3, num(t.price_change_percent5m) / 20) });
+    pass.push({ t, score: buzzScore(t, hotR, sigC, lpS) }); // no bonus for the 5m pump: that ranked the tops first
   }
   pass.sort((a, b) => b.score - a.score);
   log({ ev: "scan", tokens: seen.size, pass: pass.length, rejects });
@@ -234,8 +242,17 @@ async function scan(st: State, p: Params) {
       log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_chart" });
       continue;
     }
-    if ((c.rsi14 ?? 0) > p.chart.max_rsi || (c.volume_z ?? 0) < p.chart.min_vol_z) {
-      log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: (c.rsi14 ?? 0) > p.chart.max_rsi ? "overbought" : "volume_fading", chart: c });
+    const rsi = c.rsi14 ?? 50;
+    const ath = num(t.history_highest_market_cap);
+    const why =
+      rsi > p.chart.max_rsi ? "overbought" : rsi < p.chart.min_rsi ? "oversold_falling" :
+      c.bb_pctb > p.chart.max_pctb ? "upper_band" : c.bb_pctb < p.chart.min_pctb ? "lower_band" :
+      (c.drawdown_from_high ?? 0) < p.chart.min_drawdown ? "at_recent_high" :
+      ath > 0 && num(t.market_cap) > ath * p.chart.max_ath_share ? "near_ath" :
+      (c.volume_z ?? 0) < p.chart.min_vol_z ? "volume_fading" : null;
+    if (why) {
+      log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: why, chart: c });
+      st.cooldown[t.address] = now() + CHART_COOLDOWN_MIN * 60; // re-read the chart later, don't let one pumper hog the slots
       continue;
     }
     const facts = {
