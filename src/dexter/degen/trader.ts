@@ -69,7 +69,7 @@ export const DEFAULTS = {
   // 30 min (the time stop exits them near flat), so break-even is P(TP1) vs P(stop), not sl/(tp1+sl). Jev ranked well:
   // every stop-first coin scored <= 0.24, none >= 0.25 stopped. Paper test at 0.25 for ~20 trades.
   ape_bar: 0.25,
-  filters: { min_liq: 5000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
+  filters: { min_liq: 20000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
   // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
   // band" (then: "RSI 55 or less is fine if the coin is vetted and the mid-band is good"). Buy the pullback, never the top: RSI 30-55, Bollinger %B mid-band, 10%+ off the recent high and ATH.
   chart: { min_rsi: 30, max_rsi: 55, min_pctb: 0.2, max_pctb: 0.65, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
