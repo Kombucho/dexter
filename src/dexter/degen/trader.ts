@@ -63,7 +63,7 @@ export const DEFAULTS = {
   jev_margin: 0,
   filters: { min_liq: 5000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
   chart: { max_rsi: 90, min_vol_z: -1 },
-  exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.2, time_stop_min: 30, time_stop_min_gain: 0.05, max_hold_min: 180 },
+  exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.3, time_stop_min: 30, time_stop_min_gain: 0.05, max_hold_min: 180 },
   dip: {
     min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
     exits: { sl: 0.07, tp1: 0.1, tp1_sell: 0.5, trail: 0.06, time_stop_min: 360, time_stop_min_gain: 0.02, max_hold_min: 2880 },
@@ -392,7 +392,9 @@ async function mark(st: State, p0: Params) {
       }
     }
     if (age >= p.exits.time_stop_min && ret < p.exits.time_stop_min_gain && !q.tp1Done) await close(st, q, value, "time_stop");
-    else if (age >= p.exits.max_hold_min) await close(st, q, value, "max_hold");
+    // Pedro, 29 Sep: "why cut the gains early?" A runner (TP1 taken, break-even floor under it) has no clock: only the
+    // trail, the floor or a rug closes it. The memecoin payoff is the rare 5-10x tail; a timer would sell it mid-run.
+    else if (age >= p.exits.max_hold_min && !q.tp1Done) await close(st, q, value, "max_hold");
   }
 }
 
