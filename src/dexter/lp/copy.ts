@@ -333,7 +333,10 @@ async function main() {
   console.log(`copy paper running: ${wallets.length} wallets, poll ${C.POLL_S}s, ${C.SIZE_SOL} SOL per copy, bankroll ${st.cash.toFixed(3)} SOL cash`);
   for (;;) {
     const t = Date.now();
-    await tick(st, wallets).catch((e) => log({ ev: "error", msg: (e as Error).message }));
+    // The list, plus every wallet we hold a copy of: a wallet dropped by the daily re-rank must still be followed out
+    // (29 Sep: cNFTs/COCKROACH closed on-chain while the paper copier, no longer polling their wallets, held them).
+    const follow = [...new Set([...copyWallets(), ...st.open.map((q) => q.wallet)])];
+    await tick(st, follow).catch((e) => log({ ev: "error", msg: (e as Error).message }));
     const wait = C.POLL_S * 1000 - (Date.now() - t);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   }
