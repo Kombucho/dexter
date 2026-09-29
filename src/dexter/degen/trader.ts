@@ -45,6 +45,9 @@ const MARK_S = 10;
 const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
 const COOLDOWN_H = 6;
 const CHART_COOLDOWN_MIN = 10;
+// Pedro, 29 Sep: after a close the coin may be bought again in 30 min (was 6h from the open). The chart rules decide
+// whether it's a real pullback; a long ban only blocked the good re-entry (HOLDERS bounced after its stop).
+const REENTRY_MIN = 30;
 const REVIEW_EVERY = 10;
 const PROFIT_GOAL = 10; // Pedro: "if we hit 10 profits we can move out" (a review, never an automatic go-live)
 const MODEL = process.env.DEGEN_REVIEW_MODEL ?? "claude-opus-5";
@@ -347,7 +350,6 @@ async function open(st: State, p: Params, t: Trending, why: Record<string, unkno
   const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: q.out.toString(), rawLeft: q.out.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version };
   st.cash -= cost;
   st.open.push(pos);
-  st.cooldown[t.address] = now() + COOLDOWN_H * 3600;
   log({ ev: "open", mode, id: pos.id, symbol: t.symbol, mint: t.address, size: p.size_sol, p: why.p, impact: q.impact, mcap: num(t.market_cap) });
   if (mode === "dip") {
     const r = why.read as { price: number; support: number | null; rsi_1h: number | null; from_high: number; dist_support: number | null };
@@ -421,6 +423,7 @@ async function close(st: State, q: Pos, value: number, reason: string) {
   q.ret = +(back / q.cost - 1).toFixed(4);
   q.closed = now();
   q.exitReason = reason;
+  st.cooldown[q.mint] = now() + (reason === "no_route_rugged" ? COOLDOWN_H * 3600 : REENTRY_MIN * 60);
   st.cash += q.realized + value - (value > 0 ? SWAP_FEE_SOL : 0);
   st.open = st.open.filter((x) => x !== q);
   st.closed.push(q);
