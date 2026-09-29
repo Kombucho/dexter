@@ -12,7 +12,10 @@ import path from "node:path";
  */
 const FILE = path.join(process.cwd(), "data", "lp", "blacklist.json");
 
-export type Role = "creator_dump" | "cluster_seller" | "big_seller" | "shared_funder" | "lp_puller" | "karma_dumper";
+// copy_dumper (Pedro, 29 Sep: "identify the wallets that dump on copytraders, blacklist them, that's a signal"): a
+// wallet we copied that sold the pool's token while its LP (and our copy) sat in the range, i.e. it used the LP to
+// make exit liquidity. Banned at once: never copied again, and a pool where it sells is an exit signal.
+export type Role = "creator_dump" | "cluster_seller" | "big_seller" | "shared_funder" | "lp_puller" | "karma_dumper" | "copy_dumper";
 export interface Entry { address: string; level: "ban" | "watch"; roles: Role[]; strikes: number; first: number; last: number; evidence: string[]; note?: string }
 
 let book: Map<string, Entry> | null = null;
@@ -29,7 +32,7 @@ function save() {
 
 // LP pullers and single big sellers stay "watch": good LPs rebalance constantly (Evil Panda runs a bot), and one
 // big sell can be an honest exit. A second strike promotes them.
-const BAN_ROLES: Role[] = ["creator_dump", "cluster_seller"];
+const BAN_ROLES: Role[] = ["creator_dump", "cluster_seller", "copy_dumper"];
 
 export function add(address: string, role: Role, evidence: string, note?: string) {
   const b = load();

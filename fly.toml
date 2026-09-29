@@ -7,7 +7,7 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
 [env]
   # ARMED 28 Sep 2026 by Pedro for the 4.7 SOL pilot. The runner still needs data/lp/LIVE_ARMED (date ≥ today);
   # to disarm: delete that file (stops sending within one tick) or remove "runner" here and redeploy.
-  DEXTER_SERVICES = "paper,notify,runner,peers"
+  DEXTER_SERVICES = "paper,notify,runner,peers,copypaper"
   LIVE = "1"
   DEXTER_BOT_KEYFILE = "/app/data/secrets/bot-wallet.json"
   # Payouts: weekly, 50% of profit above the high-water mark (Pedro, 28 Sep: back from compounding mode).
@@ -16,11 +16,19 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   # CONVICTION LP (Pedro, 28 Sep): Jev picks from full dossiers of ≥2%-fee pools, 2-3 big positions, holds through
   # the lower bins while conviction lasts, out on the round trip. Size ladder: bets ≤ LP_BET_CAP_SOL until they are
   # 5-10% of the wallet, then 5%, then 1% "safe" mode (treasury.ts ladder). The two LP_* limits are guard ceilings.
-  LP_MODE = "conviction"
-  LP_SIZE_LADDER = "1"
+  # COPY MODE (Pedro, 29 Sep: "copytrading profitable wallets is the way ... let's just go live"): the live runner
+  # copies new positions of the copy list (lp/copy.ts, re-ranked daily from the harvest) into the same bins, 10% of
+  # equity each, up to 6 open; exits when they exit (2h cap). Screens: insiders, pool-sized wallets, token-exit
+  # deposits, banned wallets, the 2h dump veto. Copy dumpers are banned (blacklist role copy_dumper).
+  LP_MODE = "copy"
+  LP_POSITION_SHARE = "0.1"
+  LP_MAX_OPEN = "6"
+  COPY_MAX_HOLD_H = "2"
+  COPY_DUMP_VETO_PCTL = "95"
+  # Holding variants stopped (they all lost); smart stays as the benchmark nearest to copying.
+  PAPER_VARIANTS = "smart"
+  # (conviction settings kept for the record, unused in copy mode)
   LP_BET_CAP_SOL = "0.66"
-  LP_POSITION_SHARE = "0.3"
-  LP_MAX_OPEN = "30"
   # Two-sided Spot centred on the price (Pedro, 28 Sep: the loading model predicts pumps; SOL-only earns nothing on
   # the way up). Half is swapped to the token on open; above the range = banked into the pump, close at once.
   LP_SHAPE = "spot"

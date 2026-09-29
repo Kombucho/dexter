@@ -36,7 +36,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction" | "setups" | "conv7d" | "burst" | "newborn";
+type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction" | "setups" | "conv7d" | "burst" | "newborn" | "dumpread" | "vrange";
 interface Pos {
   id: string;
   variant: Variant;
@@ -63,6 +63,7 @@ interface Pos {
   strategy?: SetupStrategy;
   tokenShare?: number;
   binsAbove?: number;
+  feeMult?: number; // vrange: fee concentration vs the conviction width (CONVICTION.BINS / bins)
   shape?: "sol" | "spot";
   closed?: number;
   exitReason?: string;
@@ -72,7 +73,7 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction", "setups", "conv7d", "burst", "newborn"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction", "setups", "conv7d", "burst", "newborn", "dumpread", "vrange"] as const;
 // conv7d (Pedro, 29 Sep: "holding through the lower bins of established coins instead of coins 1-2h old might be
 // better", 7d+ like his own universe): the conviction variant, but only pools ≥ 7 days old. The decision ledger
 // compares the two by coin age.
@@ -90,7 +91,23 @@ const BURST_BINS = 70;
  */
 const NEWBORN = { MIN_AGE_MIN: 10, MAX_AGE_MIN: 60, MIN_TVL: 5_000, MIN_VOL_1H: 5_000, MIN_MCAP: 100_000, LOUD_VOL10: 54_000, BINS: 70, HOLD_MIN: 20, FADE_AFTER_MIN: 10, FADE_RATIO: 0.4, COOLDOWN_H: 2 };
 const BURST_MAX_H = 1;
-const isConv = (v: Variant) => v === "conviction" || v === "setups" || v === "conv7d";
+// dumpread (Pedro, 29 Sep: "give Jev the best data to answer: is this worth aping?"): conviction, but Jev's pick also
+// sees the dump model's read (lp/loading.ts DUMP: chance of a ≤0.7x close within 12h). Everything else as conviction.
+// vrange (29 Sep, the Avellaneda-Stoikov / ATR-grid idea: width follows volatility): conviction's EXACT pick, with the
+// range depth set by the dump read instead of a fixed 180 bins; the top 5% (28% dumped within 12h) is skipped.
+// Fees: the paper fee model is width-blind (value × pool rate × FEE_K), but a spot position over n bins owns ~1/n of
+// its liquidity in the active bin, so vrange's fees are scaled by CONVICTION.BINS / n: same fee basis as conviction.
+const VRANGE = { DEPTH: [[50, 0.3], [80, 0.45], [95, 0.65]] as [number, number][], SKIP_PCTL: 95, MIN_BINS: 30, MAX_BINS: 300 };
+/** Bins so the range bottom sits DEPTH below entry for this dump band: calm coins get a tight range (more fees per
+ *  SOL while in range), hot ones a deep range; null = too hot to enter. */
+function vrangeBins(dumpPctl: number | null | undefined, binStep: number): number | null {
+  if (dumpPctl === null || dumpPctl === undefined) return CONVICTION.BINS;
+  if (dumpPctl >= VRANGE.SKIP_PCTL) return null;
+  const depth = VRANGE.DEPTH.find(([hi]) => dumpPctl < hi)![1];
+  const n = Math.ceil(Math.log(1 / (1 - depth)) / Math.log(1 + binStep / 1e4));
+  return Math.min(VRANGE.MAX_BINS, Math.max(VRANGE.MIN_BINS, n));
+}
+const isConv = (v: Variant) => v === "conviction" || v === "setups" || v === "conv7d" || v === "dumpread" || v === "vrange";
 // SETUPS (lp/setups.ts): conviction picking + Jev's phase-aware setup (curve / bid-ask / spot / token-side), 15% × 4,
 // valued with setups.shapeValue (approximate per-shape bin weights).
 // CONVICTION (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, 3 × 30% positions, 180 bins, holds
@@ -149,7 +166,7 @@ async function mark(st: State) {
     const dtH = Math.min(1, (Date.now() - st.lastTick) / 3.6e6) || TICK_MS / 3.6e6;
     const inRange = price <= rangeHigh(p) && price >= (p.setup ? shapeRange(p).low : rangeLow(p));
     p.value = valueAt(p, price);
-    if (inRange) p.fees += p.value * feeRate30m(x) * 2 * dtH * FEE_K; // 30m rate → per hour
+    if (inRange) p.fees += p.value * feeRate30m(x) * 2 * dtH * FEE_K * (p.feeMult ?? 1); // 30m rate → per hour
     p.peakValue = Math.max(p.peakValue, p.value + p.fees);
     const solLeft = [...Array(p.bins ?? BINS).keys()].reduce((a, k) => a + (price < p.entry * (1 + p.binStep / 1e4) ** -(k + 1) ? 0 : p.size / (p.bins ?? BINS)), 0);
     const tokenShare = p.setup ? (p.value > 0 ? shapeValue(p, price).tokenValue / p.value : 0) : p.value > 0 ? Math.max(0, (p.value - solLeft) / p.value) : 0;
@@ -230,7 +247,11 @@ async function mark(st: State) {
 
 async function openNew(st: State) {
   const now0 = Math.floor(Date.now() / 1000);
-  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" || v === "conv7d" || v === "burst" || v === "newborn" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : v === "setups" ? { share: 0.15, maxOpen: 4 } : {});
+  // PAPER_VARIANTS (Pedro, 29 Sep: holding failed, copy profitable wallets instead): only the listed variants open new
+  // positions; the others just manage what they hold until it closes. Unset = all.
+  const allowed = process.env.PAPER_VARIANTS ? new Set(process.env.PAPER_VARIANTS.split(",").map((x) => x.trim())) : null;
+  const sizeOf = (v: Variant) => (allowed && !allowed.has(v) ? 0 : positionSizeOf(v));
+  const positionSizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" || v === "conv7d" || v === "burst" || v === "newborn" || v === "dumpread" || v === "vrange" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : v === "setups" ? { share: 0.15, maxOpen: 4 } : {});
   if (!VARIANTS.some((v) => sizeOf(v) > 0)) return;
   const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
   const now = Math.floor(Date.now() / 1000);
@@ -246,10 +267,21 @@ async function openNew(st: State) {
   }
   // One Jev pick serves conviction and burst (same entry, different management); each opens it if it has room and
   // doesn't already hold that pool.
-  if (sizeOf("conviction") > 0 || sizeOf("burst") > 0) {
+  if (sizeOf("conviction") > 0 || sizeOf("burst") > 0 || sizeOf("vrange") > 0) {
     const holds = (v: Variant) => new Set(st.open.filter((p) => p.variant === v).flatMap((p) => [p.pool, p.mint]));
-    const mine = new Set([...(sizeOf("conviction") > 0 ? holds("conviction") : []), ...(sizeOf("burst") > 0 ? holds("burst") : [])]);
+    const mine = new Set([...(sizeOf("conviction") > 0 ? holds("conviction") : []), ...(sizeOf("burst") > 0 ? holds("burst") : []), ...(sizeOf("vrange") > 0 ? holds("vrange") : [])]);
     const cv = await convictionPick(mine, log);
+    if (cv && sizeOf("vrange") > 0 && !holds("vrange").has(cv.c.x.address)) {
+      const x = cv.c.x;
+      const dumpPctl = cv.d.loading?.dump_pctl ?? null;
+      const bins = vrangeBins(dumpPctl, x.pool_config.bin_step);
+      if (bins === null) log({ ev: "vrange_skip", name: x.name, pool: x.address, dump_pctl: dumpPctl, dumped12h: cv.d.loading?.dumped12h ?? null });
+      else {
+        const size = sizeOf("vrange");
+        st.open.push({ id: `vrange:${x.address.slice(0, 6)}:${now}`, variant: "vrange", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p, dump_pctl: dumpPctl, dumped12h: cv.d.loading?.dumped12h ?? null }, holders: cv.c.holders, bins, feeMult: CONVICTION.BINS / bins, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)) });
+        log({ ev: "open_vrange", name: x.name, pool: x.address, size, jev_p: cv.p, dump_pctl: dumpPctl, bins, range_low_vs_entry: +((1 + x.pool_config.bin_step / 1e4) ** -bins).toFixed(3) });
+      }
+    }
     if (cv && sizeOf("burst") > 0 && !holds("burst").has(cv.c.x.address)) {
       const size = sizeOf("burst");
       const x = cv.c.x;
@@ -261,6 +293,16 @@ async function openNew(st: State) {
       const x = cv.c.x;
       st.open.push({ id: `conviction:${x.address.slice(0, 6)}:${now}`, variant: "conviction", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p }, holders: cv.c.holders, bins: CONVICTION.BINS, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)) });
       log({ ev: "open_conviction", name: x.name, pool: x.address, size, jev_p: cv.p });
+    }
+  }
+  if (sizeOf("dumpread") > 0) {
+    const mine = new Set(st.open.filter((p) => p.variant === "dumpread").flatMap((p) => [p.pool, p.mint]));
+    const cv = await convictionPick(mine, log, { dumpRead: true });
+    if (cv) {
+      const size = sizeOf("dumpread");
+      const x = cv.c.x;
+      st.open.push({ id: `dumpread:${x.address.slice(0, 6)}:${now}`, variant: "dumpread", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p, dump_pctl: cv.d.loading?.dump_pctl ?? null, dumped12h: cv.d.loading?.dumped12h ?? null }, holders: cv.c.holders, bins: CONVICTION.BINS, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)) });
+      log({ ev: "open_dumpread", name: x.name, pool: x.address, size, jev_p: cv.p, dump_pctl: cv.d.loading?.dump_pctl ?? null });
     }
   }
   if (sizeOf("conv7d") > 0) {

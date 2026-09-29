@@ -17,6 +17,8 @@ const SERVICES = {
   // LIVE: only runs when DEXTER_SERVICES names it; it still refuses to send unless LIVE=1 and data/lp/LIVE_ARMED
   // holds a date ≥ today (Pedro arms it for a week at a time, so it stops itself at the weekly review).
   runner: ["src/dexter/lp/live/runner.ts"],
+  // Paper copier (lp/copy.ts): the same copy list with NO veto/screens, the control for the live copier.
+  copypaper: ["src/dexter/lp/copy.ts"],
 };
 const wanted = (process.env.DEXTER_SERVICES ?? "paper,notify").split(",").map((s) => s.trim()).filter(Boolean);
 

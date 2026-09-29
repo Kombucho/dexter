@@ -108,6 +108,9 @@ const compact = (d: Dossier) => {
   const { top10, ...rest } = d;
   return { ...rest, top10_sum: +top10.reduce((a, h) => a + h.ui, 0).toFixed(0) };
 };
+/** The dump read (lp/loading.ts DUMP) stays out of Jev's view unless the picker opts in (paper variant dumpread,
+ *  29 Sep): live and the other variants keep deciding exactly as before until the ledger says it helps. */
+const noDump = (d: Dossier): Dossier => (d.loading ? { ...d, loading: { ...d.loading, dump_pctl: undefined, dumped12h: undefined, dump_text: undefined } } : d);
 
 export const baselineOf = (d: Dossier, x: Pool): Baseline => ({
   t: Math.floor(Date.now() / 1000),
@@ -184,14 +187,17 @@ function sinceEntry(d: Dossier, b: Baseline | null, x: Pool, hours: number) {
  * Jev picks one pool (or none) from full dossiers. With `setups` (LP_SETUPS=1), Jev then picks the SETUP for that
  * pool from its phase signals (lp/setups.ts); no setup that fits = no open.
  */
-export async function convictionPick(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { setups?: boolean; minAgeH?: number } = {}): Promise<{ c: Candidate; d: Dossier; p: number; setup?: Setup; pSetup?: number; phase?: PhaseSignals } | null> {
+export async function convictionPick(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { setups?: boolean; minAgeH?: number; dumpRead?: boolean } = {}): Promise<{ c: Candidate; d: Dossier; p: number; setup?: Setup; pSetup?: number; phase?: PhaseSignals } | null> {
   const cands = await vettedCandidates(held, log, { minBaseFee: CONVICTION.MIN_BASE_FEE, n: CONVICTION.CANDIDATES, minAgeH: opts.minAgeH });
   if (!cands.length) {
     log({ ev: "conviction_pick", result: "no_candidates" });
     return null;
   }
   const dossiers: Dossier[] = [];
-  for (const c of cands) dossiers.push(await buildDossier(c.x, c.f, c.s));
+  for (const c of cands) {
+    const d = await buildDossier(c.x, c.f, c.s);
+    dossiers.push(opts.dumpRead ? d : noDump(d));
+  }
   const usable = dossiers.filter((d) => !d.blacklist.veto);
   if (!usable.length) {
     log({ ev: "conviction_pick", result: "all_blacklisted", dossiers: dossiers.map(compact) });
@@ -207,6 +213,7 @@ export async function convictionPick(held: Set<string>, log: (e: Record<string, 
     },
   };
   for (const d of usable) questions[`p_${d.id}`] = { type: "noul", instructions: `Will a SOL-sided LP position in ${d.name} (dossier id ${d.id}) be profitable over the next 24h? ${REFERENCE_NOTE}` };
+  if (opts.dumpRead) (questions.pick as { instructions: string }).instructions += " The dump model's `dumped12h` is the historical chance of a ≤0.7x close within 12h (~5x lift at its top decile, 4.4% base); a big move DOWN is what kills a SOL-sided LP: treat a high dump read as the main risk unless flow and holders clearly argue otherwise.";
   (questions.pick as { instructions: string }).instructions += ` Rank the candidates against each other and against \`reference\`; ${REFERENCE_NOTE}`;
   const reference = { historical: BASE_RATES, candidate_medians: medians(usable) };
   const j = await jevAsk("Dexter conviction pick", { strategy: STRATEGY, reference, candidates: usable.map(compact) }, questions);
@@ -284,7 +291,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const b = conv.baseline;
     const since = sinceEntry(d, b, m.x, m.hours);
     const position = { name: p.name, price_vs_entry: +ratio.toFixed(3), lowest_vs_entry: +conv.minRatio.toFixed(3), value_vs_size: +(m.valueWithFees / p.size).toFixed(3), range_bottom_vs_entry: +((1 + p.binStep / 1e4) ** -bins).toFixed(3), checks_so_far: conv.checks };
-    const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, insiders_since_entry: ins ? { entry_top10_people_sold_pct_of_holdings: ins.cumPct } : null, since_entry: since, dossier_now: compact(d) }, {
+    const j = await jevAsk("Dexter conviction check", { strategy: STRATEGY, reference: { historical: BASE_RATES, note: "Most SOL-sided positions that dip recover: 82% of comparable positions still ended profitable. Cut only on concrete evidence that this one is different." }, position, insiders_since_entry: ins ? { entry_top10_people_sold_pct_of_holdings: ins.cumPct } : null, since_entry: since, dossier_now: compact(noDump(d)) }, {
       cut: {
         type: "noul",
         instructions: "The position is in the lower half of its range. Is conviction broken (insiders/creator/blacklisted wallets selling, holders or top holders leaving, smart LPs gone, fee flow dead, attention gone) so that the price is unlikely to come back up the range, and the position should be CUT now rather than held for the return? Judge flow by SOL size (2h swaps, LP transactions excluded), not wallet counts. `dossier_now.gmgn_cohorts` is GMGN's own labelling: how much of the supply smart money, bundlers and KOLs hold now, what they bought/sold (USD) and how many sold out; `insiders_since_entry` is the entry top-10 people's balance change. For a memecoin a FLAT market is weakness (Pedro): balanced or declining net SOL buying means no one is supporting the price; a recovery needs buyers clearly dominating again.",
@@ -293,7 +300,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
     const pCut = j?.answers.cut?.noul ?? null;
     conv.lastPCut = pCut;
     conv.holdActive = !(pCut !== null && pCut >= CONVICTION.CUT_MIN);
-    log({ ev: "conviction_check", id: p.id, name: p.name, p_cut: pCut, verdict: pCut === null ? "hold(jev_unavailable)" : conv.holdActive ? "hold" : "cut", position, since_entry: since, dossier: compact(d), cost: j?.usage?.cost ?? null });
+    log({ ev: "conviction_check", id: p.id, name: p.name, p_cut: pCut, verdict: pCut === null ? "hold(jev_unavailable)" : conv.holdActive ? "hold" : "cut", position, since_entry: since, dossier: compact(noDump(d)), cost: j?.usage?.cost ?? null });
     return conv.holdActive ? null : `conviction_cut_${pCut?.toFixed(2)}`;
   }
   // Upper half: trail exits; the profit lock stays off while an active hold rides back up from the lower bins.
@@ -327,7 +334,7 @@ export async function convictionStep(p: PosView, m: { x: Pool; price: number; va
       conv.exitStreak = 0;
       log({ ev: "exit_check", id: p.id, name: p.name, p_exit: null, verdict: "hold(no_hard_signal)", position, flow_recent: d.flow_recent, since_entry: since, cost: 0 });
     } else {
-    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, hard_signals: hard, insiders_since_last_check: ins ? { sold_sol: ins.soldSol, sold_pct_of_entry_holdings: ins.soldPctOfEntry } : null, flow_since_last_check: d.flow_recent, since_entry: since, dossier_now: compact(d) }, {
+    const j = await jevAsk("Dexter exit check", { strategy: STRATEGY, position, hard_signals: hard, insiders_since_last_check: ins ? { sold_sol: ins.soldSol, sold_pct_of_entry_holdings: ins.soldPctOfEntry } : null, flow_since_last_check: d.flow_recent, since_entry: since, dossier_now: compact(noDump(d)) }, {
       exit: {
         type: "noul",
         instructions: "The position is in profit. Is the move that made it profitable ending, so it should be CLOSED NOW to lock the profit even if it is thin? Judge by SIZE, not wallet counts: the 2h swap flow (LP transactions excluded) gives SOL bought vs SOL sold and who sold (top holders, smart LPs, creator, blacklisted, retail). Exit signals: bundlers/bots no longer pushing (bundler share falling, SOL buying drying up), smart money exiting (smart wallets/LPs fewer than at entry, top holders or smart LPs selling SOL-size amounts), net SOL flow turning negative, fee flow fading, holders falling, attention/callouts dying. Many small retail sellers against a few large buyers is NOT an exit signal. `hard_signals` lists the FRESH smart-side evidence since the previous check (flow_since_last_check covers only those minutes; holder/smart/bundler changes are since the previous check): insiders/smart LPs/creator/blacklisted selling, smart money or bundlers leaving. Judge whether it is strong enough to end the move NOW; the 2h flow and since-entry deltas are background, not new evidence. Retail selling, a flat price and fading fees are context only: memecoins chop and come back, and leaving a good pool early for a thin profit is a real cost. Exit only if the smart side is clearly leaving.",

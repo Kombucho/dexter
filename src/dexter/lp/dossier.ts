@@ -1,7 +1,7 @@
 import { gmgnCohorts, gmgnSnapshot, tokenInfo, type Cohort } from "../feeds/gmgn";
 import { rpc } from "../rpc";
 import { get as blGet, screen as blScreen } from "./blacklist";
-import { describe, loadingScore } from "./loading";
+import { describe, describeDump, loadingScore } from "./loading";
 import type { Pool } from "./meteora";
 import { poolFlows } from "./postmortem";
 import { presence, topLps } from "./smartlp";
@@ -31,7 +31,8 @@ export interface Dossier {
   // expected2x: historical ≥2x-in-24h rate for this percentile band (base 2.6%); the model is a ~3x tilt, one input
   // for Jev, not a gate. young: coin < 7 days old, outside the training universe → downweight pctl. source
   // "meteora_pool": features from pool volume (biased high), not token-wide GMGN candles.
-  loading: { score: number; pctl: number; expected2x: number | null; quiet: boolean; source: string; age_h: number | null; young: boolean; text: string } | null;
+  // dump: pctl + historical share of hours in that band that closed ≤0.7x within 12h (base ~4.4%, top 5% ~28%).
+  loading: { score: number; pctl: number; expected2x: number | null; dump_pctl?: number; dumped12h?: number | null; dump_text?: string | null; quiet: boolean; source: string; age_h: number | null; young: boolean; text: string } | null;
   smart_lps: number | null;
   holders: Record<string, number | boolean | null> | null;
   blacklist: { veto: boolean; hits: number; bans: number };
@@ -221,6 +222,9 @@ export async function buildDossier(x: Pool, f: Features, score: number, opts: { 
           score: +load.score.toFixed(3),
           pctl: +load.pctl.toFixed(1),
           expected2x: load.expected2x,
+          dump_pctl: load.dump.pctl,
+          dumped12h: load.dump.dumped12h,
+          dump_text: describeDump(load),
           quiet: load.quiet,
           source: load.source,
           age_h: load.ageH,
@@ -257,7 +261,7 @@ export function summary(d: Dossier): string {
   const parts = [
     `${d.name}: base fee ${p.base_fee_pct}%, fee rate ${(Number(p.fee_rate_30m) * 100).toFixed(2)}%/30m on $${Math.round(Number(p.tvl) / 1000)}k TVL, mcap $${Math.round(Number(p.mcap ?? 0) / 1000)}k`,
     `6h range ${p.range_6h ?? "?"}x, 24h ${p.change_24h ?? "?"}x`,
-    d.loading ? d.loading.text : "no loading read",
+    d.loading ? `${d.loading.text}${d.loading.dump_text ? `; ${d.loading.dump_text}` : ""}` : "no loading read",
     `smart LPs ${d.smart_lps ?? "?"}`,
     d.holders ? `${d.holders.count ?? "?"} holders, top10 ${((Number(d.holders.top10_rate) || 0) * 100).toFixed(0)}%` : "no holder stats",
     d.flow_2h ? `2h swaps ${d.flow_2h.sol_bought} SOL bought / ${d.flow_2h.sol_sold} SOL sold (net ${d.flow_2h.net_sol}), top holders sold ${d.flow_2h.sold_sol_by_top_holders} SOL, net ${d.flow_2h.net_pct_supply}% supply${d.flow_2h.creator_selling ? ", CREATOR SELLING" : ""}${d.flow_2h.banned_selling ? `, ${d.flow_2h.banned_selling} banned sellers` : ""}` : "no flow",

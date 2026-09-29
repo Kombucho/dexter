@@ -1,0 +1,207 @@
+{
+ "ranked": "2026-09-29",
+ "harvest_until": "2026-09-28 15:13",
+ "window_days": 21,
+ "wallets": [
+  {
+   "owner": "64VpWcskeawGWbvcjrr8HLWU8qVVrHNyPHE93MFjfjeX",
+   "n": 43.0,
+   "roi": 0.1194,
+   "win": 0.7907,
+   "hold_h": 0.24,
+   "bins": 70.0,
+   "dep": 5.0,
+   "recent": 7.0
+  },
+  {
+   "owner": "63Gi7LKePyh5LV6yopCi1ZYxePVJsqHGpaJmtYMbMv2x",
+   "n": 62.0,
+   "roi": 0.0992,
+   "win": 0.8065,
+   "hold_h": 0.245,
+   "bins": 70.0,
+   "dep": 3.913,
+   "recent": 11.0
+  },
+  {
+   "owner": "2tQcqjcSnvYQFCnW1fefFzpDxxdfa9KatCTTxCmP2vBH",
+   "n": 92.0,
+   "roi": 0.0905,
+   "win": 0.8696,
+   "hold_h": 0.91,
+   "bins": 121.0,
+   "dep": 7.8874,
+   "recent": 59.0
+  },
+  {
+   "owner": "CdtTxJo1mGicuN9cF8u4XTrXHeHCz5Hc9QquSnMUxsCq",
+   "n": 106.0,
+   "roi": 0.0827,
+   "win": 0.6604,
+   "hold_h": 0.48,
+   "bins": 69.0,
+   "dep": 7.5388,
+   "recent": 106.0
+  },
+  {
+   "owner": "HJc7EzC2L2t7AffHa4NxE9BzLVoFKupxgph4zdTX7y7g",
+   "n": 53.0,
+   "roi": 0.074,
+   "win": 0.4717,
+   "hold_h": 0.38,
+   "bins": 51.0,
+   "dep": 0.4051,
+   "recent": 39.0
+  },
+  {
+   "owner": "Ae1fExdrWeA2sicoJ5X5cjNM61D6Knt2VGZJXizxngSn",
+   "n": 66.0,
+   "roi": 0.072,
+   "win": 0.7879,
+   "hold_h": 0.68,
+   "bins": 69.0,
+   "dep": 1.0,
+   "recent": 15.0
+  },
+  {
+   "owner": "HongAnH2XvcUGJbrTYf4rcV1dQ3dZADddBZCkf7b17Gn",
+   "n": 78.0,
+   "roi": 0.0675,
+   "win": 0.4744,
+   "hold_h": 0.12,
+   "bins": 84.5,
+   "dep": 16.2039,
+   "recent": 64.0
+  },
+  {
+   "owner": "3Gqu3dYibfKAtB4MZtRacZSV7dUkYToD9EP1eYmeyCzT",
+   "n": 43.0,
+   "roi": 0.0633,
+   "win": 0.6279,
+   "hold_h": 0.47,
+   "bins": 70.0,
+   "dep": 1.022,
+   "recent": 21.0
+  },
+  {
+   "owner": "3EX5occ65hv2FX1xJqKCwjfJcQCJvXbofDi5XbSGwLcj",
+   "n": 38.0,
+   "roi": 0.0625,
+   "win": 0.6579,
+   "hold_h": 1.6,
+   "bins": 60.0,
+   "dep": 1.0022,
+   "recent": 38.0
+  },
+  {
+   "owner": "2vaH411bVYopvz2wVxQeoV4c9LdL52rtPyG1FUU4jSWN",
+   "n": 57.0,
+   "roi": 0.0624,
+   "win": 0.7018,
+   "hold_h": 0.24,
+   "bins": 70.0,
+   "dep": 1.0,
+   "recent": 56.0
+  },
+  {
+   "owner": "4tbwEnCwF4vUXdhtkfFawcGoM85hsKpKr2ijPkCxtsmU",
+   "n": 39.0,
+   "roi": 0.0564,
+   "win": 0.9231,
+   "hold_h": 0.2,
+   "bins": 69.0,
+   "dep": 0.5543,
+   "recent": 37.0
+  },
+  {
+   "owner": "2tLA1KuQadyz9fJ33LrYuU5PKeeoQmHSkRzb5XaNJCVw",
+   "n": 27.0,
+   "roi": 0.0545,
+   "win": 0.8519,
+   "hold_h": 0.19,
+   "bins": 127.0,
+   "dep": 1.0,
+   "recent": 6.0
+  },
+  {
+   "owner": "2uAeim7SA2xRjeCSGpRAy5tmXprrPcg7iX4UFHBhLgyT",
+   "n": 37.0,
+   "roi": 0.0509,
+   "win": 0.6757,
+   "hold_h": 0.49,
+   "bins": 70.0,
+   "dep": 0.5,
+   "recent": 32.0
+  },
+  {
+   "owner": "BLwBuA1GAnUBZFZQ7j9BuGPSAw3rP9nPPFGpRUPUddap",
+   "n": 122.0,
+   "roi": 0.0499,
+   "win": 0.9508,
+   "hold_h": 1.17,
+   "bins": 69.0,
+   "dep": 0.2789,
+   "recent": 82.0
+  },
+  {
+   "owner": "FcwcWbEt5iDoFtccUk5bQgAaYbpJJECNw43kYmwtaLPe",
+   "n": 109.0,
+   "roi": 0.0487,
+   "win": 0.6881,
+   "hold_h": 0.15,
+   "bins": 70.0,
+   "dep": 0.5018,
+   "recent": 40.0
+  },
+  {
+   "owner": "7XH3sV5PqaPW3DJ55c5xC3fFNWJaY4yMBibHZpES5CXw",
+   "n": 84.0,
+   "roi": 0.047,
+   "win": 0.7143,
+   "hold_h": 0.255,
+   "bins": 30.0,
+   "dep": 3.0,
+   "recent": 17.0
+  },
+  {
+   "owner": "7EX2v2uFR2fAxw4dZNJ9XKPxxKYm68yPq62PUK5y6y8T",
+   "n": 25.0,
+   "roi": 0.0458,
+   "win": 0.76,
+   "hold_h": 1.77,
+   "bins": 95.0,
+   "dep": 3.0,
+   "recent": 25.0
+  },
+  {
+   "owner": "5YRgrP3mjGzrzirYYN5HAQH19cTYREYwGxW6XRJQUzij",
+   "n": 55.0,
+   "roi": 0.0454,
+   "win": 0.5455,
+   "hold_h": 1.14,
+   "bins": 70.0,
+   "dep": 72.8488,
+   "recent": 22.0
+  },
+  {
+   "owner": "CVzeJad8a7J8m597hmgM2DFcd3r9idBmVrwj6dNHSFht",
+   "n": 60.0,
+   "roi": 0.0447,
+   "win": 0.8167,
+   "hold_h": 0.4,
+   "bins": 69.0,
+   "dep": 0.8511,
+   "recent": 60.0
+  },
+  {
+   "owner": "7xRo6Tpga15qmFiwv3BwS2GVrLAjejpLy2U5CMaK1cmJ",
+   "n": 102.0,
+   "roi": 0.0446,
+   "win": 0.7843,
+   "hold_h": 0.64,
+   "bins": 27.0,
+   "dep": 4.0872,
+   "recent": 77.0
+  }
+ ]
+}

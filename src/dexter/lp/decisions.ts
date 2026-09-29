@@ -335,7 +335,7 @@ export function decisionsReport(): { md: string; brief: string[]; json: Record<s
   const frac = (rs: { holds: number; cutBetter: number }[]) => `${rs.reduce((a, r) => a + r.cutBetter, 0)}/${rs.reduce((a, r) => a + r.holds, 0)}`;
   brief.push(`lower-bin holds lost (cut-first better): coins <48h ${frac(young)} · ≥48h ${frac(old)}`);
   const pr = (v: string) => (peerRows as { variant: string; n: number; ours: number; peers: number }[]).find((r) => r.variant === v);
-  const peerLine = ["live", "conviction", "burst", "conv7d", "newborn"].map((v) => pr(v)).filter((r): r is { variant: string; n: number; ours: number; peers: number } => !!r).map((r) => `${r.variant} ${sg(r.ours)}% vs ${sg(r.peers)}% (n ${r.n})`);
+  const peerLine = ["live", "conviction", "burst", "conv7d", "newborn", "dumpread", "vrange"].map((v) => pr(v)).filter((r): r is { variant: string; n: number; ours: number; peers: number } => !!r).map((r) => `${r.variant} ${sg(r.ours)}% vs ${sg(r.peers)}% (n ${r.n})`);
   if (peerLine.length) brief.push(`vs other LPs, same pool ±3h: ${peerLine.join(" · ")}`);
   return { md: L.join("\n") + "\n", brief, json };
 }

@@ -17,6 +17,11 @@ import { programOwned } from "../dossier";
 import { rpc } from "../../rpc";
 import { baselineOf, CONVICTION, convictionPick, convictionStep, insiderSold, newConv, type ConvState } from "../conviction";
 import { assertArmed, BlockhashExpired, send } from "./send";
+import { add as blAdd } from "../blacklist";
+import { copyWallets, detail as copyDetail, num, openPools, rankWallets, transferCheck, walletStats, WSOL_MINT, type OpenPool } from "../copy";
+import { tokenInfo } from "../../feeds/gmgn";
+import { jevAsk, topHolderBalances } from "../dossier";
+import { dump2h } from "../dump2h";
 import { sumDeltas } from "./ledger";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
 
@@ -62,7 +67,45 @@ const DRY_START_SOL = Number(process.env.DRY_START_SOL ?? 5); // Pedro's pilot: 
 // LP_MODE=conviction (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, holds through the lower bins
 // while conviction lasts, exits on the round trip. Pair it with LP_MAX_OPEN=3 LP_POSITION_SHARE=0.3 (treasury.ts).
 // Default: the current behaviour (score picker, trail exits, Jev after 6h).
-const MODE = process.env.LP_MODE === "conviction" ? "conviction" : "default";
+const MODE = process.env.LP_MODE === "conviction" ? "conviction" : process.env.LP_MODE === "copy" ? "copy" : "default";
+/**
+ * LP_MODE=copy (Pedro, 29 Sep: "copytrading profitable wallets is the way ... let's just go live"). Every COPY.POLL_MS
+ * the copy list's open Meteora positions are read (lp/copy.ts: the daily re-rank of fast memecoin LPs); a new one on
+ * a SOL pair is copied at once into the SAME bins, sized by the treasury. Screens before a copy:
+ *   insider    the wallet created the coin, or is one of its top-10 holders (their edge is the coin, not the LP)
+ *   pool-sized their deposit ≥ COPY.MAX_POOL_SHARE of the pool's TVL (size is their edge; they ARE the pool)
+ *   dump veto  the 2h dump model's read ≥ COPY.DUMP_VETO_PCTL (lp/dump2h.ts: top 5% = 30-38% saw a ≤ -15% close in 2h)
+ *   blacklist  banned wallets are never copied; the usual re-entry cooldown and held-pool rules apply
+ * Exits: the moment their position closes; backstops are the hard exits (stop, range break, crash, blacklisted
+ * seller) and COPY.MAX_HOLD_H. COPY DUMPERS: a copied wallet that sold ≥ COPY.DUMP_SELL_SHARE of its deposit in the
+ * pool's token while its LP was still open is banned (blacklist role copy_dumper) and our copy closes at once.
+ * TRANSFER: after 5 copies, a wallet whose copies lose while its own positions don't is dropped (copy_dropped.json).
+ */
+const COPY = {
+  POLL_MS: 20_000,
+  FRESH_S: 600,
+  MIN_THEIR_SOL: 0.2,
+  MAX_POOL_SHARE: 0.25,
+  DUMP_VETO_PCTL: Number(process.env.COPY_DUMP_VETO_PCTL ?? 95),
+  MAX_HOLD_H: Number(process.env.COPY_MAX_HOLD_H ?? 2),
+  DUMP_SELL_SHARE: 0.1,
+  MAX_THEIR_TOKEN_SHARE: 0.5,
+  DUMP_CHECK_S: 120,
+  RANK_EVERY_S: 86_400,
+  // JEV DECIDES (Pedro, 29 Sep: "now Jev's decision is: do I copy it?"): every copy that passes the hard screens goes
+  // to Jev with the wallet's record, our record copying it, their position, the pool and the 2h dump read; copy only
+  // at P(profitable after costs by their exit) ≥ JEV_MIN. Jev unreachable: the screens stand and the copy goes ahead.
+  JEV_MIN: Number(process.env.COPY_JEV_MIN ?? 0.5),
+  // TP/SL (Pedro, 29 Sep: "with TP and SL levels ofc"): Jev sets both per copy; checked every POLL_MS on our real
+  // P&L incl. fees (Meteora's portfolio for the bot); first of TP, SL, their exit or the 2h cap closes.
+  // Pedro: "why 5%? It's nothing." Right: the copied wallets' fast positions end at a median +2.1% but a MEAN +6.2%,
+  // carried by the tail (14% end ≥ +20%, 3.6% ≥ +50%). A low TP cuts off the tail that IS the edge, so: TP ≥ +20% or
+  // none (default: follow the wallet out). SL: 7.7% of their positions end ≤ -15%.
+  TP_CHOICES: ["20", "30", "50", "none"],
+  SL_CHOICES: ["10", "15", "20", "30"],
+  TP_DEFAULT: null as number | null,
+  SL_DEFAULT: 0.15,
+};
 // LP_SETUPS=1 (conviction mode): Jev picks the SETUP per coin phase (lp/setups.ts: loading → curve two-sided,
 // pullback → SOL-only bid-ask, chop → wide spot, breakout → token-side half size). Off = LP_SHAPE behaviour.
 const SETUPS_ON = MODE === "conviction" && process.env.LP_SETUPS === "1";
@@ -91,6 +134,8 @@ interface LivePos {
   tokenShare?: number;
   peakFeeRate?: number; // trail: highest pool fee rate seen since entry
   conv?: ConvState; // conviction mode: entry baseline, lower-bin checks, round-trip tracking
+  // copy mode: whose position we copied, and what we know about theirs
+  copy?: { wallet: string; theirPos: string; theirCreated: number; theirSol: number; theirUsd: number; lastSeenOpen: number; lastDumpCheck?: number; theirPnlPct?: number | null; tp: number | null; sl: number; pnlPct?: number };
   value: number; // latest SOL value incl. unclaimed fees
   fees: number; // dry: modelled fees; live: unclaimed fees in SOL at last mark
   holders?: string[];
@@ -146,6 +191,9 @@ class Runner {
   orphanSeen = new Set<string>(); // untracked positions seen last tick
   pmQueue: { p: LivePos; trigger: string }[] = [];
   trail: string[] | null = null; // signatures sent by the flow in progress (open or close), for the chain ledger
+  copySeen = new Set<string>(); // their position ids already seen (copy mode)
+  copyPrimed = false; // first pass only learns what's already open
+  lastRank = 0;
 
   constructor() {
     this.bot = loadKeypair();
@@ -404,8 +452,241 @@ class Runner {
     log({ ev: "open", id: p.id, name: p.name, pool: p.pool, position: p.position, size, setup: setup.id, strategy: setup.strategy, token_share: setup.tokenShare, bins: setup.bins, locked: p.locked, sig: swapSig ?? createSig, score: pick.s, ...pick.f });
   }
 
+  /** Close + book one position (shared by the copy flow). */
+  async closeBook(st: State, p: LivePos, reason: string) {
+    const hours = (Date.now() / 1000 - p.opened) / 3600;
+    const pnl = await this.closeFlow(p, reason);
+    p.closed = Math.floor(Date.now() / 1000);
+    p.exitReason = reason;
+    p.pnl = +pnl.toFixed(6);
+    st.open = st.open.filter((q) => q !== p);
+    st.closed.push(p);
+    if (DRY) realize(st.treasury, p.pnl);
+    if (p.pnl <= BAD_LOSS * p.size) this.pmQueue.push({ p, trigger: `bad_loss_${reason}` });
+    log({ ev: "close", id: p.id, name: p.name, reason, pnl: p.pnl, ret: +(p.pnl / p.size).toFixed(4), their_ret: p.copy?.theirPnlPct ?? null, wallet: p.copy?.wallet, held_h: +hours.toFixed(2), sigs: p.sigs });
+  }
+
+  /** Did the copied wallet sell the pool's token while its LP was open (≥ DUMP_SELL_SHARE of its deposit)? */
+  async isCopyDumper(p: LivePos): Promise<{ soldSol: number; sigs: string[] } | null> {
+    const c = p.copy!;
+    const to = c.lastSeenOpen - 60; // only sales while their LP was certainly still open
+    if (to <= c.theirCreated) return null;
+    const f = await poolFlows(p.pool, p.mint, c.theirCreated, to, { maxPages: 3 }).catch(() => null);
+    if (!f) return null;
+    const sold = (f.net.get(c.wallet) ?? 0) < 0 ? (f.solNet.get(c.wallet) ?? 0) : 0;
+    return sold >= COPY.DUMP_SELL_SHARE * c.theirSol ? { soldSol: +sold.toFixed(4), sigs: f.sigs.get(c.wallet) ?? [] } : null;
+  }
+
+  /** COPY MODE, every POLL_MS: read the list's open positions, close copies they closed, catch dumpers, copy new ones. */
+  async copyStep(st: State) {
+    const now = Math.floor(Date.now() / 1000);
+    if (now - this.lastRank >= COPY.RANK_EVERY_S) {
+      this.lastRank = now;
+      const pos = path.join(DIR, "positions.jsonl");
+      if (existsSync(pos)) await rankWallets(pos).then((l) => log({ ev: "copy_rank", wallets: l.wallets.length, harvest_until: l.harvest_until })).catch((e) => log({ ev: "error", where: "copy_rank", msg: (e as Error).message.slice(0, 200) }));
+    }
+    // The list, plus the wallets we hold copies of (a wallet dropped from the list must still be followed out).
+    const wallets = [...new Set([...copyWallets(), ...st.open.flatMap((p) => (p.copy ? [p.copy.wallet] : []))])];
+    const theirOpen = new Map<string, Set<string>>();
+    const fresh: { w: string; pl: OpenPool; id: string }[] = [];
+    for (const w of wallets) {
+      const pools = await openPools(w);
+      if (!pools) continue; // API hiccup: never read as "they closed"
+      const ids = new Set<string>();
+      for (const pl of pools)
+        for (const id of pl.listPositions) {
+          ids.add(id);
+          if (pl.tokenYMint !== WSOL_MINT || this.copySeen.has(id)) continue;
+          this.copySeen.add(id);
+          if (this.copyPrimed) fresh.push({ w, pl, id });
+        }
+      theirOpen.set(w, ids);
+    }
+    this.copyPrimed = true;
+    // TP / SL on our real P&L incl. fees (Meteora's portfolio for the bot: one call, per pool).
+    if (st.open.some((p) => p.copy)) {
+      const mine = DRY ? null : await openPools(this.pub.toBase58());
+      for (const p of [...st.open]) {
+        if (!p.copy) continue;
+        const row = mine?.find((q) => q.poolAddress === p.pool) as (OpenPool & { pnlSolPctChange?: string }) | undefined;
+        if (!row?.pnlSolPctChange) continue;
+        const pnl = num(row.pnlSolPctChange) / 100;
+        p.copy.pnlPct = +pnl.toFixed(4);
+        const hit = p.copy.tp !== null && p.copy.tp !== undefined && pnl >= p.copy.tp ? "take_profit" : pnl <= -(p.copy.sl ?? COPY.SL_DEFAULT) ? "stop_loss" : null;
+        if (!hit) continue;
+        try {
+          log({ ev: "copy_tpsl", id: p.id, name: p.name, hit, pnl_pct: p.copy.pnlPct, tp: p.copy.tp, sl: p.copy.sl });
+          await this.closeBook(st, p, hit);
+        } catch (e) {
+          log({ ev: "error", where: "copy_tpsl", id: p.id, msg: (e as Error).message.slice(0, 300) });
+        }
+      }
+    }
+    // Exits and dumpers.
+    for (const p of [...st.open]) {
+      if (!p.copy) continue;
+      const ids = theirOpen.get(p.copy.wallet);
+      if (!ids) continue;
+      try {
+        if (ids.has(p.copy.theirPos)) {
+          p.copy.lastSeenOpen = now;
+          if (now - (p.copy.lastDumpCheck ?? 0) >= COPY.DUMP_CHECK_S) {
+            p.copy.lastDumpCheck = now;
+            const d = await this.isCopyDumper(p);
+            if (d) {
+              blAdd(p.copy.wallet, "copy_dumper", `${p.id}: sold ${d.soldSol} SOL of ${p.name} into the pool while its LP was open ${d.sigs.slice(0, 2).join(" ")}`);
+              log({ ev: "copy_dumper", wallet: p.copy.wallet, id: p.id, name: p.name, sold_sol: d.soldSol, their_sol: p.copy.theirSol });
+              await this.closeBook(st, p, "copy_dumper");
+            }
+          }
+          continue;
+        }
+        // They closed: read their result, check the dump one last time, close ours.
+        const d = await copyDetail(p.pool, p.copy.wallet, "closed", p.copy.theirPos).catch(() => null);
+        p.copy.theirPnlPct = d ? num(d.pnlSolPctChange) / 100 : null;
+        const dump = await this.isCopyDumper(p);
+        if (dump) {
+          blAdd(p.copy.wallet, "copy_dumper", `${p.id}: sold ${dump.soldSol} SOL of ${p.name} into the pool while its LP was open ${dump.sigs.slice(0, 2).join(" ")}`);
+          log({ ev: "copy_dumper", wallet: p.copy.wallet, id: p.id, name: p.name, sold_sol: dump.soldSol, their_sol: p.copy.theirSol });
+        }
+        await this.closeBook(st, p, dump ? "copy_dumper" : "they_closed");
+      } catch (e) {
+        log({ ev: "error", where: "copy_exit", id: p.id, msg: (e as Error).message.slice(0, 300) });
+      }
+    }
+    const dropped = transferCheck(st.closed.filter((p) => p.copy).map((p) => ({ wallet: p.copy!.wallet, pnl: p.pnl, size: p.size, theirPnlPct: p.copy!.theirPnlPct })));
+    if (dropped.length) log({ ev: "copy_dropped", wallets: dropped });
+    // Opens.
+    if (existsSync(path.join(DIR, "PAUSE_OPENS"))) return;
+    for (const c of fresh) {
+      try {
+        await this.openCopy(st, c.w, c.pl, c.id, now);
+      } catch (e) {
+        log({ ev: "error", where: "copy_open", wallet: c.w, pool: c.pl.poolAddress, msg: (e as Error).message.slice(0, 300) });
+      }
+    }
+  }
+
+  async openCopy(st: State, w: string, pl: OpenPool, theirPos: string, now: number) {
+    const skip = (reason: string, extra: Record<string, unknown> = {}) => log({ ev: "copy_skip", reason, wallet: w, pool: pl.poolAddress, name: pl.tokenX, ...extra });
+    const size = positionSize(st.treasury, st.open.length, now);
+    if (!size) return skip("no_room");
+    const RISK = /insider|cut|stop|crash|pedro|blacklist|signal_exit|fee_dead|dumper/;
+    const cooling = st.closed.filter((p) => p.closed && now - p.closed < (RISK.test(p.exitReason ?? "") ? 12 : 1) * 3600);
+    if ([...st.open, ...cooling].some((p) => p.pool === pl.poolAddress || p.mint === pl.tokenXMint)) return skip("held_or_cooling");
+    if (blGet(w)?.level === "ban") return skip("wallet_banned");
+    const d = await copyDetail(pl.poolAddress, w, "open", theirPos);
+    if (!d) return skip("no_detail");
+    const theirSol = num(d.allTimeDeposits?.total?.sol);
+    const theirUsd = num((d.allTimeDeposits as unknown as { total: { usd: string } })?.total?.usd);
+    if (now - d.createdAt > COPY.FRESH_S) return skip("stale", { age_s: now - d.createdAt });
+    if (theirSol < COPY.MIN_THEIR_SOL) return skip("tiny", { their_sol: theirSol });
+    // Token exit: a deposit that's mostly token is someone selling a bag into buyers through the LP; copying it means
+    // BUYING that token first (they sell, we buy: the copy trader as exit liquidity).
+    const theirTokenShare = theirSol > 0 ? num(d.allTimeDeposits?.tokenX?.amountSol) / theirSol : 0;
+    if (theirTokenShare > COPY.MAX_THEIR_TOKEN_SHARE) return skip("their_token_exit", { their_token_share: +theirTokenShare.toFixed(2) });
+    const x = await poolInfo(pl.poolAddress).catch(() => null);
+    if (!x) return skip("no_pool");
+    if (x.tvl > 0 && theirUsd / x.tvl >= COPY.MAX_POOL_SHARE) return skip("pool_sized", { share_of_tvl: +(theirUsd / x.tvl).toFixed(2) });
+    // Insider: creator or top-10 holder of the coin.
+    const info = await tokenInfo(pl.tokenXMint, "sol", 3600).catch(() => null);
+    const creator = ((info?.dev as { creator_address?: string } | undefined)?.creator_address ?? null) as string | null;
+    if (creator === w) return skip("insider_creator");
+    const top = await topHolderBalances(pl.tokenXMint).catch(() => []);
+    if (top.some((h) => h.owner === w)) return skip("insider_top10");
+    if (creator && blGet(creator)?.level === "ban") return skip("creator_banned");
+    // Dump veto.
+    const dump = await dump2h(pl.poolAddress, pl.tokenXMint).catch(() => null);
+    if (dump && dump.pctl >= COPY.DUMP_VETO_PCTL) return skip("dump_veto", { dump_pctl: dump.pctl, dumped2h: dump.dumped2h });
+    // Jev: do I copy it?
+    const ours = st.closed.filter((q) => q.copy?.wallet === w);
+    const jevState = {
+      question: "A wallet on our copy list (fast memecoin LPs who kept winning out of sample) just opened this Meteora DLMM position. Copying = the same bins, ~10% of our equity, exit when they exit (2h cap, -40% stop). Round-trip cost ~1-2% (swaps + fees).",
+      wallet: { record_21d: walletStats(w), our_copies: ours.length ? { n: ours.length, mean_ret: +(ours.reduce((a, q) => a + (q.pnl ?? 0) / q.size, 0) / ours.length).toFixed(4), their_mean_ret: +(ours.reduce((a, q) => a + (q.copy?.theirPnlPct ?? 0), 0) / ours.length).toFixed(4) } : null },
+      their_position: { sol: +theirSol.toFixed(3), usd: Math.round(theirUsd), share_of_pool_tvl: x.tvl > 0 ? +(theirUsd / x.tvl).toFixed(3) : null, bins: d.upperBinId - d.lowerBinId + 1, token_share_of_deposit: +theirTokenShare.toFixed(2), age_s: now - d.createdAt },
+      pool: { name: x.name, base_fee_pct: x.pool_config.base_fee_pct, bin_step: x.pool_config.bin_step, tvl: Math.round(x.tvl), mcap: x.token_x.market_cap ? Math.round(x.token_x.market_cap) : null, fee_rate_30m: +feeRate30m(x).toFixed(5), vol_1h: Math.round(x.volume["1h"]), vol_24h: Math.round(x.volume["24h"]) },
+      dump_2h: dump ? { pctl: dump.pctl, historical_dump_rate_2h: dump.dumped2h, base_rate: 0.052, note: "chance of a <= -15% 5m close within 2h at this score; top 5% of scores = 30-38%" } : "no read (pool < 24h of candles)",
+    };
+    const j = await jevAsk("Dexter copy decision", jevState, {
+      copy: { type: "noul", instructions: "Will copying this position be profitable after costs by the time the wallet exits (usually minutes to 2h)? Weigh the wallet's record and how our copies of it did, how much of the move it may already have taken, pool fees vs size, and the 2h dump risk." },
+      tp: { type: "choice", instructions: "Take-profit for our copy: close when our P&L incl. fees reaches +X% (before the wallet exits). 'none' = ride until the wallet exits or the 2h cap. These wallets' positions end at a median +2.1% but a mean +6.2%: the edge is the tail (14% end >= +20%), so only cap it when this setup looks like a quick spike.", criteria: Object.fromEntries(COPY.TP_CHOICES.map((c) => [c, c === "none" ? "no take-profit: follow the wallet out" : `close at +${c}%`])) },
+      sl: { type: "choice", instructions: "Stop-loss for our copy: close when our P&L incl. fees falls to -Y%, even if the wallet stays in. Tighter for high dump risk, wider for volatile pools where the wallet usually recovers.", criteria: Object.fromEntries(COPY.SL_CHOICES.map((c) => [c, `close at -${c}%`])) },
+    }).catch(() => null);
+    const pJev = j?.answers.copy?.noul ?? null;
+    const tpC = j?.answers.tp?.choice;
+    const slC = j?.answers.sl?.choice;
+    const tp = tpC && COPY.TP_CHOICES.includes(tpC) ? (tpC === "none" ? null : Number(tpC) / 100) : COPY.TP_DEFAULT;
+    const sl = slC && COPY.SL_CHOICES.includes(slC) ? Number(slC) / 100 : COPY.SL_DEFAULT;
+    log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cost: j?.usage?.cost ?? null });
+    if (pJev !== null && pJev < COPY.JEV_MIN) return skip("jev_no", { p: pJev });
+    // Their exact bins; the token side is whatever of that range sits above the active bin now.
+    const lower = d.lowerBinId;
+    const upper = d.upperBinId;
+    const bins = upper - lower + 1;
+    const active = Math.round(Math.log(x.current_price / num(d.minPrice)) / Math.log(1 + pl.binStep / 1e4)) + lower;
+    const above = Math.max(0, Math.min(bins, upper - active));
+    const tokenShare = above / bins;
+    const before = DRY ? 0 : await solBalance(this.pub);
+    const need = size + (bins > 69 ? 0.11 : 0.06) + 0.02;
+    if (!DRY && before < need) return skip("insufficient_free_sol", { free: +before.toFixed(4), need: +need.toFixed(4) });
+    const mint = pl.tokenXMint;
+    const n0 = st.open.length;
+    this.trail = [];
+    try {
+      const plan = await planPosition(pl.poolAddress, size, this.pub, { equitySol: st.treasury.equity, openCount: st.open.length }, { strategy: "spot", tokenShare, bins, range: { minBinId: lower, maxBinId: upper } });
+      let tokenRaw = 0n;
+      if (plan.swap) {
+        const sim = await simulate(plan.swap);
+        if (sim.simulation?.err) return skip("swap_simulation_failed", { err: sim.simulation.err });
+        await this.exec(plan.swap, null, [mint]);
+        if (DRY) tokenRaw = BigInt(String((plan.swap.detail as { outRaw?: string }).outRaw ?? "0"));
+        else {
+          await new Promise((r) => setTimeout(r, 4_000));
+          tokenRaw = await tokenBalanceRaw(this.pub, mint);
+        }
+      }
+      let f: Awaited<ReturnType<typeof plan.finish>>;
+      try {
+        f = await plan.finish(tokenRaw);
+        await this.exec(f.create, null, [mint]);
+      } catch (e) {
+        log({ ev: "open_failed_rollback", name: x.name, stage: "create", err: (e as Error).message.slice(0, 200) });
+        if (!DRY && tokenRaw > 0n) await this.exec(await swapTokenToSol(mint, tokenRaw.toString(), this.pub), null, [mint]).catch(() => {});
+        return;
+      }
+      if (!DRY) {
+        try {
+          for (const add of await f.addLiquidity()) await this.exec(add, null, [mint]);
+        } catch (e) {
+          log({ ev: "open_failed_rollback", name: x.name, stage: "add", position: f.detail.position, err: (e as Error).message.slice(0, 200) });
+          await this.closeStray(pl.poolAddress, f.detail.position, mint);
+          return;
+        }
+      }
+      const id = `live:${pl.poolAddress.slice(0, 6)}:${now}`;
+      const led = await this.lockedFor(before, id);
+      const fd = f.detail;
+      const p: LivePos = {
+        id, pool: pl.poolAddress, position: fd.position, name: x.name, mint, opened: now, size, locked: +(DRY ? size : led.locked).toFixed(6),
+        entry: x.current_price, binStep: fd.binStep, minBinId: fd.minBinId, activeBin: fd.activeBin, entryFeeRate: feeRate30m(x), peakValue: size, value: size, fees: 0,
+        bins, binsAbove: above, shape: tokenShare > 0 ? "spot" : "sol", tokenShare, strategy: "spot",
+        copy: { wallet: w, theirPos, theirCreated: d.createdAt, theirSol: +theirSol.toFixed(4), theirUsd: Math.round(theirUsd), lastSeenOpen: now, tp, sl },
+        why: { copy_of: w, lag_s: now - d.createdAt, their_sol: +theirSol.toFixed(3), dump_pctl: dump?.pctl ?? null, jev_p: pJev, tp, sl }, sigs: DRY ? [] : led.sigs,
+      };
+      st.open.push(p);
+      log({ ev: "open", id, name: x.name, pool: p.pool, position: p.position, size, mode: "copy", copy_of: w, tp, sl, jev_p: pJev, lag_s: now - d.createdAt, bins, token_share: +tokenShare.toFixed(2), their_sol: +theirSol.toFixed(3), locked: p.locked });
+    } finally {
+      if (this.trail?.length && st.open.length === n0) log({ ev: "open_failed_cost", name: x.name, sol: +(await this.chainSol(0, "open_failed")).toFixed(6) });
+      this.trail = null;
+    }
+  }
+
   async openFlow(st: State) {
     const now = Math.floor(Date.now() / 1000);
+    if (MODE === "copy") return; // copy mode opens in copyStep only
+    // PAUSE (Pedro, 29 Sep: "pause the live bot until the 2h models are ready"): data/lp/PAUSE_OPENS blocks new
+    // opens only. Open positions keep their exits and hard stops. Delete the file to resume.
+    if (existsSync(path.join(DIR, "PAUSE_OPENS"))) return;
     const size = positionSize(st.treasury, st.open.length, now);
     if (!size) return;
     // RE-ENTRY COOLDOWN (Pedro, 28 Sep: FROINK was re-bought token-side 40 s after he closed it for an insider-cluster
@@ -667,7 +948,9 @@ class Runner {
         // Setups: the range break is the setup's real bottom; token-only (breakout) has none: below its range it just
         // holds the token, and the −40% stop + Jev checks decide.
         const hardLow = p.setup ? (p.tokenShare === 1 ? 0 : shapeRange(p).low) : rangeLowOf(p);
-        let reason = await hardExit({ price: x.current_price, rangeLow: hardLow, valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: MODE === "conviction" ? CONVICTION.MAX_HOLD_H : undefined });
+        let reason = await hardExit({ price: x.current_price, rangeLow: hardLow, valuePlusFees: p.value, size: p.size, riskStop: risk === "close_all", crash, checkBlacklist: this.tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: MODE === "conviction" ? CONVICTION.MAX_HOLD_H : MODE === "copy" ? COPY.MAX_HOLD_H : undefined });
+        // Copy mode: their exit (copyStep) is the exit; here only the hard backstops.
+        if (MODE === "copy" && !reason) continue;
         if (MODE === "conviction") {
           // Conviction exits replace trail + Jev-close: lower bins → Jev conviction checks; round trip → out.
           if (!reason) reason = await convictionStep(p, { x, price: x.current_price, valueWithFees: p.value, hours, tickNo: this.tickNo }, log);
@@ -783,14 +1066,17 @@ async function main() {
   console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} · mode ${MODE} · ≤${POLICY.MAX_OPEN} × ${POLICY.MAX_POSITION_SHARE * 100}% as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
   let lastFull = 0;
   for (;;) {
-    if (!DRY && lastFull && Date.now() - lastFull < TICK_MS) {
+    if (lastFull && Date.now() - lastFull < TICK_MS && (MODE === "copy" || !DRY)) {
+      const t0 = Date.now();
       try {
-        await r.watch(st);
+        if (MODE === "copy") await r.copyStep(st);
+        else await r.watch(st);
         save(st);
       } catch (e) {
-        log({ ev: "error", where: "watch", msg: (e as Error).message.slice(0, 300) });
+        log({ ev: "error", where: MODE === "copy" ? "copy" : "watch", msg: (e as Error).message.slice(0, 300) });
       }
-      await new Promise((res) => setTimeout(res, WATCH_MS));
+      const every = MODE === "copy" ? COPY.POLL_MS : WATCH_MS;
+      await new Promise((res) => setTimeout(res, Math.max(1000, every - (Date.now() - t0))));
       continue;
     }
     lastFull = Date.now();
@@ -816,7 +1102,7 @@ async function main() {
     const t = st.treasury;
     console.log(`${new Date().toISOString()} equity ${t.equity.toFixed(4)} · open ${st.open.length} · closed ${st.closed.length} · paid to Pedro ${t.swept.toFixed(4)}${t.killed ? " · KILLED" : ""}`);
     if (verdict === "stop" || ONCE) return;
-    await new Promise((res) => setTimeout(res, DRY ? TICK_MS : WATCH_MS));
+    await new Promise((res) => setTimeout(res, MODE === "copy" ? COPY.POLL_MS : DRY ? TICK_MS : WATCH_MS));
   }
 }
 

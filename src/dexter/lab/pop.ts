@@ -30,7 +30,7 @@ const LABEL = process.env.LABEL ?? "verified";
 const MIN_MOVE_USD = Number(process.env.MIN_MOVE_USD ?? 10_000);
 const MIN_ZONE_USD = 2_000;
 
-const FEATS = [
+export const FEATS = [
   "z_range", "z_usd_log", "z_close_pos", "z_vol_back", "z_up_share", "z_wick", "z_trend",
   "ret_24h", "ret_72h", "dd_ath", "up_atl", "age_h_log", "vol_ratio_48h", "range_ratio_48h", "usd_24h_log",
   "quiet_run_h", "big_moves_72h", "h_since_2x", "prior_pumps", "mcap_log", "is_pump", "hour_utc", "dow",
@@ -39,7 +39,7 @@ const FEATS = [
   "c2_vol_slope_72h", "c2_green_vol_share", "c2_to_72h_high", "c2_spring", "c2_dumps_72h",
 ] as const;
 
-function features(cs: C[], i: number, mint: string, verifiedOnsets: number[]): Record<(typeof FEATS)[number], number | null> {
+export function features(cs: C[], i: number, mint: string, verifiedOnsets: number[]): Record<(typeof FEATS)[number], number | null> {
   const w = cs.slice(i - ZONE_H + 1, i + 1);
   const closes = w.map((k) => k.c);
   const lo = Math.min(...closes);
@@ -201,4 +201,5 @@ function main() {
   console.log(`population: ${n} quiet windows · ${pos} before a ${LABEL} ≥${PUMP_X}x in ${H}h (zone ${ZONE_H}h) (${((pos / n) * 100).toFixed(3)}%) · ${dropped} spikes/unconfirmed kept as y=-1 · ${noCandles} coins without candles`);
 }
 
-main();
+// Imported by lab/dumppop.ts for the features: only run as a script.
+if (path.basename(process.argv[1] ?? "") === "pop.ts") main();

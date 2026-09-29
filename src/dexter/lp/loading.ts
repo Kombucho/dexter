@@ -27,6 +27,21 @@ const MODEL = JSON.parse(readFileSync(path.join(process.cwd(), "src", "dexter", 
   calibration_oof: { pctl_from: number; pctl_to: number; went_2x_24h: number | null }[];
   cv_coin_grouped: { base: number };
 };
+/** DUMP model (lab/export_dump.py → dump_model.json): same candle features, every hour (not only quiet zones);
+ *  target: an hourly close ≤0.7x within 12h. Honest strength (29 Sep 2026): coin-held-out AUC 0.86, time-holdout
+ *  0.88, top 10% of hours ~5x the 4.4% base. It is largely a BIG-MOVE meter: its top decile also rises ≥1.5x
+ *  more often (16% vs ~2%). Direction comes from combining it with the loading read, and only weakly. */
+const DUMP = JSON.parse(readFileSync(path.join(process.cwd(), "src", "dexter", "lp", "dump_model.json"), "utf8")) as {
+  features: string[];
+  median: number[];
+  mu: number[];
+  sd: number[];
+  coef: number[];
+  intercept: number;
+  neg_score_quantiles: number[];
+  calibration_oof: { pctl_from: number; pctl_to: number; dumped_12h: number | null; median_low_12h: number | null }[];
+  cv_coin_grouped: { base: number };
+};
 const ZONE_H = 6;
 const H = 24; // the model's target horizon (pop.ts H=24 for the x2_h24_z6 population)
 const SIDEWAYS_X = 1.8;
@@ -39,6 +54,9 @@ export interface Loading {
   score: number;
   pctl: number; // where the score sits among quiet windows that did NOT pump (100 = above all of them)
   expected2x: number | null; // historical share of windows in this percentile band that went ≥2x within 24h
+  // Dump read (every hour): pctl among hours that did NOT dump; dumped12h = historical share of hours in this band
+  // that closed ≤0.7x within 12h (base ~4.4%).
+  dump: { score: number; pctl: number; dumped12h: number | null; medianLow12h: number | null };
   quiet: boolean;
   features: Record<string, number | null>;
   source: "gmgn" | "meteora_pool";
@@ -110,18 +128,27 @@ function features(cs: C[], i: number, mint: string): Record<string, number | nul
   };
 }
 
-function score(f: Record<string, number | null>) {
-  let s = MODEL.intercept;
-  MODEL.features.forEach((k, j) => {
+/** Logistic score + its percentile among the training negatives, for either model. */
+function rank(m: { features: string[]; median: number[]; mu: number[]; sd: number[]; coef: number[]; intercept: number; neg_score_quantiles: number[] }, f: Record<string, number | null>) {
+  let s = m.intercept;
+  m.features.forEach((k, j) => {
     const v = f[k];
-    const x = v === null || v === undefined || !Number.isFinite(v) ? MODEL.median[j] : v;
-    s += MODEL.coef[j] * ((x - MODEL.mu[j]) / MODEL.sd[j]);
+    const x = v === null || v === undefined || !Number.isFinite(v) ? m.median[j] : v;
+    s += m.coef[j] * ((x - m.mu[j]) / m.sd[j]);
   });
-  const q = MODEL.neg_score_quantiles;
+  const q = m.neg_score_quantiles;
   let pctl = 0;
   while (pctl < 100 && q[pctl + 1] <= s) pctl++;
-  const band = MODEL.calibration_oof.find((b) => pctl >= b.pctl_from && pctl < (b.pctl_to >= 100 ? 101 : b.pctl_to));
-  return { score: s, pctl, expected2x: band?.went_2x_24h ?? null };
+  return { s, pctl };
+}
+const inBand = (pctl: number) => (b: { pctl_from: number; pctl_to: number }) => pctl >= b.pctl_from && pctl < (b.pctl_to >= 100 ? 101 : b.pctl_to);
+
+function score(f: Record<string, number | null>) {
+  const { s, pctl } = rank(MODEL, f);
+  const band = MODEL.calibration_oof.find(inBand(pctl));
+  const d = rank(DUMP, f);
+  const db = DUMP.calibration_oof.find(inBand(d.pctl));
+  return { score: s, pctl, expected2x: band?.went_2x_24h ?? null, dump: { score: d.s, pctl: d.pctl, dumped12h: db?.dumped_12h ?? null, medianLow12h: db?.median_low_12h ?? null } };
 }
 
 /** Live loading score for a coin (by mint), falling back to its Meteora pool's candles. Null if too little history. */
@@ -165,6 +192,14 @@ export function describe(r: Loading | null): string {
   return `${head}, zone range ${f.z_range?.toFixed(2)}x, vol vs 48h ${f.vol_ratio_48h?.toFixed(2) ?? "?"}x, quiet ${f.quiet_run_h}h, 72h ${f.ret_72h ? `${((f.ret_72h - 1) * 100).toFixed(0)}%` : "?"}${age}${r.source === "meteora_pool" ? " [pool candles]" : ""}`;
 }
 
+/** The dump read for Jev (opt-in per picker: lp/conviction.ts dumpRead). */
+export function describeDump(r: Loading | null): string | null {
+  if (!r) return null;
+  const dp = r.dump;
+  const base = (DUMP.cv_coin_grouped.base * 100).toFixed(1);
+  return `dump pctl ${dp.pctl} (historically ${dp.dumped12h === null ? "?" : (dp.dumped12h * 100).toFixed(1)}% of these hours closed ≤0.7x within 12h vs ${base}% base; the dump model is mostly a big-move meter, high = a large move either way, direction is weak)`;
+}
+
 async function main() {
   const r = await pools({ sortBy: "volume_24h:desc", filterBy: `tvl>=10000 && volume_24h>=200000 && is_blacklisted=false && token_y=${WSOL}`, pageSize: 12 });
   const seen = new Set<string>();
@@ -172,7 +207,7 @@ async function main() {
     if (seen.has(x.token_x.address)) continue;
     seen.add(x.token_x.address);
     const l = await loadingScore(x.address, x.token_x.address).catch((e) => (console.log(`${x.name}: ${(e as Error).message}`), null));
-    console.log(`${x.name.padEnd(18)} ${describe(l)}`);
+    console.log(`${x.name.padEnd(18)} ${describe(l)}; ${describeDump(l) ?? "no dump read"}`);
     if (l && process.argv.includes("--features")) console.log("   ", JSON.stringify(Object.fromEntries(Object.entries(l.features).map(([k, v]) => [k, v === null ? null : +v.toFixed(3)]))));
   }
 }
