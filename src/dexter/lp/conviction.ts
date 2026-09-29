@@ -177,8 +177,8 @@ function sinceEntry(d: Dossier, b: Baseline | null, x: Pool, hours: number) {
  * Jev picks one pool (or none) from full dossiers. With `setups` (LP_SETUPS=1), Jev then picks the SETUP for that
  * pool from its phase signals (lp/setups.ts); no setup that fits = no open.
  */
-export async function convictionPick(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { setups?: boolean } = {}): Promise<{ c: Candidate; d: Dossier; p: number; setup?: Setup; pSetup?: number; phase?: PhaseSignals } | null> {
-  const cands = await vettedCandidates(held, log, { minBaseFee: CONVICTION.MIN_BASE_FEE, n: CONVICTION.CANDIDATES });
+export async function convictionPick(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { setups?: boolean; minAgeH?: number } = {}): Promise<{ c: Candidate; d: Dossier; p: number; setup?: Setup; pSetup?: number; phase?: PhaseSignals } | null> {
+  const cands = await vettedCandidates(held, log, { minBaseFee: CONVICTION.MIN_BASE_FEE, n: CONVICTION.CANDIDATES, minAgeH: opts.minAgeH });
   if (!cands.length) {
     log({ ev: "conviction_pick", result: "no_candidates" });
     return null;

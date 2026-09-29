@@ -137,10 +137,13 @@ export async function pickPool(held: Set<string>, log: (e: Record<string, unknow
  * Up to `n` vetted candidates (same filter, score, blacklist screen and rug veto as pickPool), best score first.
  * The conviction picker hands these to Jev instead of taking the top score blindly.
  */
-export async function vettedCandidates(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { minBaseFee?: number; n?: number } = {}): Promise<Candidate[]> {
+export async function vettedCandidates(held: Set<string>, log: (e: Record<string, unknown>) => void, opts: { minBaseFee?: number; n?: number; minAgeH?: number } = {}): Promise<Candidate[]> {
   const r = await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: FILTER, pageSize: 100 }).catch(() => null);
   if (!r) return [];
-  const eligible = r.data.filter((x) => !held.has(x.address) && !held.has(x.token_x.address) && (x.token_x.market_cap ?? 0) >= MIN_MCAP && (x.token_x.market_cap ?? 0) <= MAX_MCAP && x.pool_config.base_fee_pct >= (opts.minBaseFee ?? 0));
+  // minAgeH: the POOL's age (Meteora created_at, ms), free. A pool is never older than its coin, so every pool that
+  // passes has a coin at least that old; old coins in newly made pools are missed (the dossier logs the real age).
+  const nowMs = Date.now();
+  const eligible = r.data.filter((x) => !held.has(x.address) && !held.has(x.token_x.address) && (x.token_x.market_cap ?? 0) >= MIN_MCAP && (x.token_x.market_cap ?? 0) <= MAX_MCAP && x.pool_config.base_fee_pct >= (opts.minBaseFee ?? 0) && (!opts.minAgeH || (nowMs - x.created_at) / 3.6e6 >= opts.minAgeH));
   const scored: Candidate[] = [];
   for (const x of eligible.slice(0, 30)) {
     const f = await features(x);

@@ -36,7 +36,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction" | "setups";
+type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction" | "setups" | "conv7d";
 interface Pos {
   id: string;
   variant: Variant;
@@ -72,7 +72,12 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction", "setups"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction", "setups", "conv7d"] as const;
+// conv7d (Pedro, 29 Sep: "holding through the lower bins of established coins instead of coins 1-2h old might be
+// better", 7d+ like his own universe): the conviction variant, but only pools ≥ 7 days old. The decision ledger
+// compares the two by coin age.
+const CONV7D_MIN_AGE_H = 168;
+const isConv = (v: Variant) => v === "conviction" || v === "setups" || v === "conv7d";
 // SETUPS (lp/setups.ts): conviction picking + Jev's phase-aware setup (curve / bid-ask / spot / token-side), 15% × 4,
 // valued with setups.shapeValue (approximate per-shape bin weights).
 // CONVICTION (lp/conviction.ts): Jev picks from full dossiers of ≥2%-fee pools, 3 × 30% positions, 180 bins, holds
@@ -145,8 +150,8 @@ async function mark(st: State) {
       vol_1h_usd: Math.round(x.volume["1h"]), change_1h,
     };
     // Hard safety exits: never wait for Jev.
-    let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: p.variant === "conviction" || p.variant === "setups" ? CONVICTION.MAX_HOLD_H : undefined });
-    if (!reason && (p.variant === "conviction" || p.variant === "setups")) {
+    let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: isConv(p.variant) ? CONVICTION.MAX_HOLD_H : undefined });
+    if (!reason && isConv(p.variant)) {
       reason = await convictionStep(p, { x, price, valueWithFees: p.value + p.fees, hours, tickNo }, log);
     } else if (!reason && p.variant === "jev" && hours >= MIN_HOLD_H) {
       const j = await jevClose(state);
@@ -206,7 +211,7 @@ async function mark(st: State) {
 
 async function openNew(st: State) {
   const now0 = Math.floor(Date.now() / 1000);
-  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : v === "setups" ? { share: 0.15, maxOpen: 4 } : {});
+  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" || v === "conv7d" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : v === "setups" ? { share: 0.15, maxOpen: 4 } : {});
   if (!VARIANTS.some((v) => sizeOf(v) > 0)) return;
   const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
   const now = Math.floor(Date.now() / 1000);
@@ -228,6 +233,16 @@ async function openNew(st: State) {
       const x = cv.c.x;
       st.open.push({ id: `conviction:${x.address.slice(0, 6)}:${now}`, variant: "conviction", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p }, holders: cv.c.holders, bins: CONVICTION.BINS, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)) });
       log({ ev: "open_conviction", name: x.name, pool: x.address, size, jev_p: cv.p });
+    }
+  }
+  if (sizeOf("conv7d") > 0) {
+    const mine = new Set(st.open.filter((p) => p.variant === "conv7d").flatMap((p) => [p.pool, p.mint]));
+    const cv = await convictionPick(mine, log, { minAgeH: CONV7D_MIN_AGE_H });
+    if (cv) {
+      const size = sizeOf("conv7d");
+      const x = cv.c.x;
+      st.open.push({ id: `conv7d:${x.address.slice(0, 6)}:${now}`, variant: "conv7d", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p }, holders: cv.c.holders, bins: CONVICTION.BINS, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)) });
+      log({ ev: "open_conv7d", name: x.name, pool: x.address, size, jev_p: cv.p });
     }
   }
   if (sizeOf("setups") > 0) {
