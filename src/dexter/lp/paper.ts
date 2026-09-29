@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pool, type Pool } from "./meteora";
+import { ohlcv, pool, pools, WSOL, type Pool } from "./meteora";
 import { all as blAll, seedFromKarma } from "./blacklist";
 import { investigate } from "./postmortem";
 import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool, type Features } from "./strategy";
@@ -36,7 +36,7 @@ const TICK_MS = 5 * 60_000;
 const START_SOL = Number(process.env.PAPER_START_SOL ?? 10); // paper bankroll per variant
 // Picker, exits and calibration constants live in lp/strategy.ts (shared with the live runner).
 
-type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction" | "setups" | "conv7d" | "burst";
+type Variant = "jev" | "rules" | "control" | "trail" | "smart" | "hifee" | "conviction" | "setups" | "conv7d" | "burst" | "newborn";
 interface Pos {
   id: string;
   variant: Variant;
@@ -72,7 +72,7 @@ interface Pos {
 }
 interface State { open: Pos[]; closed: Pos[]; lastTick: number; treasury: Record<Variant, Treasury> }
 
-const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction", "setups", "conv7d", "burst"] as const;
+const VARIANTS = ["jev", "rules", "control", "trail", "smart", "hifee", "conviction", "setups", "conv7d", "burst", "newborn"] as const;
 // conv7d (Pedro, 29 Sep: "holding through the lower bins of established coins instead of coins 1-2h old might be
 // better", 7d+ like his own universe): the conviction variant, but only pools ≥ 7 days old. The decision ledger
 // compares the two by coin age.
@@ -81,6 +81,14 @@ const CONV7D_MIN_AGE_H = 168;
 // held through the dips): the SAME Jev picks as conviction, managed like the peers: ~70 bins, out when the fee burst
 // fades (30m fee rate < 40% of entry, after 15 min) or at BURST_MAX_H, never through the lower bins.
 const BURST_BINS = 70;
+/**
+ * newborn (Pedro, 29 Sep: "newborn pools are a good place to harvest fees on the way up"). Real LPs entering a
+ * pool 10-60 min after creation made +2.2% (train) / +1.4% (test) per position on ~18-min holds, fees 10-28% of the
+ * deposit per hour, but 12-20% of entries lost ≥10%. First-10-min signals didn't predict outcomes; the loudest
+ * launches (first-10-min volume in the top third, > $54k) did worst in both periods, so they're skipped (logged,
+ * so the ledger can check the skip). No GMGN vetting (rate-limit bans; the data population wasn't vetted either).
+ */
+const NEWBORN = { MIN_AGE_MIN: 10, MAX_AGE_MIN: 60, MIN_TVL: 5_000, MIN_VOL_1H: 5_000, MIN_MCAP: 100_000, LOUD_VOL10: 54_000, BINS: 70, HOLD_MIN: 20, FADE_AFTER_MIN: 10, FADE_RATIO: 0.4, COOLDOWN_H: 2 };
 const BURST_MAX_H = 1;
 const isConv = (v: Variant) => v === "conviction" || v === "setups" || v === "conv7d";
 // SETUPS (lp/setups.ts): conviction picking + Jev's phase-aware setup (curve / bid-ask / spot / token-side), 15% × 4,
@@ -158,6 +166,9 @@ async function mark(st: State) {
     let reason = await hardExit({ price, rangeLow: rangeLow(p), valuePlusFees: p.value + p.fees, size: p.size, riskStop: closeAll.has(p.variant), crash, checkBlacklist: tickNo % 6 === 0, pool: p.pool, mint: p.mint, hours, maxHoldH: isConv(p.variant) ? CONVICTION.MAX_HOLD_H : undefined });
     if (!reason && isConv(p.variant)) {
       reason = await convictionStep(p, { x, price, valueWithFees: p.value + p.fees, hours, tickNo }, log);
+    } else if (!reason && p.variant === "newborn") {
+      if (hours * 60 >= NEWBORN.HOLD_MIN) reason = "newborn_hold_done";
+      else if (hours * 60 >= NEWBORN.FADE_AFTER_MIN && p.entryFeeRate > 0 && feeRate30m(x) < NEWBORN.FADE_RATIO * p.entryFeeRate) reason = "newborn_faded";
     } else if (!reason && p.variant === "burst") {
       if (hours >= BURST_MAX_H) reason = "burst_max_hold";
       else if (hours >= 0.25 && p.entryFeeRate > 0 && feeRate30m(x) < 0.4 * p.entryFeeRate) reason = "burst_faded";
@@ -219,7 +230,7 @@ async function mark(st: State) {
 
 async function openNew(st: State) {
   const now0 = Math.floor(Date.now() / 1000);
-  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" || v === "conv7d" || v === "burst" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : v === "setups" ? { share: 0.15, maxOpen: 4 } : {});
+  const sizeOf = (v: Variant) => positionSize(st.treasury[v], st.open.filter((p) => p.variant === v).length, now0, v === "conviction" || v === "conv7d" || v === "burst" || v === "newborn" ? { share: CONVICTION.SHARE, maxOpen: CONVICTION.MAX_OPEN } : v === "setups" ? { share: 0.15, maxOpen: 4 } : {});
   if (!VARIANTS.some((v) => sizeOf(v) > 0)) return;
   const held = new Set(st.open.flatMap((p) => [p.pool, p.mint]));
   const now = Math.floor(Date.now() / 1000);
@@ -274,6 +285,29 @@ async function openNew(st: State) {
         st.open.push({ id: `setups:${x.address.slice(0, 6)}:${now}`, variant: "setups", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { ...cv.c.f, score: cv.c.s, jev_p: cv.p, setup: su.id, jev_p_setup: cv.pSetup, phase: cv.phase }, holders: cv.c.holders, bins: su.bins, peakFeeRate: feeRate30m(x), conv: newConv(baselineOf(cv.d, x)), setup: su.id, strategy: su.strategy, tokenShare: su.tokenShare, binsAbove, shape: su.tokenShare === 0 ? "sol" : "spot" });
         log({ ev: "open_setups", name: x.name, pool: x.address, size, setup: su.id, jev_p: cv.p, jev_p_setup: cv.pSetup });
       }
+    }
+  }
+  if (sizeOf("newborn") > 0) {
+    const nowMs = Date.now();
+    const recent = new Set(st.closed.filter((p) => p.variant === "newborn" && now - (p.closed ?? 0) < NEWBORN.COOLDOWN_H * 3600).map((p) => p.pool));
+    const mine = new Set(st.open.filter((p) => p.variant === "newborn").map((p) => p.pool));
+    const r = await pools({ sortBy: "pool_created_at:desc", filterBy: `token_y=${WSOL} && is_blacklisted=false && tvl>=${NEWBORN.MIN_TVL}`, pageSize: 100 }).catch(() => null);
+    const cands = (r?.data ?? []).filter((x) => {
+      const ageMin = (nowMs - x.created_at) / 60000;
+      return ageMin >= NEWBORN.MIN_AGE_MIN && ageMin <= NEWBORN.MAX_AGE_MIN && !mine.has(x.address) && !recent.has(x.address) && x.volume["1h"] >= NEWBORN.MIN_VOL_1H && (x.token_x.market_cap ?? 0) >= NEWBORN.MIN_MCAP;
+    }).sort((a, b) => feeRate30m(b) - feeRate30m(a));
+    for (const x of cands) {
+      if (sizeOf("newborn") <= 0) break;
+      const born = Math.floor(x.created_at / 1000);
+      const first = await ohlcv(x.address, "5m", born - 300, born + 600).catch(() => []);
+      const vol10 = first.filter((c) => c.timestamp < born + 600).reduce((a, c) => a + (c.volume ?? 0), 0);
+      if (vol10 > NEWBORN.LOUD_VOL10) {
+        log({ ev: "newborn_skip", name: x.name, pool: x.address, reason: "loud_launch", vol10: Math.round(vol10) });
+        continue;
+      }
+      const size = sizeOf("newborn");
+      st.open.push({ id: `newborn:${x.address.slice(0, 6)}:${now}`, variant: "newborn", pool: x.address, name: x.name, mint: x.token_x.address, opened: now, size, entry: x.current_price, binStep: x.pool_config.bin_step, fees: 0, value: size, lastPrice: x.current_price, entryFeeRate: feeRate30m(x), peakValue: size, why: { age_min: Math.round((nowMs - x.created_at) / 60000), vol10: Math.round(vol10), tvl: Math.round(x.tvl), mcap: Math.round(x.token_x.market_cap ?? 0), base_fee: x.pool_config.base_fee_pct, fee_rate_30m: feeRate30m(x), launchpad: x.launchpad }, bins: NEWBORN.BINS, peakFeeRate: feeRate30m(x) });
+      log({ ev: "open_newborn", name: x.name, pool: x.address, size, age_min: Math.round((nowMs - x.created_at) / 60000), vol10: Math.round(vol10), tvl: Math.round(x.tvl), base_fee: x.pool_config.base_fee_pct });
     }
   }
   if (sizeOf("hifee") > 0) {
