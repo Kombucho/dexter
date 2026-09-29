@@ -42,7 +42,7 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   LP_LADDER_SHARE = "0.15"
   LP_LADDER_OPEN = "4"
   # Hard gates loosened ("memecoins swing hard"); the 1-minute watch + Jev conviction checks do the cutting.
-  LP_POSITION_STOP = "0.4" # Pedro: SL at −40%, Jev checks pool + wallets before that
+  LP_POSITION_STOP = "0.55" # Pedro, 29 Sep (copy mode): SL at −55% (was −40%), same as the copy stop
   LP_CRASH_1H = "0.6"
   LP_DAILY_LOSS = "0.2"
   LP_KILL_DRAWDOWN = "0.4"

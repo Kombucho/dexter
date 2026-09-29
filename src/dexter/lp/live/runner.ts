@@ -110,9 +110,11 @@ const COPY = {
   // carried by the tail (14% end ≥ +20%, 3.6% ≥ +50%). A low TP cuts off the tail that IS the edge, so: TP ≥ +20% or
   // none (default: follow the wallet out). SL: 7.7% of their positions end ≤ -15%.
   TP_CHOICES: ["20", "30", "50", "none"],
-  SL_CHOICES: ["10", "15", "20", "30"],
+  // SL fixed at -55% (Pedro, 29 Sep: the replay only knows final returns, not paths; a -30% stop may cut copies the
+  // wallets rode back). Jev no longer picks it; LP_POSITION_STOP (the tick's hard backstop) is 0.55 to match.
+  SL_FIXED: 0.55,
   TP_DEFAULT: null as number | null,
-  SL_DEFAULT: 0.15,
+
 };
 // LP_SETUPS=1 (conviction mode): Jev picks the SETUP per coin phase (lp/setups.ts: loading → curve two-sided,
 // pullback → SOL-only bid-ask, chop → wide spot, breakout → token-side half size). Off = LP_SHAPE behaviour.
@@ -554,7 +556,7 @@ class Runner {
         if (!row?.pnlSolPctChange) continue;
         const pnl = num(row.pnlSolPctChange) / 100;
         p.copy.pnlPct = +pnl.toFixed(4);
-        const hit = p.copy.tp !== null && p.copy.tp !== undefined && pnl >= p.copy.tp ? "take_profit" : pnl <= -(p.copy.sl ?? COPY.SL_DEFAULT) ? "stop_loss" : null;
+        const hit = p.copy.tp !== null && p.copy.tp !== undefined && pnl >= p.copy.tp ? "take_profit" : pnl <= -(p.copy.sl ?? COPY.SL_FIXED) ? "stop_loss" : null;
         if (!hit) continue;
         try {
           log({ ev: "copy_tpsl", id: p.id, name: p.name, hit, pnl_pct: p.copy.pnlPct, tp: p.copy.tp, sl: p.copy.sl });
@@ -661,7 +663,7 @@ class Runner {
     // Jev: do I copy it?
     const ours = st.closed.filter((q) => q.copy?.wallet === w);
     const jevState = {
-      question: "A wallet on our copy list (fast memecoin LPs who kept winning out of sample) just opened this Meteora DLMM position. Copying = the same bins, ~10% of our equity, exit when they exit (2h cap, -40% stop). Round-trip cost ~1-2% (swaps + fees).",
+      question: "A wallet on our copy list (fast memecoin LPs who kept winning out of sample) just opened this Meteora DLMM position. Copying = the same bins, ~10% of our equity, exit when they exit (2h cap, -55% stop). Round-trip cost ~1-2% (swaps + fees).",
       // Reference (29 Sep: Jev answered ~0.3 to everything without one): what a TYPICAL copy from this list does.
       reference: {
         list_base_rates: listBase(),
@@ -685,13 +687,11 @@ class Runner {
     const j = await jevAsk("Dexter copy decision", jevState, {
       copy: { type: "noul", instructions: "Will copying this position be profitable after costs by the time the wallet exits (usually minutes to 2h)? The copy_quality score is the strongest single input (out-of-sample: top fifth 76% winners after costs, bottom fifths lose); weigh it with the wallet's record and experience (loops of 1-3 min, recent crashes), how our copies of it did, pool fees vs size, and the 2h dump risk." },
       tp: { type: "choice", instructions: "Take-profit for our copy: close when our P&L incl. fees reaches +X% (before the wallet exits). 'none' = ride until the wallet exits or the 2h cap. These wallets' positions end at a median +2.1% but a mean +6.2%: the edge is the tail (14% end >= +20%), so only cap it when this setup looks like a quick spike.", criteria: Object.fromEntries(COPY.TP_CHOICES.map((c) => [c, c === "none" ? "no take-profit: follow the wallet out" : `close at +${c}%`])) },
-      sl: { type: "choice", instructions: "Stop-loss for our copy: close when our P&L incl. fees falls to -Y%, even if the wallet stays in. Tighter for high dump risk, wider for volatile pools where the wallet usually recovers.", criteria: Object.fromEntries(COPY.SL_CHOICES.map((c) => [c, `close at -${c}%`])) },
     }).catch(() => null);
     const pJev = j?.answers.copy?.noul ?? null;
     const tpC = j?.answers.tp?.choice;
-    const slC = j?.answers.sl?.choice;
     const tp = tpC && COPY.TP_CHOICES.includes(tpC) ? (tpC === "none" ? null : Number(tpC) / 100) : COPY.TP_DEFAULT;
-    const sl = slC && COPY.SL_CHOICES.includes(slC) ? Number(slC) / 100 : COPY.SL_DEFAULT;
+    const sl = COPY.SL_FIXED;
     log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, cost: j?.usage?.cost ?? null });
     if (pJev !== null && pJev < COPY.JEV_MIN) {
       shadow("jev_no", pJev, tp, sl);
