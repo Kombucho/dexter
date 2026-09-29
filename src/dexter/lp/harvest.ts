@@ -89,4 +89,60 @@ async function main() {
   console.log(`done: ${owners} owners, ${rows} closed positions`);
 }
 
-if (process.argv[1]?.endsWith("harvest.ts")) main();
+/**
+ * REFRESH (Pedro, 29 Sep: "harvest 1 week of data at least"): the peer benchmark needs what other LPs did in OUR
+ * pools at OUR times, and they hold ~0.5h, so a one-off owner scan misses them. Every REFRESH_H hours:
+ *   owners    the known LP wallets (owners_done.txt) + current holders of every pool we traded in the last 2 days
+ *             (on-chain scan; skipped while Helius is out of credits, the known wallets still run)
+ *   history   each owner's last 2 days (Meteora, free, uncached) → closed positions appended to positions.jsonl,
+ *             deduplicated by position address
+ * ~1 portfolio call per owner + 1 per pool they closed in: ~20 min for ~3k owners at the client's pace.
+ */
+const REFRESH_H = Number(process.env.REFRESH_H ?? 6);
+async function refresh() {
+  const t0 = Date.now();
+  const since = Math.floor(Date.now() / 1000) - 2 * 86400;
+  const owners = new Set(existsSync(DONE) ? readFileSync(DONE, "utf8").split("\n").filter(Boolean) : []);
+  const seen = new Set<string>();
+  if (existsSync(OUT)) for (const l of readFileSync(OUT, "utf8").split("\n")) { const m = l.match(/"position":"(\w+)"/); if (m) seen.add(m[1]); }
+  // Our pools from the last 2 days (live + paper) → their current LP holders join the owner list.
+  const ours = new Set<string>();
+  for (const f of ["live_state.json", "paper_state.json"]) {
+    const st = existsSync(path.join(DIR, f)) ? (JSON.parse(readFileSync(path.join(DIR, f), "utf8")) as { open: { pool: string; opened: number }[]; closed: { pool: string; opened: number }[] }) : null;
+    for (const p of [...(st?.open ?? []), ...(st?.closed ?? [])]) if (p.opened >= since) ours.add(p.pool);
+  }
+  let found = 0;
+  for (const pool of ours) {
+    const os = await lpOwners(pool).catch(() => null);
+    if (!os) break; // Helius out: don't hammer the fallback with program scans
+    for (const o of os.keys()) if (!owners.has(o)) { owners.add(o); appendFileSync(DONE, o + "\n"); found++; }
+  }
+  let rows = 0;
+  let n = 0;
+  for (const o of owners) {
+    try {
+      const pf = (await portfolio(o, 2, true)).filter((x) => x.tokenYMint === WSOL && x.lastClosedAt >= since);
+      const lines: string[] = [];
+      for (const pp of pf) {
+        const ps = await positionsPnl(pp.poolAddress, o, "closed", true).catch(() => []);
+        for (const x of ps) if (x.isClosed && (x.closedAt ?? 0) >= since && !seen.has(x.positionAddress)) { seen.add(x.positionAddress); lines.push(JSON.stringify(flatten(o, pp.poolAddress, pp, x))); }
+      }
+      if (lines.length) appendFileSync(OUT, lines.join("\n") + "\n");
+      rows += lines.length;
+    } catch {}
+    if (++n % 500 === 0) console.log(`[refresh] ${n}/${owners.size} owners · +${rows} positions`);
+  }
+  console.log(`[refresh] done in ${((Date.now() - t0) / 60000).toFixed(0)} min: ${owners.size} owners (${found} new from our ${ours.size} pools), +${rows} closed positions`);
+}
+
+if (process.argv[1]?.endsWith("harvest.ts")) {
+  if (process.argv.includes("refresh")) {
+    (async () => {
+      for (;;) {
+        await refresh().catch((e) => console.log(`[refresh] failed: ${(e as Error).message}`));
+        if (process.argv.includes("--once")) break;
+        await new Promise((r) => setTimeout(r, REFRESH_H * 3600_000));
+      }
+    })();
+  } else main();
+}

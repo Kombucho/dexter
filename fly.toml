@@ -7,7 +7,7 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
 [env]
   # ARMED 28 Sep 2026 by Pedro for the 4.7 SOL pilot. The runner still needs data/lp/LIVE_ARMED (date ≥ today);
   # to disarm: delete that file (stops sending within one tick) or remove "runner" here and redeploy.
-  DEXTER_SERVICES = "paper,notify,runner"
+  DEXTER_SERVICES = "paper,notify,runner,peers"
   LIVE = "1"
   DEXTER_BOT_KEYFILE = "/app/data/secrets/bot-wallet.json"
   # Payouts: weekly, 50% of profit above the high-water mark (Pedro, 28 Sep: back from compounding mode).

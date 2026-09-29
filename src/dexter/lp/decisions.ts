@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import path from "node:path";
 
 /**
@@ -41,7 +42,7 @@ const readLog = (f: string): Ev[] =>
     : [];
 const readJson = (f: string) => (existsSync(path.join(DIR, f)) ? JSON.parse(readFileSync(path.join(DIR, f), "utf8")) : null);
 
-interface Pos { id: string; source: "live" | "paper"; coin: string; name: string; size: number; pnl: number; closedAt: number; reason: string; ageH?: number | null }
+interface Pos { id: string; source: "live" | "paper"; variant: string; pool?: string; opened: number; coin: string; name: string; size: number; pnl: number; closedAt: number; reason: string; ageH?: number | null }
 interface Check { t: number; p: number; v: number }
 const coinOf = (id: string) => id.split(":")[1];
 const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
@@ -59,12 +60,14 @@ function load() {
   const pos = new Map<string, Pos>();
   // Live: sizes from opens, results from closes, then restatements (chain ledger corrections) on top.
   const liveSize = new Map(live.filter((e) => e.ev === "open").map((e) => [e.id as string, e.size as number]));
-  for (const e of live.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "live", coin: coinOf(e.id), name: e.name, size: liveSize.get(e.id) ?? 0, pnl: e.pnl, closedAt: e.t, reason: e.reason });
+  const livePool = new Map(live.filter((e) => e.ev === "open").map((e) => [e.id as string, e.pool as string]));
+  for (const e of live.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "live", variant: "live", pool: livePool.get(e.id), opened: Number(e.id.split(":")[2]), coin: coinOf(e.id), name: e.name, size: liveSize.get(e.id) ?? 0, pnl: e.pnl, closedAt: e.t, reason: e.reason });
   for (const e of live.filter((e) => e.ev === "restate")) if (pos.has(e.id)) pos.get(e.id)!.pnl = e.pnl;
   // Paper: sizes from its state.
-  const ps = readJson("paper_state.json") as { closed: { id: string; size: number }[]; open: { id: string; size: number }[] } | null;
+  const ps = readJson("paper_state.json") as { closed: { id: string; size: number; pool: string }[]; open: { id: string; size: number; pool: string }[] } | null;
   const paperSize = new Map([...(ps?.closed ?? []), ...(ps?.open ?? [])].map((p) => [p.id, p.size]));
-  for (const e of paper.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "paper", coin: coinOf(e.id), name: e.name, size: paperSize.get(e.id) ?? 1, pnl: e.pnl, closedAt: e.t, reason: e.reason });
+  const paperPool = new Map([...(ps?.closed ?? []), ...(ps?.open ?? [])].map((p) => [p.id, p.pool]));
+  for (const e of paper.filter((e) => e.ev === "close")) pos.set(e.id, { id: e.id, source: "paper", variant: e.variant ?? e.id.split(":")[0], pool: paperPool.get(e.id), opened: Number(e.id.split(":")[2]), coin: coinOf(e.id), name: e.name, size: paperSize.get(e.id) ?? 1, pnl: e.pnl, closedAt: e.t, reason: e.reason });
   for (const p of pos.values()) if (!p.size) pos.delete(p.id);
 
   const checks = { cut: new Map<string, Check[]>(), exit: new Map<string, Check[]>(), close: new Map<string, Check[]>() };
@@ -104,6 +107,52 @@ function load() {
     }
   }
   return { pos, checks, picks, openSkipped };
+}
+
+/** Lines of a possibly huge file without loading it whole (positions.jsonl is ~300 MB on the laptop). */
+function* fileLines(f: string) {
+  const fd = openSync(f, "r");
+  const buf = Buffer.alloc(1 << 20);
+  const dec = new StringDecoder("utf8");
+  let rest = "";
+  try {
+    for (let n; (n = readSync(fd, buf, 0, buf.length, null)) > 0; ) {
+      const parts = (rest + dec.write(buf.subarray(0, n))).split("\n");
+      rest = parts.pop()!;
+      yield* parts;
+    }
+    if (rest) yield rest;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * PEERS (Pedro, 29 Sep): what other LPs made in the SAME pool, opening within ±3h of us, held ≥ 15 min (the harvest
+ * refresh keeps positions.jsonl current). The fairest benchmark there is: same coin, same hours, someone else's hands.
+ */
+const BOT = process.env.DEXTER_BOT_PUBKEY ?? "AACAmvvRmuAm5XuKJB9BUBYMjx3Rq6MQAsNQfn95nqj5";
+function peerMatch(pos: Map<string, Pos>) {
+  const f = path.join(DIR, "positions.jsonl");
+  const pools = new Set([...pos.values()].map((p) => p.pool).filter((x): x is string => !!x));
+  const byPool = new Map<string, { opened: number; hold: number; pnl: number }[]>();
+  if (existsSync(f) && pools.size)
+    for (const l of fileLines(f)) {
+      const m = l.match(/"pool":"(\w+)"/);
+      if (!m || !pools.has(m[1])) continue;
+      try {
+        const p = JSON.parse(l);
+        if (p.owner === BOT || !p.closed || p.dep_sol < 0.05 || p.hold_h < 0.25 || typeof p.pnl_pct !== "number") continue;
+        byPool.set(p.pool, [...(byPool.get(p.pool) ?? []), { opened: p.opened, hold: p.hold_h, pnl: p.pnl_pct }]);
+      } catch {}
+    }
+  const out: { p: Pos; ours: number; peers: number; n: number; ourHold: number; peerHold: number }[] = [];
+  for (const p of pos.values()) {
+    const m = (byPool.get(p.pool ?? "") ?? []).filter((x) => Math.abs(x.opened - p.opened) <= 3 * 3600);
+    if (m.length < 3) continue;
+    out.push({ p, ours: (p.pnl / p.size) * 100, peers: m.reduce((a, x) => a + x.pnl, 0) / m.length, n: m.length, ourHold: (p.closedAt - p.opened) / 3600, peerHold: median(m.map((x) => x.hold)) });
+  }
+  return out;
 }
 
 /** c per source: value at the check that cut − (1 + pnl/size), over positions closed by a conviction cut. */
@@ -253,6 +302,22 @@ export function decisionsReport(): { md: string; brief: string[]; json: Record<s
   }
   L.push("");
   json.age = ageRows;
+  // PEERS: our result vs other LPs in the same pool and hours, per variant (live + each paper brain).
+  const peers = peerMatch(pos);
+  L.push("## Peers: other LPs in the same pool, ±3h", "", "Mean P&L per position (% of size) vs the mean of other LPs who opened in that pool within 3h of us and held ≥15 min (harvest refreshed every 6h). Same coin, same hours: the gap is management and entry, not the market.", "");
+  L.push("| Variant | matched | ours | peers | gap | our median hold | peers' median hold |", "|---|---|---|---|---|---|---|");
+  const peerRows: Record<string, unknown>[] = [];
+  const groups = [...new Set(peers.map((x) => x.p.variant))].sort();
+  for (const g of groups) {
+    const xs = peers.filter((x) => x.p.variant === g);
+    const o = xs.reduce((a, x) => a + x.ours, 0) / xs.length;
+    const q = xs.reduce((a, x) => a + x.peers, 0) / xs.length;
+    peerRows.push({ variant: g, n: xs.length, ours: o, peers: q });
+    L.push(`| ${g} | ${xs.length} | ${sg(o)}% | ${sg(q)}% | ${sg(o - q)} pts | ${median(xs.map((x) => x.ourHold)).toFixed(1)}h | ${median(xs.map((x) => x.peerHold)).toFixed(1)}h |`);
+  }
+  if (!peers.length) L.push("| – | 0 | | | | | |");
+  L.push("");
+  json.peers = peerRows;
   L.push("Gains are vs what actually happened (0 at the bar in use, by construction for cut/close). A change is only worth a paper variant when the TEST interval clears zero; otherwise it's noise.");
 
   // Daily brief: the pick calibration, each bar's verdict, and the young-vs-established hold split.
@@ -269,6 +334,9 @@ export function decisionsReport(): { md: string; brief: string[]; json: Record<s
   const old = ageRows.filter((r) => r.age === "2–7d" || r.age === "7d+") as { holds: number; cutBetter: number }[];
   const frac = (rs: { holds: number; cutBetter: number }[]) => `${rs.reduce((a, r) => a + r.cutBetter, 0)}/${rs.reduce((a, r) => a + r.holds, 0)}`;
   brief.push(`lower-bin holds lost (cut-first better): coins <48h ${frac(young)} · ≥48h ${frac(old)}`);
+  const pr = (v: string) => (peerRows as { variant: string; n: number; ours: number; peers: number }[]).find((r) => r.variant === v);
+  const peerLine = ["live", "conviction", "burst", "conv7d"].map((v) => pr(v)).filter((r): r is { variant: string; n: number; ours: number; peers: number } => !!r).map((r) => `${r.variant} ${sg(r.ours)}% vs ${sg(r.peers)}% (n ${r.n})`);
+  if (peerLine.length) brief.push(`vs other LPs, same pool ±3h: ${peerLine.join(" · ")}`);
   return { md: L.join("\n") + "\n", brief, json };
 }
 

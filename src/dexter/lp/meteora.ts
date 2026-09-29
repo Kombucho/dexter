@@ -103,10 +103,11 @@ export interface PositionPnl {
   allTimeFees: unknown;
   feePerTvl24h: string | number;
 }
-export async function positionsPnl(poolAddress: string, user: string, status: "closed" | "open" = "closed") {
+/** `fresh`: bypass the cache (the harvest refresh needs today's positions, and must not fill the disk with them). */
+export async function positionsPnl(poolAddress: string, user: string, status: "closed" | "open" = "closed", fresh = false) {
   const out: PositionPnl[] = [];
   for (let page = 1; page <= 20; page++) {
-    const j = await get<{ positions: PositionPnl[]; hasNext: boolean }>(`/positions/${poolAddress}/pnl?user=${user}&status=${status}&page=${page}&page_size=100`, status === "closed" ? 7 * 86400 : 0);
+    const j = await get<{ positions: PositionPnl[]; hasNext: boolean }>(`/positions/${poolAddress}/pnl?user=${user}&status=${status}&page=${page}&page_size=100`, status === "closed" && !fresh ? 7 * 86400 : 0);
     out.push(...(j.positions ?? []));
     if (!j.hasNext) break;
   }
@@ -114,10 +115,10 @@ export async function positionsPnl(poolAddress: string, user: string, status: "c
 }
 
 export interface PortfolioPool { poolAddress: string; tokenX: string; tokenXMint: string; tokenYMint: string; binStep: string; baseFee: string; pnlSol: string; totalDepositSol: string; totalFeeSol: string; lastClosedAt: number }
-export async function portfolio(user: string, daysBack = 30) {
+export async function portfolio(user: string, daysBack = 30, fresh = false) {
   const out: PortfolioPool[] = [];
   for (let page = 1; page <= 20; page++) {
-    const j = await get<{ pools: PortfolioPool[]; hasNext: boolean }>(`/portfolio?user=${user}&days_back=${daysBack}&page=${page}&page_size=100`, 86400);
+    const j = await get<{ pools: PortfolioPool[]; hasNext: boolean }>(`/portfolio?user=${user}&days_back=${daysBack}&page=${page}&page_size=100`, fresh ? 0 : 86400);
     out.push(...(j.pools ?? []));
     if (!j.hasNext) break;
   }

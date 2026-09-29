@@ -12,6 +12,8 @@ const SERVICES = {
   paper: ["src/dexter/lp/paper.ts"],
   notify: ["src/dexter/lp/notify.ts"],
   harvest: ["src/dexter/lp/harvest.ts"],
+  // Peer data for the decision ledger: other LPs' recent positions, refreshed every 6h (lp/harvest.ts refresh).
+  peers: ["src/dexter/lp/harvest.ts", "refresh"],
   // LIVE: only runs when DEXTER_SERVICES names it; it still refuses to send unless LIVE=1 and data/lp/LIVE_ARMED
   // holds a date ≥ today (Pedro arms it for a week at a time, so it stops itself at the weekly review).
   runner: ["src/dexter/lp/live/runner.ts"],
