@@ -20,7 +20,7 @@ import type { Candle as KCandle } from "../../karma/sources/ta";
  *   rank     momentum + buzz: smart money, KOLs, GMGN hot level, visitors, signals, hot-search rank, pump.fun replies
  *   read     top candidates: Karma's indicators on 1m candles (RSI, EMA 9/21, MACD cross, VWAP distance, volume
  *            z-score, higher lows, drawdown from high), Token-2022 / mint / freeze traps (fail closed)
- *   decide   Jev: P(this trade reaches +TP1 before -SL within the time stop); ape at >= params.jev_min
+ *   decide   Jev: P(this trade reaches +TP1 before -SL within the time stop); ape when it beats break-even (sl / (tp1 + sl)) by params.jev_margin
  *   fill     PAPER: Jupiter quotes for the exact size both ways (price impact + pool fees included), plus a swap fee
  *   exits    every MARK_S on a fresh sell quote: SL; TP1 sells params.exits.tp1_sell (the initials), the rest trails
  *            params.exits.trail below its peak with the stop at breakeven; time stop; max hold; no route = rugged
@@ -58,23 +58,23 @@ export const DEFAULTS = {
   max_open: 5,
   scan_every_s: 45,
   candidates_per_scan: 2,
-  jev_min: 0.5,
+  jev_margin: 0.05,
   filters: { min_liq: 15000, min_mcap: 30000, max_mcap: 5_000_000, min_holders: 200, min_age_min: 10, max_top10: 0.35, max_bundler: 0.5, max_rug_ratio: 0.3, max_bot_rate: 0.75, min_change_5m: 0.03, max_change_5m: 1.5, min_buy_sell: 1.05 },
   chart: { max_rsi: 80, min_vol_z: 0.3 },
   exits: { sl: 0.2, tp1: 0.5, tp1_sell: 0.5, trail: 0.25, time_stop_min: 40, time_stop_min_gain: 0.1, max_hold_min: 180 },
   dip: {
-    min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005, jev_min: 0.5,
+    min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
     exits: { sl: 0.07, tp1: 0.1, tp1_sell: 0.5, trail: 0.06, time_stop_min: 360, time_stop_min_gain: 0.02, max_hold_min: 2880 },
   },
 };
 type Params = typeof DEFAULTS;
 /** What Claude may change, and within what range. Anything else it proposes is ignored. */
 const BOUNDS: Record<string, [number, number]> = {
-  size_sol: [0.1, 0.35], max_open: [2, 6], jev_min: [0.35, 0.75], candidates_per_scan: [1, 3],
+  size_sol: [0.1, 0.35], max_open: [2, 6], jev_margin: [0, 0.2], candidates_per_scan: [1, 3],
   "filters.min_liq": [5000, 100000], "filters.min_mcap": [10000, 500000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [2, 1440],
   "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.5], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.max_rsi": [55, 95], "chart.min_vol_z": [-1, 3],
-  "dip.near_support": [0.01, 0.1], "dip.near_ema50": [0.01, 0.08], "dip.max_rsi_1h": [30, 60], "dip.min_bounce_15m": [0, 0.03], "dip.jev_min": [0.35, 0.75],
+  "dip.near_support": [0.01, 0.1], "dip.near_ema50": [0.01, 0.08], "dip.max_rsi_1h": [30, 60], "dip.min_bounce_15m": [0, 0.03],
   "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], "exits.trail": [0.1, 0.5], "exits.time_stop_min": [10, 180], "exits.time_stop_min_gain": [0, 0.5], "exits.max_hold_min": [30, 720],
 };
 
@@ -101,6 +101,12 @@ const loadParams = (): Params => {
 const loadState = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { cash: START_SOL, open: [], closed: [], cooldown: {}, started: now(), reviewedAt: 0 });
 const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
 const num = (x: unknown) => (typeof x === "number" ? x : Number(x ?? NaN));
+/**
+ * The ape bar is BREAK-EVEN plus a margin, not a fixed 0.5 (29 Sep: Jev answered 0.14-0.21 to "+50% before -20%
+ * within 40 min", a question whose honest answer for a memecoin is usually 10-30%). With payoff +tp / -sl, a hit
+ * rate p breaks even at p = sl / (tp + sl); Jev must beat that by params.jev_margin.
+ */
+const apeBar = (ex: { sl: number; tp1: number }, margin: number) => ex.sl / (ex.tp1 + ex.sl) + margin;
 const pct = (x: number) => `${x >= 0 ? "+" : ""}${(100 * x).toFixed(1)}%`;
 
 // ---------- fills (Jupiter quotes: what that exact size gets right now) ----------
@@ -230,8 +236,9 @@ async function scan(st: State, p: Params) {
       reference: "Most trending memecoins give back their move within hours. Ape only when momentum, buzz and holder quality line up and the chart isn't already exhausted (RSI stretched, far above VWAP, first red after a vertical run). Dev sold out, heavy bundling, recycled Twitter accounts and a big gap to ATH after a dump are warning signs.",
     }, { ape: { type: "noul", instructions: `Will this trade reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}% within ${p.exits.time_stop_min} minutes?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
-    log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, score, facts, chart: c });
-    if (pJ === null || pJ < p.jev_min) {
+    const bar = apeBar(p.exits, p.jev_margin);
+    log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, bar: +bar.toFixed(3), score, facts, chart: c });
+    if (pJ === null || pJ < bar) {
       st.cooldown[t.address] = now() + 3600; // look again in an hour
       continue;
     }
@@ -285,8 +292,9 @@ async function dipScan(st: State, p: Params) {
       levels_1h: read, reference: "A dip worth buying holds its level with the trend intact and a bounce starting; a breakdown loses the level on volume. New lows, a falling EMA 20 under the EMA 50, and fading volume on the bounce argue against.",
     }, { buy: { type: "noul", instructions: `Will this reach +${Math.round(p.dip.exits.tp1 * 100)}% before -${Math.round(p.dip.exits.sl * 100)}%?` } }).catch(() => null);
     const pJ = j?.answers.buy?.noul ?? null;
-    log({ ev: "decide", mode: "dip", symbol: entry.symbol, mint, p: pJ, read });
-    if (pJ === null || pJ < p.dip.jev_min) {
+    const bar = apeBar(p.dip.exits, p.jev_margin);
+    log({ ev: "decide", mode: "dip", symbol: entry.symbol, mint, p: pJ, bar: +bar.toFixed(3), read });
+    if (pJ === null || pJ < bar) {
       st.cooldown[mint] = now() + 2 * 3600;
       continue;
     }
