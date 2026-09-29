@@ -49,6 +49,7 @@
     "lab:export-loading": "uv run -q --with scikit-learn --with pandas python src/dexter/lab/export_loading.py"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.129.0",
     "@browserbasehq/sdk": "^2.21.0",
     "@meteora-ag/dlmm": "^1.9.14",
     "@solana/kit": "^8.3.0",

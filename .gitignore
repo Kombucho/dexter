@@ -7,3 +7,4 @@ data/*.log
 data/lab/
 data/forward/
 data/lp/
+src/dexter/lab/__pycache__/

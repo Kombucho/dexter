@@ -13,7 +13,7 @@ fly auth whoami >/dev/null 2>&1 || { echo "run: fly auth login"; exit 1; }
 fly apps list --json | grep -q "\"$APP\"" || fly apps create "$APP"
 fly volumes list -a "$APP" --json | grep -q dexter_data || fly volumes create dexter_data -a "$APP" --region iad --size 1 --yes
 
-ALLOW='^(HELIUS_API_KEY|JEV_API_KEY|BROWSERBASE_API_KEY|BROWSERBASE_PROJECT_ID|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|DEXTER_OWNER_ADDRESS)='
+ALLOW='^(HELIUS_API_KEY|JEV_API_KEY|ANTHROPIC_API_KEY|BROWSERBASE_API_KEY|BROWSERBASE_PROJECT_ID|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|DEXTER_OWNER_ADDRESS)='
 { grep -E "$ALLOW" .env.local; [ -f "$HOME/.config/gmgn/.env" ] && printf 'GMGN_ENV=%s\n' "$(sed ':a;N;$!ba;s/\n/\\n/g' "$HOME/.config/gmgn/.env")"; } | fly secrets import -a "$APP" --stage
 fly deploy -a "$APP" --ha=false
 fly scale count 1 -a "$APP" --yes

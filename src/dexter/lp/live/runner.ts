@@ -5,7 +5,7 @@ import type { Keypair as KeypairT, PublicKey as PublicKeyT } from "@solana/web3.
 import { all as blAll } from "../blacklist";
 import { pool as poolInfo, type Pool } from "../meteora";
 import { investigate, poolFlows } from "../postmortem";
-import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool } from "../strategy";
+import { BAD_LOSS, BINS, costOf, crashCheck, MIN_HOLD_H, FEE_K, feeRate30m, hardExit, jevClose, pickPool, tokenTraps } from "../strategy";
 import { newTreasury, POLICY, positionSize, realize, riskCheck, settle, type Treasury } from "../treasury";
 import { plan as maintenancePlan } from "./maintain";
 import { openWide, planPosition, planWideSpot } from "./executor";
@@ -644,6 +644,11 @@ class Runner {
     const top = await topHolderBalances(pl.tokenXMint).catch(() => []);
     if (top.some((h) => h.owner === w)) return skip("insider_top10");
     if (creator && blGet(creator)?.level === "ban") return skip("creator_banned");
+    // Token safety (the old picker's veto, missing from the copy path until 29 Sep): Token-2022 fee/hook/delegate/
+    // pause traps, live mint or freeze authority. Unverified is never safe: an RPC failure skips too.
+    const traps = await tokenTraps(pl.tokenXMint).catch(() => null);
+    if (traps === null) return skip("token_unverified");
+    if (traps.length) return skip("token_traps", { traps });
     // Dump veto.
     const dump = await dump2h(pl.poolAddress, pl.tokenXMint).catch(() => null);
     // Copy quality (lp/copyquality.ts): is THIS position one of the wallet's genuine setups or a loop/scalp?

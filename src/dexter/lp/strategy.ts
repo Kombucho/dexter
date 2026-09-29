@@ -72,19 +72,36 @@ export function score(f: Features) {
  */
 const TRAP_EXTENSIONS = new Set(["transferFeeConfig", "transferHook", "permanentDelegate", "nonTransferable", "confidentialTransferMint", "pausableConfig"]);
 const trapCache = new Map<string, string[]>();
-export async function tokenTraps(mint: string): Promise<string[]> {
+type MintAccount = { value: { owner: string; data: { parsed?: { info?: { mintAuthority?: string | null; freezeAuthority?: string | null; extensions?: { extension: string; state?: { newerTransferFee?: { transferFeeBasisPoints?: number } } }[] } } } } | null };
+/**
+ * null = UNVERIFIED (both RPCs failed): callers must treat it as unsafe, never as "no traps". Until 29 Sep a failed
+ * read returned [] and was cached, so an RPC outage (Helius out of credits) marked every token safe for good.
+ */
+export async function tokenTraps(mint: string): Promise<string[] | null> {
   if (trapCache.has(mint)) return trapCache.get(mint)!;
-  const r = await rpc.call<{ value: { owner: string; data: { parsed?: { info?: { extensions?: { extension: string; state?: { newerTransferFee?: { transferFeeBasisPoints?: number } } }[] } } } } | null }>("getAccountInfo", [mint, { encoding: "jsonParsed" }]).catch(() => null);
-  const exts = r?.value?.data?.parsed?.info?.extensions ?? [];
+  const params = [mint, { encoding: "jsonParsed" }];
+  let r = await rpc.call<MintAccount>("getAccountInfo", params).catch(() => null);
+  if (!r)
+    r = await fetch(process.env.SOLANA_FALLBACK_RPC_URL || "https://api.mainnet-beta.solana.com", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAccountInfo", params }), signal: AbortSignal.timeout(10_000) })
+      .then(async (x) => (x.ok ? ((await x.json()) as { result?: MintAccount }).result ?? null : null))
+      .catch(() => null);
+  if (!r?.value?.data?.parsed?.info) return null; // unverified: not cached, the next call tries again
+  const info = r.value.data.parsed.info;
+  const exts = info?.extensions ?? [];
   const traps = exts
     .filter((e) => TRAP_EXTENSIONS.has(e.extension)) // even a 0% fee config can be raised by its authority
     .map((e) => (e.extension === "transferFeeConfig" ? `transferFee_${e.state?.newerTransferFee?.transferFeeBasisPoints ?? "?"}bps` : e.extension));
+  // Mint / freeze authority still live (29 Sep, from memecoin-claude's mandatory checks): someone can print supply or
+  // freeze holders' accounts. Both are revoked on a normal pump.fun / graduated memecoin.
+  if (info?.mintAuthority) traps.push("mintAuthority");
+  if (info?.freezeAuthority) traps.push("freezeAuthority");
   trapCache.set(mint, traps);
   return traps;
 }
 
 export async function rugVeto(mint: string): Promise<{ veto: boolean; stats: Record<string, unknown> }> {
   const traps = await tokenTraps(mint);
+  if (traps === null) return { veto: true, stats: { token_unverified: true } };
   if (traps.length) return { veto: true, stats: { token2022_traps: traps } };
   const g = await gmgnSnapshot(mint).catch(() => null);
   if (!g) return { veto: false, stats: { gmgn: "unavailable" } };

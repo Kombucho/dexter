@@ -19,6 +19,9 @@ const SERVICES = {
   runner: ["src/dexter/lp/live/runner.ts"],
   // Paper copier (lp/copy.ts): the same copy list with NO veto/screens, the control for the live copier.
   copypaper: ["src/dexter/lp/copy.ts"],
+  // Rising wallets (lp/rising.ts): human vs bot profiles from the harvest + Claude's daily strategy brief
+  // (data/lp/rising/YYYY-MM-DD.md), 06:00 UTC and on start when today's is missing. Needs ANTHROPIC_API_KEY.
+  rising: ["src/dexter/lp/rising.ts", "daemon"],
 };
 const wanted = (process.env.DEXTER_SERVICES ?? "paper,notify").split(",").map((s) => s.trim()).filter(Boolean);
 
