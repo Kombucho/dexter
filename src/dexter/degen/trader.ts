@@ -292,7 +292,9 @@ async function dipScan(st: State, p: Params) {
       high_100h: hi, from_high: price / hi - 1, low_100h: lo, from_low: price / lo - 1, ret_24h: price / closes.at(-25)! - 1, ret_96h: price / closes[Math.max(0, closes.length - 97)] - 1, bounce_15m: bounce, last5m_green: (m5.at(-1)?.c ?? 0) >= (m5.at(-1)?.o ?? Infinity),
     };
     entry.read = read;
-    const trendOk = e20 >= e50 * 0.98 || read.ret_96h > -0.1;
+    // Trend intact = EMA 20 holding the EMA 50 AND no crash today (29 Sep: PAID, -58% in 24h and 43% under its EMA 50,
+    // passed the old "OR up over 4 days" rule).
+    const trendOk = e20 >= e50 * 0.98 && read.ret_24h > -0.25;
     const atLevel = (read.dist_support !== null && read.dist_support <= p.dip.near_support) || Math.abs(read.dist_ema50) <= p.dip.near_ema50;
     const cooled = (read.rsi_1h ?? 100) <= p.dip.max_rsi_1h;
     const bouncing = bounce >= p.dip.min_bounce_15m && read.last5m_green;
