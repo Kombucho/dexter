@@ -277,6 +277,22 @@ export function transferCheck(closed: { wallet?: string; pnl?: number; size: num
   return fresh;
 }
 
+/** The shadow ledger (live_state.json): did Jev's P, and the dump veto, separate good copies from bad? */
+function shadowReport() {
+  const f = path.join(DIR, "live_state.json");
+  const zs = ((existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).shadow : null) ?? []) as { decision: string; p: number | null; theirRet?: number | null; closedAt?: number; expired?: boolean }[];
+  const done = zs.filter((z) => typeof z.theirRet === "number");
+  console.log(`shadow ledger: ${zs.length} decisions · ${done.length} resolved · ${zs.filter((z) => z.closedAt === undefined && !z.expired).length} pending · ${zs.filter((z) => z.expired).length} expired`);
+  const line = (label: string, xs: typeof done) => {
+    if (!xs.length) return console.log(`  ${label.padEnd(22)} n 0`);
+    const r = xs.map((z) => z.theirRet!);
+    console.log(`  ${label.padEnd(22)} n ${String(xs.length).padStart(3)} · their mean ${(100 * r.reduce((a, b) => a + b, 0) / r.length).toFixed(2)}% · median ${(100 * [...r].sort((a, b) => a - b)[Math.floor(r.length / 2)]).toFixed(2)}% · win ${((100 * r.filter((x) => x > 0).length) / r.length).toFixed(0)}%`);
+  };
+  for (const dcs of ["copied", "jev_yes_not_opened", "jev_no", "dump_veto"]) line(dcs, done.filter((z) => z.decision === dcs));
+  console.log("  by Jev P:");
+  for (const [lo, hi] of [[0, 0.3], [0.3, 0.4], [0.4, 0.5], [0.5, 0.6], [0.6, 1.01]]) line(`P ${lo}-${Math.min(hi, 1)}`, done.filter((z) => z.p !== null && z.p >= lo && z.p < hi));
+}
+
 function report() {
   const st = load();
   const eq = st.cash + st.open.reduce((a, q) => a + q.value + q.fees, 0);
@@ -292,6 +308,7 @@ function report() {
 async function main() {
   mkdirSync(DIR, { recursive: true });
   if (process.argv.includes("report")) return report();
+  if (process.argv.includes("shadow")) return shadowReport();
   if (process.argv.includes("rank")) return console.log(JSON.stringify(await rankWallets(process.env.POSITIONS ?? path.join(DIR, "positions.jsonl")), null, 1));
   const wallets = copyWallets();
   const st = load();

@@ -92,6 +92,7 @@ const COPY = {
   MAX_THEIR_TOKEN_SHARE: 0.5,
   DUMP_CHECK_S: 120,
   RANK_EVERY_S: 86_400,
+  SHADOW_MAX_H: 6, // a shadowed position still open after this long is closed out of the ledger as "expired"
   // JEV DECIDES (Pedro, 29 Sep: "now Jev's decision is: do I copy it?"): every copy that passes the hard screens goes
   // to Jev with the wallet's record, our record copying it, their position, the pool and the 2h dump read; copy only
   // at P(profitable after costs by their exit) ≥ JEV_MIN. Jev unreachable: the screens stand and the copy goes ahead.
@@ -145,7 +146,13 @@ interface LivePos {
   exitReason?: string;
   pnl?: number;
 }
-interface State { open: LivePos[]; closed: LivePos[]; lastTick: number; treasury: Treasury }
+/**
+ * SHADOW LEDGER (Pedro, 29 Sep: calibrate Jev's copy threshold from evidence): every Jev copy decision and every
+ * dump veto is recorded; the copied wallet is followed until its position closes, and its result is stored, copied
+ * or not. `tsx src/dexter/lp/copy.ts shadow` compares approved vs rejected vs vetoed and bins by Jev's P.
+ */
+export interface Shadow { t: number; wallet: string; pool: string; name: string; theirPos: string; decision: "copied" | "jev_no" | "dump_veto" | "jev_yes_not_opened"; p: number | null; tp: number | null; sl: number | null; dumpPctl: number | null; theirRet?: number | null; closedAt?: number; expired?: boolean }
+interface State { open: LivePos[]; closed: LivePos[]; lastTick: number; treasury: Treasury; shadow?: Shadow[] }
 
 const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: Math.floor(Date.now() / 1000), dry: DRY, ...e }) + "\n");
 const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
@@ -486,7 +493,9 @@ class Runner {
       if (existsSync(pos)) await rankWallets(pos).then((l) => log({ ev: "copy_rank", wallets: l.wallets.length, harvest_until: l.harvest_until })).catch((e) => log({ ev: "error", where: "copy_rank", msg: (e as Error).message.slice(0, 200) }));
     }
     // The list, plus the wallets we hold copies of (a wallet dropped from the list must still be followed out).
-    const wallets = [...new Set([...copyWallets(), ...st.open.flatMap((p) => (p.copy ? [p.copy.wallet] : []))])];
+    st.shadow ??= [];
+    const pending = st.shadow.filter((z) => z.closedAt === undefined && !z.expired);
+    const wallets = [...new Set([...copyWallets(), ...st.open.flatMap((p) => (p.copy ? [p.copy.wallet] : [])), ...pending.map((z) => z.wallet)])];
     const theirOpen = new Map<string, Set<string>>();
     const fresh: { w: string; pl: OpenPool; id: string }[] = [];
     for (const w of wallets) {
@@ -503,6 +512,20 @@ class Runner {
       theirOpen.set(w, ids);
     }
     this.copyPrimed = true;
+    // Shadow outcomes: their position closed → store what it made.
+    for (const z of pending) {
+      const ids = theirOpen.get(z.wallet);
+      if (!ids) continue;
+      if (ids.has(z.theirPos)) {
+        if (now - z.t > COPY.SHADOW_MAX_H * 3600) z.expired = true;
+        continue;
+      }
+      const d = await copyDetail(z.pool, z.wallet, "closed", z.theirPos).catch(() => null);
+      z.theirRet = d ? +(num(d.pnlSolPctChange) / 100).toFixed(4) : null;
+      z.closedAt = now;
+      log({ ev: "shadow_outcome", wallet: z.wallet, name: z.name, decision: z.decision, p: z.p, their_ret: z.theirRet, held_min: Math.round((now - z.t) / 60) });
+    }
+    if (st.shadow.length > 2000) st.shadow = st.shadow.slice(-2000);
     // TP / SL on our real P&L incl. fees (Meteora's portfolio for the bot: one call, per pool).
     if (st.open.some((p) => p.copy)) {
       const mine = DRY ? null : await openPools(this.pub.toBase58());
@@ -597,7 +620,12 @@ class Runner {
     if (creator && blGet(creator)?.level === "ban") return skip("creator_banned");
     // Dump veto.
     const dump = await dump2h(pl.poolAddress, pl.tokenXMint).catch(() => null);
-    if (dump && dump.pctl >= COPY.DUMP_VETO_PCTL) return skip("dump_veto", { dump_pctl: dump.pctl, dumped2h: dump.dumped2h });
+    const shadow = (decision: Shadow["decision"], p: number | null, tp: number | null, sl: number | null) =>
+      (st.shadow ??= []).push({ t: now, wallet: w, pool: pl.poolAddress, name: x.name, theirPos, decision, p, tp, sl, dumpPctl: dump?.pctl ?? null });
+    if (dump && dump.pctl >= COPY.DUMP_VETO_PCTL) {
+      shadow("dump_veto", null, null, null);
+      return skip("dump_veto", { dump_pctl: dump.pctl, dumped2h: dump.dumped2h });
+    }
     // Jev: do I copy it?
     const ours = st.closed.filter((q) => q.copy?.wallet === w);
     const jevState = {
@@ -618,7 +646,13 @@ class Runner {
     const tp = tpC && COPY.TP_CHOICES.includes(tpC) ? (tpC === "none" ? null : Number(tpC) / 100) : COPY.TP_DEFAULT;
     const sl = slC && COPY.SL_CHOICES.includes(slC) ? Number(slC) / 100 : COPY.SL_DEFAULT;
     log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cost: j?.usage?.cost ?? null });
-    if (pJev !== null && pJev < COPY.JEV_MIN) return skip("jev_no", { p: pJev });
+    if (pJev !== null && pJev < COPY.JEV_MIN) {
+      shadow("jev_no", pJev, tp, sl);
+      return skip("jev_no", { p: pJev });
+    }
+    // Approved: recorded now as "not opened"; flipped to "copied" once the position exists (a failed open stays).
+    shadow("jev_yes_not_opened", pJev, tp, sl);
+    const approved = st.shadow![st.shadow!.length - 1];
     // Their exact bins; the token side is whatever of that range sits above the active bin now.
     const lower = d.lowerBinId;
     const upper = d.upperBinId;
@@ -674,6 +708,7 @@ class Runner {
         why: { copy_of: w, lag_s: now - d.createdAt, their_sol: +theirSol.toFixed(3), dump_pctl: dump?.pctl ?? null, jev_p: pJev, tp, sl }, sigs: DRY ? [] : led.sigs,
       };
       st.open.push(p);
+      approved.decision = "copied";
       log({ ev: "open", id, name: x.name, pool: p.pool, position: p.position, size, mode: "copy", copy_of: w, tp, sl, jev_p: pJev, lag_s: now - d.createdAt, bins, token_share: +tokenShare.toFixed(2), their_sol: +theirSol.toFixed(3), locked: p.locked });
     } finally {
       if (this.trail?.length && st.open.length === n0) log({ ev: "open_failed_cost", name: x.name, sol: +(await this.chainSol(0, "open_failed")).toFixed(6) });
