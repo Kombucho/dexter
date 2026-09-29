@@ -23,6 +23,7 @@ import { tokenInfo } from "../../feeds/gmgn";
 import { jevAsk, topHolderBalances } from "../dossier";
 import { dump2h } from "../dump2h";
 import { copyQuality } from "../copyquality";
+import { send as notifySend } from "../notify";
 import { sumDeltas } from "./ledger";
 import { botPubkey, loadKeypair, ownerAddress } from "./wallet";
 
@@ -82,6 +83,16 @@ const MODE = process.env.LP_MODE === "conviction" ? "conviction" : process.env.L
  * pool's token while its LP was still open is banned (blacklist role copy_dumper) and our copy closes at once.
  * TRANSFER: after 5 copies, a wallet whose copies lose while its own positions don't is dropped (copy_dropped.json).
  */
+/**
+ * LP_SCAN_ONLY=1 (Pedro, 29 Sep: "live LP should become scan LPs: get notified if any worthy (no bot loopers or
+ * scammers) LPs on coins are opened; loads of fees means a good push up if liquidity is there"). Same watch, same
+ * screens, same copy-quality score and Jev read, but NOTHING is opened: a worthy LP (copy-quality top 40%, pool
+ * fees >= SCAN.MIN_FEE_30M of TVL per 30 min, TVL >= SCAN.MIN_TVL) becomes a Telegram alert and a line in
+ * data/degen/lp_signals.jsonl, which the degen trader reads as buzz. At most one alert per pool per SCAN.DEDUPE_H.
+ */
+const SCAN_ONLY = process.env.LP_SCAN_ONLY === "1";
+const SCAN = { MIN_CQ_FIFTH: 4, MIN_FEE_30M: 0.002, MIN_TVL: 20_000, DEDUPE_H: 2 };
+const scanSent = new Map<string, number>();
 const COPY = {
   POLL_MS: 20_000,
   FRESH_S: 600,
@@ -600,8 +611,8 @@ class Runner {
     }
     const dropped = transferCheck(st.closed.filter((p) => p.copy).map((p) => ({ wallet: p.copy!.wallet, pnl: p.pnl, size: p.size, theirPnlPct: p.copy!.theirPnlPct })));
     if (dropped.length) log({ ev: "copy_dropped", wallets: dropped });
-    // Opens.
-    if (existsSync(path.join(DIR, "PAUSE_OPENS"))) return;
+    // Opens (scan-only mode never opens, so the pause doesn't apply to it).
+    if (!SCAN_ONLY && existsSync(path.join(DIR, "PAUSE_OPENS"))) return;
     for (const c of fresh) {
       try {
         await this.openCopy(st, c.w, c.pl, c.id, now);
@@ -698,6 +709,20 @@ class Runner {
     const tp = tpC && COPY.TP_CHOICES.includes(tpC) ? (tpC === "none" ? null : Number(tpC) / 100) : COPY.TP_DEFAULT;
     const sl = COPY.SL_FIXED;
     log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, cost: j?.usage?.cost ?? null });
+    if (SCAN_ONLY) {
+      const fee30 = feeRate30m(x);
+      const worthy = !!cq && cq.fifth >= SCAN.MIN_CQ_FIFTH && fee30 >= SCAN.MIN_FEE_30M && x.tvl >= SCAN.MIN_TVL;
+      shadow(pJev !== null && pJev >= COPY.JEV_MIN ? "jev_yes_not_opened" : "jev_no", pJev, tp, sl);
+      log({ ev: "lp_scan", wallet: w, pool: pl.poolAddress, name: x.name, worthy, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, fee_30m: +fee30.toFixed(5), tvl: Math.round(x.tvl), p: pJev });
+      if (!worthy || now - (scanSent.get(pl.poolAddress) ?? 0) < SCAN.DEDUPE_H * 3600) return;
+      scanSent.set(pl.poolAddress, now);
+      const sig = { t: now, mint: pl.tokenXMint, symbol: pl.tokenX, pool: pl.poolAddress, wallet: w, their_sol: +theirSol.toFixed(2), bins: d.upperBinId - d.lowerBinId + 1, token_share: +theirTokenShare.toFixed(2), fee_30m: +fee30.toFixed(5), tvl: Math.round(x.tvl), mcap: x.token_x.market_cap ? Math.round(x.token_x.market_cap) : null, cq: cq!.score, cq_fifth: cq!.fifth, jev_p: pJev, dump_pctl: dump?.pctl ?? null };
+      const ddir = path.join(process.cwd(), "data", "degen");
+      mkdirSync(ddir, { recursive: true });
+      appendFileSync(path.join(ddir, "lp_signals.jsonl"), JSON.stringify(sig) + "\n");
+      await notifySend(`🟣 LP SIGNAL ${x.name}\n${w.slice(0, 6)} opened ${sig.their_sol} SOL · ${sig.bins} bins · ${Math.round(sig.token_share * 100)}% token\npool fees ${(fee30 * 100).toFixed(2)}%/30m of TVL · TVL $${Math.round(x.tvl / 1000)}k · mcap ${sig.mcap ? `$${Math.round(sig.mcap / 1000)}k` : "?"}\ncopy-quality ${cq!.score} (fifth ${cq!.fifth}/5) · Jev ${pJev?.toFixed(2) ?? "n/a"}${dump ? ` · 2h dump pctl ${dump.pctl}` : ""}\nhttps://gmgn.ai/sol/token/${pl.tokenXMint}`).catch(() => {});
+      return;
+    }
     if (pJev !== null && pJev < COPY.JEV_MIN) {
       shadow("jev_no", pJev, tp, sl);
       return skip("jev_no", { p: pJev });

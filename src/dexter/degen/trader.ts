@@ -5,7 +5,7 @@ import { hotSearches, kline, signals, trending, type Trending } from "../feeds/g
 import { jevAsk } from "../lp/dossier";
 import { send } from "../lp/notify";
 import { tokenTraps } from "../lp/strategy";
-import { drawdownFromHigh, emaSpread, higherLows, macdCross, rsi14, volumeZ, vwapDist } from "../../karma/quant/indicators";
+import { drawdownFromHigh, emaSeries, emaSpread, higherLows, macdCross, rsi14, swingLows, volumeZ, vwapDist } from "../../karma/quant/indicators";
 import type { Candle as KCandle } from "../../karma/sources/ta";
 
 /**
@@ -26,6 +26,12 @@ import type { Candle as KCandle } from "../../karma/sources/ta";
  *            params.exits.trail below its peak with the stop at breakeven; time stop; max hold; no route = rugged
  *   report   every open and close to Telegram; the tally to Pedro
  *   improve  every 10 closed trades Claude reviews them and tunes params within BOUNDS (logged, versioned, sent)
+ *   DIP      (Pedro, 29 Sep: "Dexter should also remember and be smart, look at STONK ... coins worth checking in on
+ *            price levels and see if buying dips"). A watchlist MEMORY (watchlist.json) of established coins: pinned
+ *            (STONK) or auto-added from trending when mcap >= dip.min_mcap, liquidity >= dip.min_liq, age >= 3 days.
+ *            Every DIP_EVERY_S a few of them get their levels from 1h candles (swing-low supports, EMA 20/50,
+ *            multi-day high, RSI); a dip = trend intact + price at support or the EMA 50 + RSI cooled + a 5m bounce
+ *            starting; Jev decides; own exits (tighter stop, smaller TP, longer holds). Telegram tag DIP.
  * State: data/degen/{state.json, log.jsonl, params.json, reviews/}. Go-live is never automatic.
  */
 const DIR = process.env.DEGEN_DIR ?? path.join(process.cwd(), "data", "degen");
@@ -41,6 +47,10 @@ const COOLDOWN_H = 6;
 const REVIEW_EVERY = 10;
 const PROFIT_GOAL = 10; // Pedro: "if we hit 10 profits we can move out" (a review, never an automatic go-live)
 const MODEL = process.env.DEGEN_REVIEW_MODEL ?? "claude-opus-5";
+const WATCH = path.join(DIR, "watchlist.json");
+const DIP_EVERY_S = 300;
+const DIP_PER_ROUND = 4;
+const PINNED: Record<string, string> = { "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx": "STONK" }; // Pedro's pins
 
 export const DEFAULTS = {
   version: 1,
@@ -52,6 +62,10 @@ export const DEFAULTS = {
   filters: { min_liq: 15000, min_mcap: 30000, max_mcap: 5_000_000, min_holders: 200, min_age_min: 10, max_top10: 0.35, max_bundler: 0.5, max_rug_ratio: 0.3, max_bot_rate: 0.75, min_change_5m: 0.03, max_change_5m: 1.5, min_buy_sell: 1.05 },
   chart: { max_rsi: 80, min_vol_z: 0.3 },
   exits: { sl: 0.2, tp1: 0.5, tp1_sell: 0.5, trail: 0.25, time_stop_min: 40, time_stop_min_gain: 0.1, max_hold_min: 180 },
+  dip: {
+    min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005, jev_min: 0.5,
+    exits: { sl: 0.07, tp1: 0.1, tp1_sell: 0.5, trail: 0.06, time_stop_min: 360, time_stop_min_gain: 0.02, max_hold_min: 2880 },
+  },
 };
 type Params = typeof DEFAULTS;
 /** What Claude may change, and within what range. Anything else it proposes is ignored. */
@@ -60,18 +74,30 @@ const BOUNDS: Record<string, [number, number]> = {
   "filters.min_liq": [5000, 100000], "filters.min_mcap": [10000, 500000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [2, 1440],
   "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.5], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.max_rsi": [55, 95], "chart.min_vol_z": [-1, 3],
+  "dip.near_support": [0.01, 0.1], "dip.near_ema50": [0.01, 0.08], "dip.max_rsi_1h": [30, 60], "dip.min_bounce_15m": [0, 0.03], "dip.jev_min": [0.35, 0.75],
   "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], "exits.trail": [0.1, 0.5], "exits.time_stop_min": [10, 180], "exits.time_stop_min_gain": [0, 0.5], "exits.max_hold_min": [30, 720],
 };
 
 type Pos = {
   id: string; mint: string; symbol: string; opened: number; size: number; cost: number; raw: string; rawLeft: string; realized: number; tp1Done: boolean; peakLeft: number;
   lastValue: number; lastRet: number; noRoute: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
+  mode?: "ape" | "dip";
 };
-type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean };
+type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
+type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number };
+const loadWatch = (): Record<string, Watch> => {
+  const w: Record<string, Watch> = existsSync(WATCH) ? JSON.parse(readFileSync(WATCH, "utf8")) : {};
+  for (const [m, sym] of Object.entries(PINNED)) w[m] ??= { symbol: sym, added: now(), source: "pin" };
+  return w;
+};
 
 const now = () => Math.floor(Date.now() / 1000);
 const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: now(), ...e }) + "\n");
-const loadParams = (): Params => (existsSync(PARAMS) ? { ...DEFAULTS, ...JSON.parse(readFileSync(PARAMS, "utf8")) } : structuredClone(DEFAULTS));
+const loadParams = (): Params => {
+  if (!existsSync(PARAMS)) return structuredClone(DEFAULTS);
+  const f = JSON.parse(readFileSync(PARAMS, "utf8")) as Partial<Params>;
+  return { ...DEFAULTS, ...f, filters: { ...DEFAULTS.filters, ...f.filters }, chart: { ...DEFAULTS.chart, ...f.chart }, exits: { ...DEFAULTS.exits, ...f.exits }, dip: { ...DEFAULTS.dip, ...f.dip, exits: { ...DEFAULTS.dip.exits, ...f.dip?.exits } } };
+};
 const loadState = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { cash: START_SOL, open: [], closed: [], cooldown: {}, started: now(), reviewedAt: 0 });
 const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
 const num = (x: unknown) => (typeof x === "number" ? x : Number(x ?? NaN));
@@ -125,7 +151,19 @@ function filterReason(t: Trending, p: Params): string | null {
   if (bs < f.min_buy_sell) return "sellers_win";
   return null;
 }
-const buzzScore = (t: Trending, hot: Map<string, number>, sig: Map<string, number>) =>
+/** Worthy LPs opened in the last 2h (the LP scanner, lp/live/runner.ts LP_SCAN_ONLY): mint → count. */
+function lpSignals(): Map<string, number> {
+  const f = path.join(DIR, "lp_signals.jsonl");
+  const m = new Map<string, number>();
+  if (!existsSync(f)) return m;
+  for (const l of readFileSync(f, "utf8").trim().split("\n").slice(-300)) {
+    const e = JSON.parse(l) as { t: number; mint: string };
+    if (e.t >= now() - 7200) m.set(e.mint, (m.get(e.mint) ?? 0) + 1);
+  }
+  return m;
+}
+const buzzScore = (t: Trending, hot: Map<string, number>, sig: Map<string, number>, lp: Map<string, number> = new Map()) =>
+  Math.min(4, 2 * (lp.get(t.address) ?? 0)) +
   Math.log1p(num(t.smart_degen_count) || 0) * 2 + Math.log1p(num(t.renowned_count) || 0) * 2 + (num(t.hot_level) || 0) + Math.log1p(num(t.visiting_count) || 0) * 0.5 +
   Math.min(3, sig.get(t.address) ?? 0) + (hot.has(t.address) ? 3 - Math.min(2, hot.get(t.address)! / 10) : 0) + (t.twitter_username ? 0.5 : 0);
 
@@ -145,6 +183,7 @@ async function scan(st: State, p: Params) {
   const [t1, t5, sig, hot] = await Promise.all([trending("1m", 100).catch(() => []), trending("5m", 100).catch(() => []), signals().catch(() => []), hotSearches().catch(() => [])]);
   const hotR = hotRank(hot);
   const sigC = signalCount(sig);
+  const lpS = lpSignals();
   const seen = new Map<string, Trending>();
   for (const t of [...t1, ...t5]) if (!seen.has(t.address)) seen.set(t.address, t);
   const held = new Set(st.open.map((q) => q.mint));
@@ -157,7 +196,7 @@ async function scan(st: State, p: Params) {
       rejects[r] = (rejects[r] ?? 0) + 1;
       continue;
     }
-    pass.push({ t, score: buzzScore(t, hotR, sigC) + Math.min(3, num(t.price_change_percent5m) / 20) });
+    pass.push({ t, score: buzzScore(t, hotR, sigC, lpS) + Math.min(3, num(t.price_change_percent5m) / 20) });
   }
   pass.sort((a, b) => b.score - a.score);
   log({ ev: "scan", tokens: seen.size, pass: pass.length, rejects });
@@ -181,6 +220,7 @@ async function scan(st: State, p: Params) {
       symbol: t.symbol, age_min: Math.round((now() - num(t.open_timestamp || t.creation_timestamp)) / 60), mcap_usd: Math.round(num(t.market_cap)), liquidity_usd: Math.round(num(t.liquidity)), launchpad: t.launchpad_platform, graduated_pool: t.exchange,
       change: { m1: num(t.price_change_percent1m) / 100, m5: num(t.price_change_percent5m) / 100, h1: num(t.price_change_percent1h) / 100 }, volume_usd: Math.round(num(t.volume)), buys: num(t.buys), sells: num(t.sells),
       holders: num(t.holder_count), top10: num(t.top_10_holder_rate), bundler_rate: num(t.bundler_rate), rug_ratio: num(t.rug_ratio), bot_rate: num(t.bot_degen_rate), snipers: num(t.sniper_count), dev_sold_out: t.creator_close,
+      worthy_lps_opened_2h: lpS.get(t.address) ?? 0,
       smart_money_holders: num(t.smart_degen_count), kol_holders: num(t.renowned_count), gmgn_hot_level: num(t.hot_level), visitors: num(t.visiting_count), gmgn_signals: sigC.get(t.address) ?? 0, hot_search_rank: hotR.get(t.address) ?? null,
       has_twitter: !!t.twitter_username, twitter_reused_by_tokens: num(t.twitter_dup), ath_mcap: Math.round(num(t.history_highest_market_cap)), pump_fun: pb,
     };
@@ -199,23 +239,87 @@ async function scan(st: State, p: Params) {
   }
 }
 
-async function open(st: State, p: Params, t: Trending, why: Record<string, unknown>) {
+// ---------- DIP: the watchlist memory and its levels ----------
+async function dipScan(st: State, p: Params) {
+  const w = loadWatch();
+  // Memory grows from trending: established coins (big, liquid, >= 3 days old).
+  const big = await trending("1h", 100, ["--min-marketcap", String(p.dip.min_mcap), "--min-liquidity", String(p.dip.min_liq)]).catch(() => []);
+  for (const t of big) {
+    const age = (now() - num(t.open_timestamp || t.creation_timestamp)) / 86400;
+    if (age >= 3 && !w[t.address] && num(t.renounced_mint) === 1 && num(t.renounced_freeze_account) === 1) w[t.address] = { symbol: t.symbol, added: now(), source: "auto" };
+  }
+  const due = Object.entries(w).sort((a, b) => (a[1].lastRead ?? 0) - (b[1].lastRead ?? 0)).slice(0, DIP_PER_ROUND);
+  for (const [mint, entry] of due) {
+    entry.lastRead = now();
+    if (st.open.some((q) => q.mint === mint) || (st.cooldown[mint] ?? 0) > now()) continue;
+    const to = now();
+    const toC = (ks: Awaited<ReturnType<typeof kline>>) => ks.map((k) => ({ t: Math.floor(k.time > 1e12 ? k.time / 1000 : k.time), o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume })).filter((k) => k.c > 0).sort((a, b) => a.t - b.t) as KCandle[];
+    const h1 = toC(await kline(mint, "1h", to - 100 * 3600, to).catch(() => []));
+    if (h1.length < 60) continue;
+    const m5 = toC(await kline(mint, "5m", to - 100 * 300, to).catch(() => []));
+    const closes = h1.map((k) => k.c);
+    const price = m5.at(-1)?.c ?? closes.at(-1)!;
+    const e20 = emaSeries(closes, 20).at(-1)!;
+    const e50 = emaSeries(closes, 50).at(-1)!;
+    const supports = swingLows(h1, 3).map((s) => s.low).filter((x) => x < price);
+    const support = supports.length ? Math.max(...supports) : null;
+    const hi = Math.max(...h1.map((k) => k.h));
+    const lo = Math.min(...h1.map((k) => k.l));
+    const bounce = m5.length > 3 ? price / m5.at(-4)!.c - 1 : 0;
+    const read = {
+      price, ema20: e20, ema50: e50, rsi_1h: rsi14(closes), support, dist_support: support ? price / support - 1 : null, dist_ema50: price / e50 - 1,
+      high_100h: hi, from_high: price / hi - 1, low_100h: lo, from_low: price / lo - 1, ret_24h: price / closes.at(-25)! - 1, ret_96h: price / closes[Math.max(0, closes.length - 97)] - 1, bounce_15m: bounce, last5m_green: (m5.at(-1)?.c ?? 0) >= (m5.at(-1)?.o ?? Infinity),
+    };
+    entry.read = read;
+    const trendOk = e20 >= e50 * 0.98 || read.ret_96h > -0.1;
+    const atLevel = (read.dist_support !== null && read.dist_support <= p.dip.near_support) || Math.abs(read.dist_ema50) <= p.dip.near_ema50;
+    const cooled = (read.rsi_1h ?? 100) <= p.dip.max_rsi_1h;
+    const bouncing = bounce >= p.dip.min_bounce_15m && read.last5m_green;
+    const knife = read.from_low < 0.01; // printing new lows: not a dip, a knife
+    log({ ev: "dip_read", symbol: entry.symbol, mint, trendOk, atLevel, cooled, bouncing, knife, read });
+    if (!(trendOk && atLevel && cooled && bouncing && !knife)) continue;
+    const traps = await tokenTraps(mint).catch(() => null);
+    if (traps === null || traps.length) continue;
+    const j = await jevAsk("Dexter dip buy", {
+      question: `Dexter watches established Solana memecoins and buys dips at price levels. ${entry.symbol} pulled back to a level; should it buy the dip NOW? Exits: +${Math.round(p.dip.exits.tp1 * 100)}% takes half, the rest trails ${Math.round(p.dip.exits.trail * 100)}%, stop -${Math.round(p.dip.exits.sl * 100)}%.`,
+      levels_1h: read, reference: "A dip worth buying holds its level with the trend intact and a bounce starting; a breakdown loses the level on volume. New lows, a falling EMA 20 under the EMA 50, and fading volume on the bounce argue against.",
+    }, { buy: { type: "noul", instructions: `Will this reach +${Math.round(p.dip.exits.tp1 * 100)}% before -${Math.round(p.dip.exits.sl * 100)}%?` } }).catch(() => null);
+    const pJ = j?.answers.buy?.noul ?? null;
+    log({ ev: "decide", mode: "dip", symbol: entry.symbol, mint, p: pJ, read });
+    if (pJ === null || pJ < p.dip.jev_min) {
+      st.cooldown[mint] = now() + 2 * 3600;
+      continue;
+    }
+    await open(st, p, { address: mint, symbol: entry.symbol, price, market_cap: NaN } as unknown as Trending, { p: pJ, read }, "dip");
+  }
+  writeFileSync(WATCH, JSON.stringify(w, null, 1));
+}
+
+async function open(st: State, p: Params, t: Trending, why: Record<string, unknown>, mode: "ape" | "dip" = "ape") {
   const lamports = BigInt(Math.floor(p.size_sol * 1e9));
   const q = await quote(WSOL, t.address, lamports.toString());
   if (!q || q.out <= 0n) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_buy_route" });
   if (q.impact > 0.05) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "price_impact", impact: q.impact });
   const cost = p.size_sol + SWAP_FEE_SOL;
-  const pos: Pos = { id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: q.out.toString(), rawLeft: q.out.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version };
+  const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: q.out.toString(), rawLeft: q.out.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version };
   st.cash -= cost;
   st.open.push(pos);
   st.cooldown[t.address] = now() + COOLDOWN_H * 3600;
-  log({ ev: "open", id: pos.id, symbol: t.symbol, mint: t.address, size: p.size_sol, p: why.p, impact: q.impact, mcap: num(t.market_cap) });
+  log({ ev: "open", mode, id: pos.id, symbol: t.symbol, mint: t.address, size: p.size_sol, p: why.p, impact: q.impact, mcap: num(t.market_cap) });
+  if (mode === "dip") {
+    const r = why.read as { price: number; support: number | null; rsi_1h: number | null; from_high: number; dist_support: number | null };
+    const ex = p.dip.exits;
+    return send(`🔵 DIP BUY ${t.symbol} · ${p.size_sol} SOL (paper)
+${pct(r.from_high)} from the 100h high · ${r.dist_support === null ? "no support below" : `${pct(r.dist_support)} above support`} · RSI 1h ${r.rsi_1h?.toFixed(0)}
+Jev ${(why.p as number).toFixed(2)} · TP1 ${pct(ex.tp1)} (sell ${Math.round(ex.tp1_sell * 100)}%) · SL -${Math.round(ex.sl * 100)}% · trail ${Math.round(ex.trail * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
+  }
   const f = why.facts as { mcap_usd: number; smart_money_holders: number; kol_holders: number; change: { m5: number } };
   await send(`🟢 APE ${t.symbol} · ${p.size_sol} SOL (paper)\nmcap $${Math.round(f.mcap_usd / 1000)}k · 5m ${pct(f.change.m5)} · smart ${f.smart_money_holders} · KOL ${f.kol_holders}\nJev ${(why.p as number).toFixed(2)} · TP1 ${pct(p.exits.tp1)} (sell ${Math.round(p.exits.tp1_sell * 100)}%) · SL -${Math.round(p.exits.sl * 100)}% · trail ${Math.round(p.exits.trail * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
 }
 
-async function mark(st: State, p: Params) {
+async function mark(st: State, p0: Params) {
   for (const q of [...st.open]) {
+    const p = { ...p0, exits: q.mode === "dip" ? p0.dip.exits : p0.exits };
     const left = BigInt(q.rawLeft);
     const v = await sellValue(q.mint, left);
     if (!v) {
@@ -278,8 +382,15 @@ async function close(st: State, q: Pos, value: number, reason: string) {
   const wins = st.closed.filter((x) => (x.pnl ?? 0) > 0).length;
   const net = st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0);
   const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
-  log({ ev: "close", id: q.id, symbol: q.symbol, reason, pnl: q.pnl, ret: q.ret, held_min: Math.round((q.closed - q.opened) / 60), wins, trades: st.closed.length });
-  await send(`${(q.pnl ?? 0) > 0 ? "✅" : "🔴"} CLOSE ${q.symbol} · ${reason} · ${pct(q.ret ?? 0)} (${(q.pnl ?? 0) >= 0 ? "+" : ""}${(q.pnl ?? 0).toFixed(3)} SOL) · ${Math.round((q.closed - q.opened) / 60)}m\nTally: ${st.closed.length} trades · ${wins} profitable · net ${net >= 0 ? "+" : ""}${net.toFixed(3)} SOL · equity ≈${equity.toFixed(3)} SOL (start ${START_SOL})`);
+  if (q.mode !== "dip" && (q.pnl ?? 0) > 0) {
+    const w = loadWatch();
+    if (!w[q.mint]) {
+      w[q.mint] = { symbol: q.symbol, added: now(), source: "traded" };
+      writeFileSync(WATCH, JSON.stringify(w, null, 1));
+    }
+  }
+  log({ ev: "close", mode: q.mode ?? "ape", id: q.id, symbol: q.symbol, reason, pnl: q.pnl, ret: q.ret, held_min: Math.round((q.closed - q.opened) / 60), wins, trades: st.closed.length });
+  await send(`${(q.pnl ?? 0) > 0 ? "✅" : "🔴"} CLOSE${q.mode === "dip" ? " DIP" : ""} ${q.symbol} · ${reason} · ${pct(q.ret ?? 0)} (${(q.pnl ?? 0) >= 0 ? "+" : ""}${(q.pnl ?? 0).toFixed(3)} SOL) · ${Math.round((q.closed - q.opened) / 60)}m\nTally: ${st.closed.length} trades · ${wins} profitable · net ${net >= 0 ? "+" : ""}${net.toFixed(3)} SOL · equity ≈${equity.toFixed(3)} SOL (start ${START_SOL})`);
 }
 
 // ---------- Claude: every 10 closed trades ----------
@@ -349,6 +460,10 @@ async function main() {
       if (Date.now() - lastScan >= p.scan_every_s * 1000) {
         lastScan = Date.now();
         await scan(st, p);
+      }
+      if (now() - (st.lastDip ?? 0) >= DIP_EVERY_S && st.open.length < p.max_open && st.cash >= p.size_sol + 2 * SWAP_FEE_SOL) {
+        st.lastDip = now();
+        await dipScan(st, p).catch((e) => log({ ev: "error", where: "dip", msg: (e as Error).message.slice(0, 300) }));
       }
       if (st.closed.length >= st.reviewedAt + REVIEW_EVERY) {
         st.reviewedAt = st.closed.length;

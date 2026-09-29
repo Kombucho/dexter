@@ -21,6 +21,9 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   # equity each, up to 6 open; exits when they exit (2h cap). Screens: insiders, pool-sized wallets, token-exit
   # deposits, banned wallets, the 2h dump veto. Copy dumpers are banned (blacklist role copy_dumper).
   LP_MODE = "copy"
+  # SCAN LPs (Pedro, 29 Sep): the copy watch alerts on worthy LPs (Telegram + data/degen/lp_signals.jsonl for the
+  # degen trader) and never opens a position.
+  LP_SCAN_ONLY = "1"
   LP_POSITION_SHARE = "0.1"
   LP_MAX_OPEN = "6"
   COPY_MAX_HOLD_H = "2"
