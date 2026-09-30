@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { hotSearches, kline, signals, trending, type Trending } from "../feeds/gmgn";
+import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from "../feeds/gmgn";
 import { jevAsk } from "../lp/dossier";
 import { send } from "../lp/notify";
 import { tokenTraps } from "../lp/strategy";
@@ -197,8 +197,58 @@ function lpSignals(): Map<string, number> {
   }
   return m;
 }
-const buzzScore = (t: Trending, hot: Map<string, number>, sig: Map<string, number>, lp: Map<string, number> = new Map()) =>
-  Math.min(4, 2 * (lp.get(t.address) ?? 0)) +
+/**
+ * Copy signals (Pedro, 30 Sep: "copy seems to have nice signals, use it for dexter as coins to check and more data to
+ * Jev"): fresh positions opened by the listed LP wallets (lp/copy.ts writes copy_signals.jsonl), last 2h, per mint,
+ * with each wallet's record from the paper copier (how copying it went: n, win rate, mean return).
+ */
+type CopySig = { symbol: string; wallets: string[]; last: number };
+function copySignals(): Map<string, CopySig> {
+  const f = path.join(DIR, "copy_signals.jsonl");
+  const m = new Map<string, CopySig>();
+  if (!existsSync(f)) return m;
+  for (const l of readFileSync(f, "utf8").trim().split("\n").slice(-500)) {
+    if (!l) continue;
+    const e = JSON.parse(l) as { t: number; mint: string; symbol: string; wallet: string };
+    if (e.t < now() - 7200) continue;
+    const c = m.get(e.mint) ?? { symbol: e.symbol, wallets: [], last: 0 };
+    if (!c.wallets.includes(e.wallet)) c.wallets.push(e.wallet);
+    c.last = Math.max(c.last, e.t);
+    m.set(e.mint, c);
+  }
+  return m;
+}
+function copyRecords(): Map<string, { copies: number; win_rate: number; mean_ret: number }> {
+  const f = path.join(process.cwd(), "data", "lp", "copy_state.json");
+  const out = new Map<string, { copies: number; win_rate: number; mean_ret: number }>();
+  if (!existsSync(f)) return out;
+  const by = new Map<string, number[]>();
+  for (const q of (JSON.parse(readFileSync(f, "utf8")) as { closed: { wallet: string; pnl?: number; size: number }[] }).closed ?? [])
+    (by.get(q.wallet) ?? by.set(q.wallet, []).get(q.wallet)!).push((q.pnl ?? 0) / q.size);
+  for (const [w, r] of by) out.set(w, { copies: r.length, win_rate: +(r.filter((x) => x > 0).length / r.length).toFixed(2), mean_ret: +(r.reduce((a, b) => a + b, 0) / r.length).toFixed(3) });
+  return out;
+}
+/** A copy-signal coin that isn't on the trending lists, shaped like a trending row from GMGN token info. */
+export async function asTrending(mint: string, symbol: string): Promise<Trending | null> {
+  const i = await tokenInfo(mint).catch(() => null);
+  if (!i) return null;
+  const pr = (i.price ?? {}) as Record<string, string | number>;
+  const st = i.stat ?? {};
+  const price = num(pr.price);
+  const supply = num(i.circulating_supply) || num(i.total_supply);
+  return {
+    address: mint, symbol, price, market_cap: price * supply, liquidity: num((i as Record<string, unknown>).liquidity), holder_count: num(i.holder_count),
+    open_timestamp: num((i as Record<string, unknown>).open_timestamp) || num(i.creation_timestamp), launchpad_platform: i.launchpad_platform ?? null,
+    top_10_holder_rate: num(st.top_10_holder_rate), bundler_rate: num(st.top_bundler_trader_percentage), bot_degen_rate: num(st.bot_degen_rate),
+    price_change_percent5m: num(pr.price_5m) > 0 ? (price / num(pr.price_5m) - 1) * 100 : 0, buys: num(pr.buys_1h), sells: num(pr.sells_1h),
+    history_highest_market_cap: num(i.ath_price) * supply, hot_level: num(pr.hot_level), visiting_count: num((i as Record<string, unknown>).visiting_count),
+    // Mint/freeze authority and Token-2022 traps are checked on-chain by tokenTraps before any buy; GMGN's rug ratio
+    // isn't in token info, so a copy-signal coin is judged on the rest.
+    renounced_mint: 1, renounced_freeze_account: 1, rug_ratio: null, source: "copy_signal",
+  } as unknown as Trending;
+}
+const buzzScore = (t: Trending, hot: Map<string, number>, sig: Map<string, number>, lp: Map<string, number> = new Map(), cp: Map<string, CopySig> = new Map()) =>
+  Math.min(4, 2 * (lp.get(t.address) ?? 0)) + Math.min(4, 2 * (cp.get(t.address)?.wallets.length ?? 0)) +
   Math.log1p(num(t.smart_degen_count) || 0) * 2 + Math.log1p(num(t.renowned_count) || 0) * 2 + (num(t.hot_level) || 0) + Math.log1p(num(t.visiting_count) || 0) * 0.5 +
   Math.min(3, sig.get(t.address) ?? 0) + (hot.has(t.address) ? 3 - Math.min(2, hot.get(t.address)! / 10) : 0) + (t.twitter_username ? 0.5 : 0);
 
@@ -251,6 +301,16 @@ async function scan(st: State, p: Params) {
   // (e/acc 0.02 on 1m, 0.34 on 1h). A coin only on the 5m list falls back to that list's value.
   for (const t of [...t1, ...t5]) if (!seen.has(t.address)) seen.set(t.address, t);
   const held = new Set(st.open.map((q) => q.mint));
+  // Copy-signal coins join the candidates even when they aren't trending (at most 4 GMGN lookups a scan).
+  const cpS = copySignals();
+  const cpRec = copyRecords();
+  let looked = 0;
+  for (const [mint, c] of [...cpS].sort((a, b) => b[1].last - a[1].last)) {
+    if (seen.has(mint) || held.has(mint) || (st.cooldown[mint] ?? 0) > now() || looked >= 4) continue;
+    looked++;
+    const t = await asTrending(mint, c.symbol);
+    if (t) seen.set(mint, t);
+  }
   const pass: { t: Trending; score: number }[] = [];
   const rejects: Record<string, number> = {};
   for (const t of seen.values()) {
@@ -260,7 +320,7 @@ async function scan(st: State, p: Params) {
       rejects[r] = (rejects[r] ?? 0) + 1;
       continue;
     }
-    pass.push({ t, score: buzzScore(t, hotR, sigC, lpS) }); // no bonus for the 5m pump: that ranked the tops first
+    pass.push({ t, score: buzzScore(t, hotR, sigC, lpS, cpS) }); // no bonus for the 5m pump: that ranked the tops first
   }
   pass.sort((a, b) => b.score - a.score);
   log({ ev: "scan", tokens: seen.size, pass: pass.length, rejects });
@@ -295,6 +355,8 @@ async function scan(st: State, p: Params) {
       change: { m1: num(t.price_change_percent1m) / 100, m5: num(t.price_change_percent5m) / 100, h1: num(t.price_change_percent1h) / 100 }, volume_usd: Math.round(num(t.volume)), buys: num(t.buys), sells: num(t.sells),
       holders: num(t.holder_count), top10: num(t.top_10_holder_rate), bundler_rate: num(t.bundler_rate), rug_ratio: num(t.rug_ratio), bot_rate: num(t.bot_degen_rate), snipers: num(t.sniper_count), dev_sold_out: t.creator_close,
       worthy_lps_opened_2h: lpS.get(t.address) ?? 0,
+      copy_wallets_opened_2h: (cpS.get(t.address)?.wallets ?? []).map((w) => ({ wallet: w.slice(0, 6), our_copies_of_it: cpRec.get(w) ?? null })),
+      found_via: t.source === "copy_signal" ? "copy wallets (not trending)" : "gmgn trending",
       smart_money_holders: num(t.smart_degen_count), kol_holders: num(t.renowned_count), gmgn_hot_level: num(t.hot_level), visitors: num(t.visiting_count), gmgn_signals: sigC.get(t.address) ?? 0, hot_search_rank: hotR.get(t.address) ?? null,
       has_twitter: !!t.twitter_username, twitter_reused_by_tokens: num(t.twitter_dup), ath_mcap: Math.round(num(t.history_highest_market_cap)), pump_fun: pb,
     };
@@ -304,7 +366,7 @@ async function scan(st: State, p: Params) {
       question: "Dexter is a fast memecoin spot trader (paper). It only buys hot coins on a PULLBACK: the coin ran, then cooled back to its Bollinger midline on the 15m chart (RSI 30-55, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
       exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
       setup: { timeframe: c.tf, pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), vs_midline: c.bb_mid_dist, rsi14: c.rsi14, pullback_low: c.pullback_low_dist, stop: -c.stop_pct, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
-      reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it.",
+      reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it. Listed LP wallets opening positions here (copy_wallets_opened_2h) are a buy-side signal, stronger when our past copies of those wallets won.",
     }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before breaking below its pullback low (stop -${Math.round(c.stop_pct * 100)}%)?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
     const bar = p.ape_bar;
