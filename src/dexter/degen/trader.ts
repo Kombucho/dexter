@@ -73,10 +73,10 @@ export const DEFAULTS = {
   // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
   // band" (then: "RSI 55 or less is fine if the coin is vetted and the mid-band is good"). Buy the pullback, never the top: RSI 30-55, Bollinger %B mid-band, 10%+ off the recent high and ATH.
   chart: { min_rsi: 30, max_rsi: 55, min_pctb: 0.2, max_pctb: 0.65, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
-  exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.3, time_stop_min: 30, time_stop_min_gain: 0.05, max_hold_min: 180 },
+  exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.3 },
   dip: {
     min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
-    exits: { sl: 0.07, tp1: 0.1, tp1_sell: 0.5, trail: 0.06, time_stop_min: 360, time_stop_min_gain: 0.02, max_hold_min: 2880 },
+    exits: { sl: 0.07, tp1: 0.1, tp1_sell: 0.5, trail: 0.06 },
   },
 };
 type Params = typeof DEFAULTS;
@@ -88,7 +88,7 @@ const BOUNDS: Record<string, [number, number]> = {
   "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.3], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.min_rsi": [20, 40], "chart.max_rsi": [40, 55], "chart.min_pctb": [0, 0.4], "chart.max_pctb": [0.5, 0.8], "chart.min_drawdown": [0.05, 0.3], "chart.max_ath_share": [0.6, 0.95], "chart.min_vol_z": [-1, 3],
   "dip.near_support": [0.01, 0.1], "dip.near_ema50": [0.01, 0.08], "dip.max_rsi_1h": [30, 60], "dip.min_bounce_15m": [0, 0.03],
-  "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], "exits.time_stop_min": [10, 180], "exits.time_stop_min_gain": [0, 0.5], "exits.max_hold_min": [30, 720],
+  "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], 
 };
 
 type Pos = {
@@ -275,11 +275,11 @@ async function scan(st: State, p: Params) {
     // Pedro, 29 Sep: Jev's question must fit the PULLBACK setup the chart rules now select. The old reference told Jev
     // to want momentum and called "first red after a vertical run" a warning: exactly what the pullback rules pick.
     const j = await jevAsk("Dexter degen pullback", {
-      question: "Dexter is a fast memecoin spot trader (paper). It only buys hot coins on a PULLBACK: the coin ran, then cooled (1m RSI 30-55, price near the middle Bollinger band, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest with no time limit; stop-loss below; time stop if it goes nowhere.",
+      question: "Dexter is a fast memecoin spot trader (paper). It only buys hot coins on a PULLBACK: the coin ran, then cooled (1m RSI 30-55, price near the middle Bollinger band, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
       exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
       setup: { pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), rsi14: c.rsi14, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
       reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it.",
-    }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}% within ${p.exits.time_stop_min} minutes?` } }).catch(() => null);
+    }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}%?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
     const bar = p.ape_bar;
     log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, bar: +bar.toFixed(3), score, facts, chart: c });
@@ -388,7 +388,6 @@ async function mark(st: State, p0: Params) {
     q.lastValue = value;
     q.lastRet = ret;
     const fullMultiple = leftShare > 0 ? value / leftShare / q.size : 0; // price move vs entry, impact included
-    const age = (now() - q.opened) / 60;
     if (!q.tp1Done) {
       if (ret <= -p.exits.sl) {
         await close(st, q, value, "stop_loss");
@@ -419,12 +418,9 @@ async function mark(st: State, p0: Params) {
         continue;
       }
     }
-    // Pedro, 30 Sep: "dip buys are slower so no time frame there": dips close only on the stop, TP1, trail or floor.
-    if (q.mode === "dip") continue;
-    if (age >= p.exits.time_stop_min && ret < p.exits.time_stop_min_gain && !q.tp1Done) await close(st, q, value, "time_stop");
-    // Pedro, 29 Sep: "why cut the gains early?" A runner (TP1 taken, break-even floor under it) has no clock: only the
-    // trail, the floor or a rug closes it. The memecoin payoff is the rare 5-10x tail; a timer would sell it mid-run.
-    else if (age >= p.exits.max_hold_min && !q.tp1Done) await close(st, q, value, "max_hold");
+    // Pedro, 30 Sep: "I don't want timed actions, I want conviction." No time stop, no max hold, on apes or dips:
+    // a position closes only on the stop, TP1, the trail, the break-even floor or a dead route. swordcat, the night
+    // before: bought near the low twice, sold flat by the clock twice, then ran ~2.4x.
   }
 }
 
