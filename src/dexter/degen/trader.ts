@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from "../feeds/gmgn";
 import { jevAsk } from "../lp/dossier";
@@ -748,6 +748,13 @@ async function main() {
     const p = loadParams();
     try {
       await mark(st, p);
+      // Pedro's manual exits: a CLOSE file with one mint per line sells those positions at the next mark
+      const closeFile = path.join(DIR, "CLOSE");
+      if (existsSync(closeFile)) {
+        const mints = new Set(readFileSync(closeFile, "utf8").split(/\s+/).filter(Boolean));
+        for (const q of st.open.filter((x) => mints.has(x.mint))) await close(st, q, q.lastValue, "manual");
+        if (!st.open.some((x) => mints.has(x.mint))) unlinkSync(closeFile);
+      }
       const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
       if (LIVE && equity < START_SOL - MAX_DRAWDOWN_SOL && !existsSync(path.join(DIR, "PAUSE"))) {
         writeFileSync(path.join(DIR, "PAUSE"), `drawdown guard ${new Date().toISOString()}: equity ${equity.toFixed(3)} < ${START_SOL} - ${MAX_DRAWDOWN_SOL}\n`);
