@@ -72,7 +72,7 @@ export const DEFAULTS = {
   filters: { min_liq: 20000, min_mcap: 300_000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 60, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.2, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
   // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
   // band" (then: "RSI 55 or less is fine if the coin is vetted and the mid-band is good"). Buy the pullback, never the top: RSI 30-55, Bollinger %B mid-band, 10%+ off the recent high and ATH.
-  chart: { min_rsi: 30, max_rsi: 55, min_pctb: 0.2, max_pctb: 0.65, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
+  chart: { min_rsi: 30, max_rsi: 55, min_pctb: 0.3, max_pctb: 0.6, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
   exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.3 },
   dip: {
     min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
@@ -93,7 +93,7 @@ const BOUNDS: Record<string, [number, number]> = {
 
 type Pos = {
   id: string; mint: string; symbol: string; opened: number; size: number; cost: number; raw: string; rawLeft: string; realized: number; tp1Done: boolean; peakLeft: number;
-  lastValue: number; lastRet: number; noRoute: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
+  lastValue: number; lastRet: number; noRoute: number; stop?: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
   mode?: "ape" | "dip";
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
@@ -202,18 +202,40 @@ const buzzScore = (t: Trending, hot: Map<string, number>, sig: Map<string, numbe
   Math.log1p(num(t.smart_degen_count) || 0) * 2 + Math.log1p(num(t.renowned_count) || 0) * 2 + (num(t.hot_level) || 0) + Math.log1p(num(t.visiting_count) || 0) * 0.5 +
   Math.min(3, sig.get(t.address) ?? 0) + (hot.has(t.address) ? 3 - Math.min(2, hot.get(t.address)! / 10) : 0) + (t.twitter_username ? 0.5 : 0);
 
-// ---------- chart (Karma indicators on 1m candles) ----------
-async function chart(mint: string) {
+// ---------- chart ----------
+// Pedro, 30 Sep (SI 15m chart): the setup is read on 15m candles, like a human trader: buy near the Bollinger midline
+// ($301k for SI, not $433k where the 1m read bought it), RSI 30-55. Bollinger(20) needs 20 candles = 5h of 15m; coins
+// younger than that use 5m (100 min), younger still have no band and are skipped. The 1m read stays as context for Jev.
+const toK = (ks: Awaited<ReturnType<typeof kline>>) => ks.map((k) => ({ t: Math.floor(k.time > 1e12 ? k.time / 1000 : k.time), o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume })).filter((k) => k.c > 0).sort((a, b) => a.t - b.t) as KCandle[];
+const PULLBACK_LOOKBACK = 8; // candles: 2h on 15m, 40 min on 5m
+const STOP_RANGE: [number, number] = [0.08, 0.25];
+export async function chart(mint: string) {
   const to = now();
-  const cs = (await kline(mint, "1m", to - 100 * 60, to).catch(() => [])).map((k) => ({ t: Math.floor(k.time > 1e12 ? k.time / 1000 : k.time), o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume })).filter((k) => k.c > 0).sort((a, b) => a.t - b.t) as KCandle[];
-  if (cs.length < 30) return null;
+  const m1 = toK(await kline(mint, "1m", to - 100 * 60, to).catch(() => []));
+  let tf: "15m" | "5m" = "15m";
+  let cs = toK(await kline(mint, "15m", to - 100 * 900, to).catch(() => []));
+  if (cs.length < 21) {
+    tf = "5m";
+    cs = toK(await kline(mint, "5m", to - 100 * 300, to).catch(() => []));
+  }
+  if (cs.length < 21 || m1.length < 16) return null;
   const closes = cs.map((k) => k.c);
-  // Bollinger (20, 2) %B: 0 = lower band, 0.5 = middle (SMA20), 1 = upper band
+  const price = closes.at(-1)!;
+  // Bollinger (20, 2) %B: 0 = lower band, 0.5 = midline (SMA20), 1 = upper band
   const w = closes.slice(-20);
   const mid = w.reduce((a, b) => a + b, 0) / w.length;
   const sd = Math.sqrt(w.reduce((a, b) => a + (b - mid) ** 2, 0) / w.length);
-  const bb_pctb = sd > 0 ? (closes.at(-1)! - (mid - 2 * sd)) / (4 * sd) : 0.5;
-  return { candles_1m: cs.length, bb_pctb, rsi14: rsi14(closes), ema9_21_spread: emaSpread(closes, 9, 21), macd_cross: macdCross(closes), vwap_dist_30m: vwapDist(cs, 30), volume_z: volumeZ(cs, 3, 30), higher_lows: higherLows(cs, 3, 2), drawdown_from_high: drawdownFromHigh(cs), ret_15m: closes.at(-1)! / closes.at(-16)! - 1, ret_60m: closes.length > 60 ? closes.at(-1)! / closes.at(-61)! - 1 : null };
+  const bb_pctb = sd > 0 ? (price - (mid - 2 * sd)) / (4 * sd) : 0.5;
+  // The stop sits just under the pullback's low (Pedro: the trade is wrong when the pullback low breaks), bounded.
+  const pullback_low = Math.min(...cs.slice(-PULLBACK_LOOKBACK).map((k) => k.l));
+  const stop_pct = Math.min(STOP_RANGE[1], Math.max(STOP_RANGE[0], 1 - (pullback_low * 0.98) / price));
+  const c1 = m1.map((k) => k.c);
+  return {
+    tf, candles: cs.length, bb_pctb, bb_mid_dist: mid > 0 ? price / mid - 1 : null, rsi14: rsi14(closes), drawdown_from_high: drawdownFromHigh(cs),
+    pullback_low_dist: pullback_low / price - 1, stop_pct: +stop_pct.toFixed(3),
+    m1: { rsi14: rsi14(c1), vwap_dist_30m: vwapDist(m1, 30), higher_lows: higherLows(m1, 3, 2), macd_cross: macdCross(c1), ema9_21_spread: emaSpread(c1, 9, 21) },
+    volume_z: volumeZ(m1, 3, 30), ret_15m: c1.at(-1)! / c1.at(-16)! - 1, ret_60m: c1.length > 60 ? c1.at(-1)! / c1.at(-61)! - 1 : null,
+  };
 }
 
 // ---------- the loop ----------
@@ -279,11 +301,11 @@ async function scan(st: State, p: Params) {
     // Pedro, 29 Sep: Jev's question must fit the PULLBACK setup the chart rules now select. The old reference told Jev
     // to want momentum and called "first red after a vertical run" a warning: exactly what the pullback rules pick.
     const j = await jevAsk("Dexter degen pullback", {
-      question: "Dexter is a fast memecoin spot trader (paper). It only buys hot coins on a PULLBACK: the coin ran, then cooled (1m RSI 30-55, price near the middle Bollinger band, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
+      question: "Dexter is a fast memecoin spot trader (paper). It only buys hot coins on a PULLBACK: the coin ran, then cooled back to its Bollinger midline on the 15m chart (RSI 30-55, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
       exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
-      setup: { pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), rsi14: c.rsi14, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
+      setup: { timeframe: c.tf, pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), vs_midline: c.bb_mid_dist, rsi14: c.rsi14, pullback_low: c.pullback_low_dist, stop: -c.stop_pct, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
       reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it.",
-    }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before -${Math.round(p.exits.sl * 100)}%?` } }).catch(() => null);
+    }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before breaking below its pullback low (stop -${Math.round(c.stop_pct * 100)}%)?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
     const bar = p.ape_bar;
     log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, bar: +bar.toFixed(3), score, facts, chart: c });
@@ -360,7 +382,7 @@ async function open(st: State, p: Params, t: Trending, why: Record<string, unkno
   if (!q || q.out <= 0n) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_buy_route" });
   if (q.impact > 0.05) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "price_impact", impact: q.impact });
   const cost = p.size_sol + SWAP_FEE_SOL;
-  const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: q.out.toString(), rawLeft: q.out.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version };
+  const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: q.out.toString(), rawLeft: q.out.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version, stop: mode === "ape" ? ((why.chart as { stop_pct?: number } | undefined)?.stop_pct ?? undefined) : undefined };
   st.cash -= cost;
   st.open.push(pos);
   log({ ev: "open", mode, id: pos.id, symbol: t.symbol, mint: t.address, size: p.size_sol, p: why.p, impact: q.impact, mcap: num(t.market_cap) });
@@ -393,7 +415,7 @@ async function mark(st: State, p0: Params) {
     q.lastRet = ret;
     const fullMultiple = leftShare > 0 ? value / leftShare / q.size : 0; // price move vs entry, impact included
     if (!q.tp1Done) {
-      if (ret <= -p.exits.sl) {
+      if (ret <= -(q.stop ?? p.exits.sl)) { // ape: under the pullback low (set at entry); dip / older: the fixed stop
         await close(st, q, value, "stop_loss");
         continue;
       }
