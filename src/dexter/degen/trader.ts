@@ -69,7 +69,7 @@ export const DEFAULTS = {
   // 30 min (the time stop exits them near flat), so break-even is P(TP1) vs P(stop), not sl/(tp1+sl). Jev ranked well:
   // every stop-first coin scored <= 0.24, none >= 0.25 stopped. Paper test at 0.25 for ~20 trades.
   ape_bar: 0.25,
-  filters: { min_liq: 20000, min_mcap: 10000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 3, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.5, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
+  filters: { min_liq: 20000, min_mcap: 300_000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 60, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.2, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
   // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
   // band" (then: "RSI 55 or less is fine if the coin is vetted and the mid-band is good"). Buy the pullback, never the top: RSI 30-55, Bollinger %B mid-band, 10%+ off the recent high and ATH.
   chart: { min_rsi: 30, max_rsi: 55, min_pctb: 0.2, max_pctb: 0.65, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
@@ -81,13 +81,14 @@ export const DEFAULTS = {
 };
 type Params = typeof DEFAULTS;
 /** What Claude may change, and within what range. Anything else it proposes is ignored. */
+// Pedro's (30 Sep): the runner trail (30%) is his, not Claude's; min mcap $300k and min age 1h are floors Claude can only raise.
 const BOUNDS: Record<string, [number, number]> = {
   size_sol: [0.1, 0.35], max_open: [2, 6], ape_bar: [0.2, 0.5], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
-  "filters.min_liq": [5000, 100000], "filters.min_mcap": [10000, 500000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [2, 1440],
-  "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.5], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
+  "filters.min_liq": [5000, 100000], "filters.min_mcap": [300_000, 5_000_000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [60, 1440],
+  "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.3], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.min_rsi": [20, 40], "chart.max_rsi": [40, 55], "chart.min_pctb": [0, 0.4], "chart.max_pctb": [0.5, 0.8], "chart.min_drawdown": [0.05, 0.3], "chart.max_ath_share": [0.6, 0.95], "chart.min_vol_z": [-1, 3],
   "dip.near_support": [0.01, 0.1], "dip.near_ema50": [0.01, 0.08], "dip.max_rsi_1h": [30, 60], "dip.min_bounce_15m": [0, 0.03],
-  "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], "exits.trail": [0.1, 0.5], "exits.time_stop_min": [10, 180], "exits.time_stop_min_gain": [0, 0.5], "exits.max_hold_min": [30, 720],
+  "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], "exits.time_stop_min": [10, 180], "exits.time_stop_min_gain": [0, 0.5], "exits.max_hold_min": [30, 720],
 };
 
 type Pos = {
@@ -418,6 +419,8 @@ async function mark(st: State, p0: Params) {
         continue;
       }
     }
+    // Pedro, 30 Sep: "dip buys are slower so no time frame there": dips close only on the stop, TP1, trail or floor.
+    if (q.mode === "dip") continue;
     if (age >= p.exits.time_stop_min && ret < p.exits.time_stop_min_gain && !q.tp1Done) await close(st, q, value, "time_stop");
     // Pedro, 29 Sep: "why cut the gains early?" A runner (TP1 taken, break-even floor under it) has no clock: only the
     // trail, the floor or a rug closes it. The memecoin payoff is the rare 5-10x tail; a timer would sell it mid-run.
