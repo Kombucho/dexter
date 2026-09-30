@@ -39,6 +39,19 @@ async function ensureRpc() {
   if (!r?.ok || /max usage/i.test(body)) shared.exhaustedUntil = Date.now() + 3600_000;
 }
 
+/** A send that dies on the exhausted Helius plan BEFORE anything is signed (fetching the blockhash) flips to the
+ *  public RPC now and retries once; waiting for the hourly probe left baton past its stop for 30+ min (30 Sep). */
+async function sendSafe(build: () => ReturnType<typeof swapTokenToSol>, kp: ReturnType<typeof bot>, mint: string) {
+  try {
+    return await sendTx(await build(), kp, null, [mint]);
+  } catch (e) {
+    const m = (e as Error).message;
+    if (!/recent blockhash/i.test(m) || !/max usage|429/i.test(m)) throw e;
+    shared.exhaustedUntil = Date.now() + 3600_000;
+    return await sendTx(await build(), kp, null, [mint]);
+  }
+}
+
 function bot() {
   const kp = loadKeypair();
   if (!kp) throw new Error("no bot keypair (DEXTER_BOT_KEY / DEXTER_BOT_KEYFILE)");
@@ -56,7 +69,7 @@ export async function liveBuy(mint: string, lamports: bigint) {
   await ensureRpc();
   const kp = bot();
   const [sol0, tok0] = await Promise.all([solBalance(), tokenRaw(mint)]);
-  const sig = await sendTx(await swapSolToToken(mint, lamports.toString(), kp.publicKey, SLIPPAGE_BPS), kp, null, [mint]);
+  const sig = await sendSafe(() => swapSolToToken(mint, lamports.toString(), kp.publicKey, SLIPPAGE_BPS), kp, mint);
   await settle();
   const [sol1, tok1] = await Promise.all([solBalance(), tokenRaw(mint)]);
   if (tok1 <= tok0) throw new Error(`buy ${sig} confirmed but no ${mint} arrived`);
@@ -71,7 +84,7 @@ export async function liveSell(mint: string, raw: bigint) {
   const amount = raw > have ? have : raw; // never sell more than the wallet holds (transfer fees, rounding)
   if (amount <= 0n) return { sig: null, solGot: 0, sold: 0n };
   const sol0 = await solBalance();
-  const sig = await sendTx(await swapTokenToSol(mint, amount.toString(), kp.publicKey, SLIPPAGE_BPS), kp, null, [mint]);
+  const sig = await sendSafe(() => swapTokenToSol(mint, amount.toString(), kp.publicKey, SLIPPAGE_BPS), kp, mint);
   await settle();
   return { sig, solGot: (await solBalance()) - sol0, sold: amount };
 }
