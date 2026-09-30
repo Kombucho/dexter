@@ -724,7 +724,8 @@ class Runner {
       const ddir = path.join(process.cwd(), "data", "degen");
       mkdirSync(ddir, { recursive: true });
       appendFileSync(path.join(ddir, "lp_signals.jsonl"), JSON.stringify(sig) + "\n");
-      await notifySend(`🟣 LP SIGNAL ${x.name}\n${w.slice(0, 6)} opened ${sig.their_sol} SOL · ${sig.bins} bins · ${Math.round(sig.token_share * 100)}% token\npool fees ${(fee30 * 100).toFixed(2)}%/30m of TVL · TVL $${Math.round(x.tvl / 1000)}k · mcap ${sig.mcap ? `$${Math.round(sig.mcap / 1000)}k` : "?"}\ncopy-quality ${cq!.score} (fifth ${cq!.fifth}/5) · Jev ${pJev?.toFixed(2) ?? "n/a"}${dump ? ` · 2h dump pctl ${dump.pctl}` : ""}\nhttps://gmgn.ai/sol/token/${pl.tokenXMint}`).catch(() => {});
+      // Pedro, 30 Sep: Telegram every 2h, no event pings: the degen digest lists these (lp_signals.jsonl).
+      if (process.env.LP_SIGNAL_PING === "1") await notifySend(`🟣 LP SIGNAL ${x.name}\n${w.slice(0, 6)} opened ${sig.their_sol} SOL · ${sig.bins} bins · ${Math.round(sig.token_share * 100)}% token\npool fees ${(fee30 * 100).toFixed(2)}%/30m of TVL · TVL $${Math.round(x.tvl / 1000)}k · mcap ${sig.mcap ? `$${Math.round(sig.mcap / 1000)}k` : "?"}\ncopy-quality ${cq!.score} (fifth ${cq!.fifth}/5) · Jev ${pJev?.toFixed(2) ?? "n/a"}${dump ? ` · 2h dump pctl ${dump.pctl}` : ""}\nhttps://gmgn.ai/sol/token/${pl.tokenXMint}`).catch(() => {});
       return;
     }
     if (pJev !== null && pJev < COPY.JEV_MIN) {

@@ -3,7 +3,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from "../feeds/gmgn";
 import { jevAsk } from "../lp/dossier";
-import { send } from "../lp/notify";
+import { send as tgSend } from "../lp/notify";
+import { solBalance } from "./live";
 import { tokenTraps } from "../lp/strategy";
 import { LIVE, liveBuy, liveSell } from "./live";
 import { drawdownFromHigh, emaSeries, emaSpread, higherLows, macdCross, rsi14, swingLows, volumeZ, vwapDist } from "../../karma/quant/indicators";
@@ -45,6 +46,11 @@ const WSOL = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag/swap/v1";
 const START_SOL = Number(process.env.DEGEN_START_SOL ?? 3.5);
 const MODE = LIVE ? "LIVE" : "paper";
+// Telegram (Pedro, 30 Sep: "telegram for updates every 2 hours"): per-trade messages go to the log only; a digest
+// every 2h, and only urgent things (drawdown pause, a live sell that fails) are sent the moment they happen.
+const DIGEST_EVERY_S = 2 * 3600;
+const send = async (text: string) => log({ ev: "msg", text: text.slice(0, 600) });
+const urgent = (text: string) => tgSend(text);
 // Live drawdown guard (Pedro, 30 Sep: 0.25 SOL a trade, 10 open): new buys stop when equity falls this far below the
 // start; open positions keep their exits. Pedro resumes by deleting data/degen/live/PAUSE after a look.
 const MAX_DRAWDOWN_SOL = Number(process.env.DEGEN_MAX_DRAWDOWN_SOL ?? 1.5);
@@ -104,7 +110,7 @@ type Pos = {
   mode?: "ape" | "dip";
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
-type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number };
+type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number };
 const loadWatch = (): Record<string, Watch> => {
   const w: Record<string, Watch> = existsSync(WATCH) ? JSON.parse(readFileSync(WATCH, "utf8")) : {};
   for (const [m, sym] of Object.entries(PINNED)) w[m] ??= { symbol: sym, added: now(), source: "pin" };
@@ -504,7 +510,10 @@ async function mark(st: State, p0: Params) {
           let sold = sellRaw;
           if (LIVE) {
             const r = await liveSell(q.mint, sellRaw).catch((e: Error) => (log({ ev: "error", where: "live_tp1", symbol: q.symbol, msg: e.message.slice(0, 300) }), null));
-            if (!r) continue; // not sold: try again on the next mark
+            if (!r) {
+              await sellAlarm(q, "TP1");
+              continue; // not sold: try again on the next mark
+            }
             got = r.solGot;
             sold = r.sold;
             log({ ev: "live_fill", side: "sell_tp1", symbol: q.symbol, sig: r.sig, sol: +r.solGot.toFixed(5), raw: r.sold.toString() });
@@ -535,11 +544,46 @@ async function mark(st: State, p0: Params) {
   }
 }
 
+const alarmed = new Map<string, number>();
+async function sellAlarm(q: Pos, what: string) {
+  if (Date.now() - (alarmed.get(q.id) ?? 0) < 3600_000) return;
+  alarmed.set(q.id, Date.now());
+  await urgent(`⚠️ Dexter LIVE: the ${what} sell of ${q.symbol} failed (slippage > 3% or RPC). Still held on-chain; retrying every mark. https://gmgn.ai/sol/token/${q.mint}`);
+}
+
+/** The 2h Telegram digest: equity, open positions, what closed, what Jev saw, LP signals. */
+async function digest(st: State, p: Params) {
+  const since = now() - DIGEST_EVERY_S;
+  const lines = existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").slice(-4000) : [];
+  const ev = lines.map((l) => { try { return JSON.parse(l) as Record<string, unknown> & { t: number; ev: string }; } catch { return null; } }).filter((e): e is Record<string, unknown> & { t: number; ev: string } => !!e && e.t >= since);
+  const closes = st.closed.filter((q) => (q.closed ?? 0) >= since);
+  const decides = ev.filter((e) => e.ev === "decide");
+  const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
+  const net = st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0);
+  const wallet = LIVE ? await solBalance().catch(() => null) : null;
+  const lpf = path.join(SIG_DIR, "lp_signals.jsonl");
+  const lps = existsSync(lpf) ? readFileSync(lpf, "utf8").trim().split("\n").slice(-200).map((l) => { try { return JSON.parse(l) as { t: number; symbol: string }; } catch { return null; } }).filter((e) => e && e.t >= since).map((e) => e!.symbol) : [];
+  const paused = existsSync(path.join(DIR, "PAUSE"));
+  await tgSend([
+    `📊 Dexter ${MODE} · 2h update${paused ? " · ⏸ PAUSED" : ""}`,
+    `Equity ≈${equity.toFixed(3)} SOL (start ${START_SOL}, ${equity - START_SOL >= 0 ? "+" : ""}${(equity - START_SOL).toFixed(3)}) · cash ${st.cash.toFixed(3)}${wallet !== null ? ` · wallet ${wallet.toFixed(3)}` : ""}`,
+    `All time: ${st.closed.length} closed · ${st.closed.filter((x) => (x.pnl ?? 0) > 0).length} profitable · net ${net >= 0 ? "+" : ""}${net.toFixed(3)} SOL`,
+    st.open.length ? `Open ${st.open.length}/${p.max_open}: ${st.open.map((q) => `${q.symbol}${q.mode === "dip" ? "(dip)" : ""} ${pct(q.lastRet)}${q.tp1Done ? " runner" : ""}`).join(" · ")}` : "Open: none",
+    closes.length ? `Closed (2h): ${closes.map((q) => `${q.symbol} ${pct(q.ret ?? 0)} ${q.exitReason}`).join(" · ")}` : "Closed (2h): none",
+    `Jev (2h): ${decides.length} decisions${decides.length ? `, best ${decides.map((e) => `${e.symbol} ${e.p}`).sort((a, b) => Number(b.split(" ").at(-1)) - Number(a.split(" ").at(-1))).slice(0, 3).join(", ")}` : ""}`,
+    lps.length ? `LP signals (2h): ${[...new Set(lps)].join(", ")}` : "",
+    ...ev.filter((e) => e.ev === "review").map((e) => `🧠 Claude review: ${JSON.stringify(e.applied ?? {})}`),
+  ].filter(Boolean).join("\n"));
+}
+
 async function close(st: State, q: Pos, value: number, reason: string) {
   if (LIVE && BigInt(q.rawLeft) > 0n) {
     const r = await liveSell(q.mint, BigInt(q.rawLeft)).catch((e: Error) => (log({ ev: "error", where: "live_close", symbol: q.symbol, reason, msg: e.message.slice(0, 300) }), null));
     if (!r) {
-      if (reason !== "no_route_rugged") return; // still held on-chain: stays open, the next mark retries the exit
+      if (reason !== "no_route_rugged") {
+        await sellAlarm(q, reason);
+        return; // still held on-chain: stays open, the next mark retries the exit
+      }
     } else {
       value = r.solGot + SWAP_FEE_SOL; // the formulas below take SWAP_FEE_SOL off; solGot is already net of fees
       log({ ev: "live_fill", side: "sell_close", symbol: q.symbol, sig: r.sig, sol: +r.solGot.toFixed(5), raw: r.sold.toString(), reason });
@@ -636,7 +680,7 @@ async function main() {
       if (LIVE && equity < START_SOL - MAX_DRAWDOWN_SOL && !existsSync(path.join(DIR, "PAUSE"))) {
         writeFileSync(path.join(DIR, "PAUSE"), `drawdown guard ${new Date().toISOString()}: equity ${equity.toFixed(3)} < ${START_SOL} - ${MAX_DRAWDOWN_SOL}\n`);
         log({ ev: "paused", reason: "drawdown", equity: +equity.toFixed(4) });
-        await send(`🛑 Dexter LIVE paused: equity ${equity.toFixed(3)} SOL is ${MAX_DRAWDOWN_SOL} below the ${START_SOL} start. No new buys; open positions keep their exits. Delete data/degen/live/PAUSE to resume.`);
+        await urgent(`🛑 Dexter LIVE paused: equity ${equity.toFixed(3)} SOL is ${MAX_DRAWDOWN_SOL} below the ${START_SOL} start. No new buys; open positions keep their exits. Delete data/degen/live/PAUSE to resume.`);
       }
       const paused = existsSync(path.join(DIR, "PAUSE"));
       if (!paused && Date.now() - lastScan >= p.scan_every_s * 1000) {
@@ -651,6 +695,10 @@ async function main() {
         st.reviewedAt = st.closed.length;
         save(st);
         await review(st, p).catch((e) => log({ ev: "error", where: "review", msg: (e as Error).message.slice(0, 300) }));
+      }
+      if (now() - (st.lastDigest ?? 0) >= DIGEST_EVERY_S) {
+        st.lastDigest = now();
+        await digest(st, p).catch((e) => log({ ev: "error", where: "digest", msg: (e as Error).message.slice(0, 300) }));
       }
       const wins = st.closed.filter((x) => (x.pnl ?? 0) > 0).length;
       if (wins >= PROFIT_GOAL && !st.goalSent) {
