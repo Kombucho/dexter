@@ -6,7 +6,7 @@ import { jevAsk } from "../lp/dossier";
 import { send as tgSend } from "../lp/notify";
 import { solBalance } from "./live";
 import { tokenTraps, transferFeeSchedule } from "../lp/strategy";
-import { LIVE, liveBuy, liveSell } from "./live";
+import { LIVE, liveBuy, liveSell, tokenRaw } from "./live";
 import { drawdownFromHigh, emaSeries, emaSpread, higherLows, macdCross, rsi14, swingLows, volumeZ, vwapDist } from "../../karma/quant/indicators";
 import type { Candle as KCandle } from "../../karma/sources/ta";
 
@@ -139,10 +139,19 @@ const apeBar = (ex: { sl: number; tp1: number }, margin: number) => ex.sl / (ex.
 const pct = (x: number) => `${x >= 0 ? "+" : ""}${(100 * x).toFixed(1)}%`;
 
 // ---------- fills (Jupiter quotes: what that exact size gets right now) ----------
+// last quote failure: "no_route" only when Jupiter answers and says it can't route; 429s, timeouts and 5xx are "transient"
+let lastQuoteFail: "no_route" | "transient" = "transient";
 async function quote(inputMint: string, outputMint: string, amount: string): Promise<{ out: bigint; impact: number } | null> {
+  lastQuoteFail = "transient";
   const r = await fetch(`${JUP}/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=500`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-  if (!r?.ok) return null;
-  const q = (await r.json().catch(() => null)) as { outAmount?: string; priceImpactPct?: string } | null;
+  if (!r) return null;
+  const body = await r.text().catch(() => "");
+  if (!r.ok) {
+    if (r.status === 400 && /ROUTE|NOT_TRADABLE|TOKEN_NOT/i.test(body)) lastQuoteFail = "no_route";
+    return null;
+  }
+  let q: { outAmount?: string; priceImpactPct?: string } | null = null;
+  try { q = JSON.parse(body); } catch { return null; }
   return q?.outAmount ? { out: BigInt(q.outAmount), impact: Number(q.priceImpactPct ?? 0) } : null;
 }
 const sellValue = async (mint: string, raw: bigint) => (raw > 0n ? await quote(mint, WSOL, raw.toString()) : { out: 0n, impact: 0 });
@@ -479,12 +488,14 @@ Jev ${(why.p as number).toFixed(2)} · TP1 ${pct(ex.tp1)} (sell ${Math.round(ex.
 }
 
 async function mark(st: State, p0: Params) {
-  for (const q of [...st.open]) {
+  for (const [i, q] of [...st.open].entries()) {
+    if (i) await new Promise((r) => setTimeout(r, 1_000)); // Jupiter lite-api rate-limits back-to-back quotes
     const p = { ...p0, exits: q.mode === "dip" ? p0.dip.exits : p0.exits };
     const left = BigInt(q.rawLeft);
     const v = await sellValue(q.mint, left);
     if (!v) {
-      if (++q.noRoute >= 6) await close(st, q, 0, "no_route_rugged");
+      // a rate limit is not a rug: only Jupiter's own "no route" answers count toward writing a position off
+      if (lastQuoteFail === "no_route" && ++q.noRoute >= 6) await close(st, q, 0, "no_route_rugged");
       continue;
     }
     q.noRoute = 0;
@@ -671,9 +682,32 @@ async function review(st: State, p: Params) {
   await send(`🧠 Claude review after ${st.closed.length} trades\n${rationale.slice(0, 1500)}\n${Object.keys(applied).length ? `Changes (v${p.version}→v${next.version}): ${Object.entries(applied).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(", ")}` : "No parameter changes."}`);
 }
 
+/** Live only: the chain is the book. A position written off as rugged whose tokens still sit in the wallet and
+ *  still quote is reopened (30 Sep: a Jupiter rate limit wrote off all 10 open positions at -100% without a sell). */
+async function reconcile(st: State) {
+  if (!LIVE) return;
+  for (const q of st.closed.filter((x) => x.exitReason === "no_route_rugged")) {
+    const held = await tokenRaw(q.mint).catch(() => 0n);
+    const v = held > 0n ? await quote(q.mint, WSOL, held.toString()) : null;
+    if (!v) continue;
+    st.cash -= q.realized; // undo close(): a zero-value close only moved the position's realized TP1 into cash
+    q.rawLeft = (held < BigInt(q.rawLeft) ? held : BigInt(q.rawLeft)).toString();
+    q.lastValue = Number(v.out) / 1e9;
+    q.noRoute = 0;
+    delete q.closed; delete q.exitReason; delete q.pnl; delete q.ret;
+    delete st.cooldown[q.mint];
+    st.closed = st.closed.filter((x) => x !== q);
+    st.open.push(q);
+    log({ ev: "reopen", symbol: q.symbol, mint: q.mint, raw: q.rawLeft, value: +q.lastValue.toFixed(4) });
+    await new Promise((r) => setTimeout(r, 1_000));
+  }
+  st.reviewedAt = Math.min(st.reviewedAt, Math.floor(st.closed.length / REVIEW_EVERY) * REVIEW_EVERY);
+}
+
 async function main() {
   mkdirSync(DIR, { recursive: true });
   const st = loadState();
+  await reconcile(st).catch((e) => log({ ev: "error", where: "reconcile", msg: (e as Error).message.slice(0, 300) }));
   save(st);
   if (!existsSync(PARAMS)) writeFileSync(PARAMS, JSON.stringify(DEFAULTS, null, 1));
   console.log(`dexter degen (${MODE}): ${st.cash.toFixed(3)} SOL cash, ${st.open.length} open, ${st.closed.length} closed`);
