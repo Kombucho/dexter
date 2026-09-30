@@ -1025,8 +1025,9 @@ class Runner {
       unlinkSync(restateFile);
       save(st);
     }
-    // 3. Treasury risk.
-    const risk = riskCheck(st.treasury, unrealized, now);
+    // 3. Treasury risk. Scan-only opens nothing and the wallet is the degen trader's (Pedro, 30 Sep): its coins read as
+    // lost LP equity, so the LP kill switch fired every loop and stopped the scan. No LP treasury risk while scanning.
+    const risk = SCAN_ONLY ? "ok" : riskCheck(st.treasury, unrealized, now);
     if (risk === "close_all") log({ ev: "treasury", action: "close_all", last: st.treasury.events.at(-1) });
     // 4. Exits.
     // Pedro's manual close request (data/lp/CLOSE_REQUEST.json: {"which": "profitable" | "all" | [position ids]}),
@@ -1145,7 +1146,7 @@ class Runner {
       log({ ev: "postmortem", id: p.id, trigger, cause: (pm as { verdict?: { cause?: string } }).verdict?.cause ?? null });
     }
     // Kill switch: everything closed above; stop until Pedro restarts by hand.
-    if (st.treasury.killed) {
+    if (!SCAN_ONLY && st.treasury.killed) {
       writeFileSync(ALERT, JSON.stringify({ t: Date.now(), treasury: st.treasury, open_left: st.open.map((p) => p.id), blacklist_size: blAll().length, message: "KILL SWITCH: −30% from high-water mark. Post-mortems in data/lp/postmortems/. Review, then restart by hand." }, null, 1));
       log({ ev: "ALERT", kind: "kill_switch" });
       return "stop";
