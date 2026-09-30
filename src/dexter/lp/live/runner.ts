@@ -711,9 +711,10 @@ class Runner {
     log({ ev: "copy_jev", wallet: w, pool: pl.poolAddress, name: x.name, p: pJev, tp, sl, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, cost: j?.usage?.cost ?? null });
     if (SCAN_ONLY) {
       const fee30 = feeRate30m(x);
-      // No vamped or rapid-launch coins (Pedro, 29 Sep): GMGN's og flag, duplicate-logo count and launchpad.
-      const inf = info as unknown as { og?: boolean; image_dup_count?: number; launchpad_platform?: string } | null;
-      const copy = pl.tokenXMint.endsWith("BAGS") || ["bags", "rapidlaunch", "rapid_launch"].includes(String(inf?.launchpad_platform ?? "").toLowerCase()) ? "rapid_launch" : inf && inf.og !== true && (inf.image_dup_count ?? 0) >= 2 ? "vamped" : null;
+      // No vamped coins (Pedro, 30 Sep: "vamped = launched on rapidlaunch"): GMGN's launchpad; tokenTraps above already
+      // skipped any whose metadata sits on m.rapidlaunch.io.
+      const inf = info as unknown as { launchpad_platform?: string } | null;
+      const copy = pl.tokenXMint.endsWith("BAGS") || ["bags", "rapidlaunch", "rapid_launch"].includes(String(inf?.launchpad_platform ?? "").toLowerCase()) ? "rapid_launch" : null;
       const worthy = !copy && !!cq && cq.fifth >= SCAN.MIN_CQ_FIFTH && fee30 >= SCAN.MIN_FEE_30M && x.tvl >= SCAN.MIN_TVL;
       shadow(pJev !== null && pJev >= COPY.JEV_MIN ? "jev_yes_not_opened" : "jev_no", pJev, tp, sl);
       log({ ev: "lp_scan", wallet: w, pool: pl.poolAddress, name: x.name, worthy, copycat: copy, cq: cq?.score ?? null, cq_fifth: cq?.fifth ?? null, fee_30m: +fee30.toFixed(5), tvl: Math.round(x.tvl), p: pJev });

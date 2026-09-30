@@ -157,13 +157,11 @@ async function pumpBuzz(mint: string) {
  * tokens (GMGN *_dup counts). Rapid launch = bags.fm-style one-click launches (launchpad "bags", mints ending BAGS).
  */
 export const RAPID_LAUNCH = new Set(["bags", "rapidlaunch", "rapid_launch"]);
-// Vamped (Pedro, 30 Sep): a copied logo is always a copycat. A shared Twitter/website only counts under $300k mcap:
-// narrative coins link the movement's famous X account (e/acc, $12M, 19k holders, shares its Twitter with 3 copies),
-// so the leader shares it too. The old any-dup rule rejected ~60% of every scan (35-41 of 55-70 coins).
-const VAMP_SHARED_MAX_MCAP = 300_000;
-export function copycat(t: { address: string; is_og?: unknown; image_dup?: unknown; twitter_dup?: unknown; website_dup?: unknown; launchpad_platform?: unknown; market_cap?: unknown }): string | null {
+// Vamped (Pedro, 30 Sep): "vamped coins are coins launched on rapidlaunch". Not look-alikes: a shared Twitter or logo is
+// not the test (that rule, 29 Sep, rejected ~60% of every scan incl. e/acc). GMGN's launchpad names bags/rapidlaunch,
+// and tokenTraps catches the rest by the metadata URI (m.rapidlaunch.io, which GMGN labels only as stonkfun).
+export function copycat(t: { address: string; launchpad_platform?: unknown }): string | null {
   if (t.address.endsWith("BAGS") || RAPID_LAUNCH.has(String(t.launchpad_platform ?? "").toLowerCase())) return "rapid_launch";
-  if (t.is_og !== true && (num(t.image_dup) >= 2 || ((num(t.twitter_dup) >= 2 || num(t.website_dup) >= 2) && num(t.market_cap) < VAMP_SHARED_MAX_MCAP))) return "vamped";
   return null;
 }
 
