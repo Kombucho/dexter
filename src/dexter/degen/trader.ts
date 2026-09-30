@@ -59,6 +59,12 @@ const MARK_S = 3;
 const QUOTE_EVERY_S = 60;
 const NEAR_QUOTE_S = 5;
 const NEAR = 0.03; // "near a line": within 3 points of it
+// Pedro, 30 Sep (hardcoded, not a param: Claude's review never touches it): apes trail 30% (params.exits.trail) until
+// the runner has been 2x its entry, then 20%. Replay of 30 buys: coins past 2x round-trip hard (one went +2.4x → -36%
+// on the 30% trail, +54% on 20%); under 2x the 30% room still pays.
+const TIGHT_TRAIL_FROM = 2;
+const TIGHT_TRAIL = 0.2;
+const trailWidth = (q: Pos, base: number, peakMultiple: number) => (q.mode !== "dip" && peakMultiple >= TIGHT_TRAIL_FROM ? Math.min(base, TIGHT_TRAIL) : base);
 const TRAIL_CONFIRM = 2; // price reads in a row under the trail line before selling (one wick is not a turn)
 const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
 const COOLDOWN_H = 6;
@@ -118,7 +124,7 @@ type Pos = {
   mode?: "ape" | "dip";
   // fast marking (Pedro, 30 Sep): price in SOL at the last full quote, the runner's peak price, when it was quoted,
   // and consecutive price reads under the trail line
-  quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number;
+  quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number; entryPx?: number;
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
 type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number };
@@ -525,7 +531,8 @@ async function mark(st: State, p0: Params) {
     const cur = px.get(q.mint);
     if (q.tp1Done && q.peakPx && cur !== undefined) {
       q.peakPx = Math.max(q.peakPx, cur);
-      q.trailHits = cur <= q.peakPx * (1 - p.exits.trail) ? (q.trailHits ?? 0) + 1 : 0;
+      const w = trailWidth(q, p.exits.trail, q.entryPx ? q.peakPx / q.entryPx : 0);
+      q.trailHits = cur <= q.peakPx * (1 - w) ? (q.trailHits ?? 0) + 1 : 0;
     }
     const est = cur !== undefined && q.lastPx && q.quotedValue !== undefined ? (q.quotedValue * cur) / q.lastPx : null;
     const age = now() - (q.quotedAt ?? 0);
@@ -557,6 +564,7 @@ async function mark(st: State, p0: Params) {
       if (q.tp1Done && !q.peakPx && value > 0) q.peakPx = (cur * q.peakLeft) / value; // runner from before fast marking
     }
     const fullMultiple = leftShare > 0 ? value / leftShare / q.size : 0; // price move vs entry, impact included
+    if (!q.entryPx && cur !== undefined && fullMultiple > 0) q.entryPx = cur / fullMultiple; // entry in the feed's units, impact included like TP1
     if (q.feeBps && now() - (q.feeCheckedAt ?? q.opened) >= FEE_CHECK_S) {
       q.feeCheckedAt = now();
       const fs = await transferFeeSchedule(q.mint).catch(() => null);
@@ -606,7 +614,7 @@ async function mark(st: State, p0: Params) {
       }
       // the trail runs on the market price's peak (not the sell quote's) and needs TRAIL_CONFIRM reads under the line;
       // without a price feed it falls back to the quote's peak
-      const trailHit = q.peakPx && cur !== undefined ? (q.trailHits ?? 0) >= TRAIL_CONFIRM : value <= q.peakLeft * (1 - p.exits.trail);
+      const trailHit = q.peakPx && cur !== undefined ? (q.trailHits ?? 0) >= TRAIL_CONFIRM : value <= q.peakLeft * (1 - trailWidth(q, p.exits.trail, q.peakLeft / leftShare / q.size));
       if (trailHit) {
         await close(st, q, value, "trail_stop");
         continue;

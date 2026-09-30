@@ -12,7 +12,7 @@ const BOT = process.env.DEXTER_BOT_PUBKEY ?? "AACAmvvRmuAm5XuKJB9BUBYMjx3Rq6MQAs
 const FUNDED = Number(process.env.DEGEN_FUNDED_SOL ?? 3.82);
 const TRAIL = 0.3;
 
-type Pos = { id: string; mint: string; symbol: string; mode: string; opened: number; cost: number; realized: number; lastValue: number; lastRet: number; tp1Done: boolean; stop?: number; tp1?: number; closed?: number; pnl?: number; ret?: number; exitReason?: string; why?: { p?: number } };
+type Pos = { id: string; mint: string; symbol: string; mode: string; opened: number; cost: number; realized: number; lastValue: number; lastRet: number; tp1Done: boolean; peakPx?: number; entryPx?: number; stop?: number; tp1?: number; closed?: number; pnl?: number; ret?: number; exitReason?: string; why?: { p?: number } };
 type State = { cash: number; open: Pos[]; closed: Pos[] };
 
 export const degenActive = () => existsSync(path.join(DIR, "state.json"));
@@ -53,7 +53,7 @@ export async function degenBags(prev: Record<string, number> = {}): Promise<stri
   const open = [...st.open].sort((a, b) => b.lastRet - a.lastRet);
   for (const q of open) {
     const pnl = q.realized + q.lastValue - q.cost;
-    let note = q.tp1Done ? `runner: TP1 banked, trails ${TRAIL * 100}% off the peak` : `stop ${pc(-(q.stop ?? 0.15))} · TP1 ${pc(q.tp1 ?? 0.25)}`;
+    let note = q.tp1Done ? `runner: TP1 banked, trails ${q.peakPx && q.entryPx && q.peakPx / q.entryPx >= 2 ? `20% (peak ${(q.peakPx / q.entryPx).toFixed(1)}x)` : `${TRAIL * 100}%`} off the peak` : `stop ${pc(-(q.stop ?? 0.15))} · TP1 ${pc(q.tp1 ?? 0.25)}`;
     note += ` · ${age(now - q.opened)}`;
     if (typeof prev[q.id] === "number") note += ` · was ${pc(prev[q.id])}`;
     prev[q.id] = q.lastRet;
