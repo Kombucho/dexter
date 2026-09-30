@@ -59,7 +59,7 @@ const PINNED: Record<string, string> = { "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacp
 export const DEFAULTS = {
   version: 1,
   size_sol: 0.25,
-  max_open: 6,
+  max_open: 10,
   scan_every_s: 45,
   // Pedro, 29 Sep: "since it's paper, loosen the filters and see how it goes, then slowly make it more stringent".
   // Loose start; Claude's reviews tighten from evidence. Safety (renounce, honeypot, traps, vamped/rapid) stays hard.
@@ -83,7 +83,7 @@ type Params = typeof DEFAULTS;
 /** What Claude may change, and within what range. Anything else it proposes is ignored. */
 // Pedro's (30 Sep): the runner trail (30%) is his, not Claude's; min mcap $300k and min age 1h are floors Claude can only raise.
 const BOUNDS: Record<string, [number, number]> = {
-  size_sol: [0.1, 0.35], max_open: [2, 6], ape_bar: [0.2, 0.5], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
+  size_sol: [0.1, 0.35], max_open: [2, 10], ape_bar: [0.2, 0.5], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
   "filters.min_liq": [5000, 100000], "filters.min_mcap": [300_000, 5_000_000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [60, 1440],
   "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.3], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.min_rsi": [20, 40], "chart.max_rsi": [40, 55], "chart.min_pctb": [0, 0.4], "chart.max_pctb": [0.5, 0.8], "chart.min_drawdown": [0.05, 0.3], "chart.max_ath_share": [0.6, 0.95], "chart.min_vol_z": [-1, 3],
