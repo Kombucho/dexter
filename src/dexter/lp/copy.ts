@@ -23,6 +23,7 @@ const API = "https://dlmm.datapi.meteora.ag";
 const WSOL = "So11111111111111111111111111111111111111112";
 const DIR = process.env.LP_DIR ?? path.join(process.cwd(), "data", "lp");
 const STATE = path.join(DIR, "copy_state.json");
+const SIGNAL_ONLY = process.env.COPY_SIGNAL_ONLY === "1";
 const COPY_SIGNALS = path.join(process.cwd(), "data", "degen", "copy_signals.jsonl");
 const LOG = path.join(DIR, "copy_log.jsonl");
 const WALLETS = path.join(process.cwd(), "src", "dexter", "lp", "copy_wallets.json");
@@ -125,6 +126,7 @@ async function tick(st: State, wallets: string[]) {
         // Signal for Dexter (Pedro, 30 Sep: "copy seems to have nice signals, use it for dexter as coins to check and
         // more data to Jev"): every fresh position a listed wallet opens, copied on paper or not.
         appendFileSync(COPY_SIGNALS, JSON.stringify({ t: t0, mint: pl.tokenXMint, symbol: pl.tokenX, pool: pl.poolAddress, wallet: w }) + "\n");
+        if (SIGNAL_ONLY) continue; // Pedro, 30 Sep: paper copying stopped, the watcher only feeds Dexter
         if (st.open.length >= C.MAX_OPEN || st.cash < C.SIZE_SOL || st.open.some((q) => q.pool === pl.poolAddress)) {
           log({ ev: "skip", reason: st.open.length >= C.MAX_OPEN ? "max_open" : st.cash < C.SIZE_SOL ? "no_cash" : "already_in_pool", wallet: w, pool: pl.poolAddress, name: pl.tokenX });
           continue;

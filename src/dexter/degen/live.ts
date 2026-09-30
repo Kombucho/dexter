@@ -1,0 +1,77 @@
+/**
+ * LIVE fills for the degen trader (Pedro, 30 Sep: "close all 3, go live … live is degen mode"; 0.25 SOL a trade, 10
+ * open). Real Jupiter swaps from the bot wallet through the LP bot's guarded path (executor.ts builds with the mint
+ * and slippage caps, send.ts checks the program allowlist, signs and confirms, and refuses unless LIVE=1 and the arm
+ * file holds a date >= today). Amounts come from the chain, not the quote: SOL and token balances are read before and
+ * after each swap, so costs include fees, priority fees and ATA rent.
+ */
+import { swapSolToToken, swapTokenToSol } from "../lp/live/executor";
+import { send as sendTx } from "../lp/live/send";
+import { loadKeypair } from "../lp/live/wallet";
+import { rpc as shared } from "../rpc";
+
+export const LIVE = process.env.DEGEN_LIVE === "1";
+const SLIPPAGE_BPS = 300; // executor's cap: a swap that can't clear 3% waits for the next mark instead of dumping
+
+const RPCS = () => [process.env.SOLANA_RPC_URL || (process.env.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : ""), process.env.SOLANA_FALLBACK_RPC_URL || "https://api.mainnet-beta.solana.com"].filter(Boolean);
+async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+  let last: unknown;
+  for (const url of RPCS()) {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(15_000) }).catch((e) => ((last = e), null));
+    if (!r?.ok) continue;
+    const j = (await r.json().catch(() => null)) as { result?: T; error?: unknown } | null;
+    if (j && "result" in j && j.result !== undefined) return j.result;
+    last = j?.error;
+  }
+  throw new Error(`rpc ${method} failed: ${JSON.stringify(last)?.slice(0, 160)}`);
+}
+
+/**
+ * The signer's connection (executor.connection) uses Helius until the shared client has SEEN "max usage reached"; a
+ * fresh process hasn't, so its first send dies on an exhausted plan. Probe once an hour and flag it up front.
+ */
+let probedAt = 0;
+async function ensureRpc() {
+  if (Date.now() - probedAt < 3600_000 || !process.env.HELIUS_API_KEY || process.env.SOLANA_RPC_URL) return;
+  probedAt = Date.now();
+  const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestBlockhash", params: [] }), signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const body = r ? await r.text().catch(() => "") : "";
+  if (!r?.ok || /max usage/i.test(body)) shared.exhaustedUntil = Date.now() + 3600_000;
+}
+
+function bot() {
+  const kp = loadKeypair();
+  if (!kp) throw new Error("no bot keypair (DEXTER_BOT_KEY / DEXTER_BOT_KEYFILE)");
+  return kp;
+}
+export const solBalance = async () => (await rpc<{ value: number }>("getBalance", [bot().publicKey.toBase58(), { commitment: "confirmed" }])).value / 1e9;
+export async function tokenRaw(mint: string): Promise<bigint> {
+  const r = await rpc<{ value: { account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } }[] }>("getTokenAccountsByOwner", [bot().publicKey.toBase58(), { mint }, { encoding: "jsonParsed", commitment: "confirmed" }]);
+  return r.value.reduce((a, x) => a + BigInt(x.account.data.parsed.info.tokenAmount.amount), 0n);
+}
+const settle = () => new Promise((r) => setTimeout(r, 2_500)); // let "confirmed" balances catch up with the signature
+
+/** Buy `lamports` of SOL worth of `mint`. Returns what the chain says we spent and received. */
+export async function liveBuy(mint: string, lamports: bigint) {
+  await ensureRpc();
+  const kp = bot();
+  const [sol0, tok0] = await Promise.all([solBalance(), tokenRaw(mint)]);
+  const sig = await sendTx(await swapSolToToken(mint, lamports.toString(), kp.publicKey, SLIPPAGE_BPS), kp, null, [mint]);
+  await settle();
+  const [sol1, tok1] = await Promise.all([solBalance(), tokenRaw(mint)]);
+  if (tok1 <= tok0) throw new Error(`buy ${sig} confirmed but no ${mint} arrived`);
+  return { sig, tokenRaw: tok1 - tok0, solSpent: sol0 - sol1 };
+}
+
+/** Sell `raw` base units of `mint`. Returns the SOL the wallet actually gained (net of fees). */
+export async function liveSell(mint: string, raw: bigint) {
+  await ensureRpc();
+  const kp = bot();
+  const have = await tokenRaw(mint);
+  const amount = raw > have ? have : raw; // never sell more than the wallet holds (transfer fees, rounding)
+  if (amount <= 0n) return { sig: null, solGot: 0, sold: 0n };
+  const sol0 = await solBalance();
+  const sig = await sendTx(await swapTokenToSol(mint, amount.toString(), kp.publicKey, SLIPPAGE_BPS), kp, null, [mint]);
+  await settle();
+  return { sig, solGot: (await solBalance()) - sol0, sold: amount };
+}

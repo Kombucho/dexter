@@ -5,6 +5,7 @@ import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from 
 import { jevAsk } from "../lp/dossier";
 import { send } from "../lp/notify";
 import { tokenTraps } from "../lp/strategy";
+import { LIVE, liveBuy, liveSell } from "./live";
 import { drawdownFromHigh, emaSeries, emaSpread, higherLows, macdCross, rsi14, swingLows, volumeZ, vwapDist } from "../../karma/quant/indicators";
 import type { Candle as KCandle } from "../../karma/sources/ta";
 
@@ -35,12 +36,18 @@ import type { Candle as KCandle } from "../../karma/sources/ta";
  * State: data/degen/{state.json, log.jsonl, params.json, reviews/}. Go-live is never automatic.
  */
 const DIR = process.env.DEGEN_DIR ?? path.join(process.cwd(), "data", "degen");
+// Signals are shared: the LP scanner and the copy watcher write to data/degen whichever book (paper or live) trades.
+const SIG_DIR = path.join(process.cwd(), "data", "degen");
 const STATE = path.join(DIR, "state.json");
 const LOG = path.join(DIR, "log.jsonl");
 const PARAMS = path.join(DIR, "params.json");
 const WSOL = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag/swap/v1";
 const START_SOL = Number(process.env.DEGEN_START_SOL ?? 3.5);
+const MODE = LIVE ? "LIVE" : "paper";
+// Live drawdown guard (Pedro, 30 Sep: 0.25 SOL a trade, 10 open): new buys stop when equity falls this far below the
+// start; open positions keep their exits. Pedro resumes by deleting data/degen/live/PAUSE after a look.
+const MAX_DRAWDOWN_SOL = Number(process.env.DEGEN_MAX_DRAWDOWN_SOL ?? 1.5);
 const MARK_S = 10;
 const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
 const COOLDOWN_H = 6;
@@ -188,7 +195,7 @@ function filterReason(t: Trending, p: Params): string | null {
 }
 /** Worthy LPs opened in the last 2h (the LP scanner, lp/live/runner.ts LP_SCAN_ONLY): mint → count. */
 function lpSignals(): Map<string, number> {
-  const f = path.join(DIR, "lp_signals.jsonl");
+  const f = path.join(SIG_DIR, "lp_signals.jsonl");
   const m = new Map<string, number>();
   if (!existsSync(f)) return m;
   for (const l of readFileSync(f, "utf8").trim().split("\n").slice(-300)) {
@@ -204,7 +211,7 @@ function lpSignals(): Map<string, number> {
  */
 type CopySig = { symbol: string; wallets: string[]; last: number };
 function copySignals(): Map<string, CopySig> {
-  const f = path.join(DIR, "copy_signals.jsonl");
+  const f = path.join(SIG_DIR, "copy_signals.jsonl");
   const m = new Map<string, CopySig>();
   if (!existsSync(f)) return m;
   for (const l of readFileSync(f, "utf8").trim().split("\n").slice(-500)) {
@@ -363,7 +370,7 @@ async function scan(st: State, p: Params) {
     // Pedro, 29 Sep: Jev's question must fit the PULLBACK setup the chart rules now select. The old reference told Jev
     // to want momentum and called "first red after a vertical run" a warning: exactly what the pullback rules pick.
     const j = await jevAsk("Dexter degen pullback", {
-      question: "Dexter is a fast memecoin spot trader (paper). It only buys hot coins on a PULLBACK: the coin ran, then cooled back to its Bollinger midline on the 15m chart (RSI 30-55, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
+      question: "Dexter is a fast memecoin spot trader. It only buys hot coins on a PULLBACK: the coin ran, then cooled back to its Bollinger midline on the 15m chart (RSI 30-55, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
       exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
       setup: { timeframe: c.tf, pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), vs_midline: c.bb_mid_dist, rsi14: c.rsi14, pullback_low: c.pullback_low_dist, stop: -c.stop_pct, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
       reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it. Listed LP wallets opening positions here (copy_wallets_opened_2h) are a buy-side signal, stronger when our past copies of those wallets won.",
@@ -443,20 +450,28 @@ async function open(st: State, p: Params, t: Trending, why: Record<string, unkno
   const q = await quote(WSOL, t.address, lamports.toString());
   if (!q || q.out <= 0n) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_buy_route" });
   if (q.impact > 0.05) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "price_impact", impact: q.impact });
-  const cost = p.size_sol + SWAP_FEE_SOL;
-  const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: q.out.toString(), rawLeft: q.out.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version, stop: mode === "ape" ? ((why.chart as { stop_pct?: number } | undefined)?.stop_pct ?? undefined) : undefined };
+  let cost = p.size_sol + SWAP_FEE_SOL;
+  let raw = q.out;
+  if (LIVE) {
+    const r = await liveBuy(t.address, lamports).catch((e: Error) => (log({ ev: "error", where: "live_buy", symbol: t.symbol, mint: t.address, msg: e.message.slice(0, 300) }), null));
+    if (!r) return;
+    cost = r.solSpent;
+    raw = r.tokenRaw;
+    log({ ev: "live_fill", side: "buy", symbol: t.symbol, sig: r.sig, sol: +r.solSpent.toFixed(5), raw: r.tokenRaw.toString(), quoted_raw: q.out.toString() });
+  }
+  const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: raw.toString(), rawLeft: raw.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version, stop: mode === "ape" ? ((why.chart as { stop_pct?: number } | undefined)?.stop_pct ?? undefined) : undefined };
   st.cash -= cost;
   st.open.push(pos);
   log({ ev: "open", mode, id: pos.id, symbol: t.symbol, mint: t.address, size: p.size_sol, p: why.p, impact: q.impact, mcap: num(t.market_cap) });
   if (mode === "dip") {
     const r = why.read as { price: number; support: number | null; rsi_1h: number | null; from_high: number; dist_support: number | null };
     const ex = p.dip.exits;
-    return send(`🔵 DIP BUY ${t.symbol} · ${p.size_sol} SOL (paper)
+    return send(`🔵 DIP BUY ${t.symbol} · ${p.size_sol} SOL (${MODE})
 ${pct(r.from_high)} from the 100h high · ${r.dist_support === null ? "no support below" : `${pct(r.dist_support)} above support`} · RSI 1h ${r.rsi_1h?.toFixed(0)}
 Jev ${(why.p as number).toFixed(2)} · TP1 ${pct(ex.tp1)} (sell ${Math.round(ex.tp1_sell * 100)}%) · SL -${Math.round(ex.sl * 100)}% · trail ${Math.round(ex.trail * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
   }
   const f = why.facts as { mcap_usd: number; smart_money_holders: number; kol_holders: number; change: { m5: number } };
-  await send(`🟢 APE ${t.symbol} · ${p.size_sol} SOL (paper)\nmcap $${Math.round(f.mcap_usd / 1000)}k · 5m ${pct(f.change.m5)} · smart ${f.smart_money_holders} · KOL ${f.kol_holders}\nJev ${(why.p as number).toFixed(2)} · TP1 ${pct(p.exits.tp1)} (sell ${Math.round(p.exits.tp1_sell * 100)}%) · SL -${Math.round(p.exits.sl * 100)}% · trail ${Math.round(p.exits.trail * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
+  await send(`🟢 APE ${t.symbol} · ${p.size_sol} SOL (${MODE})\nmcap $${Math.round(f.mcap_usd / 1000)}k · 5m ${pct(f.change.m5)} · smart ${f.smart_money_holders} · KOL ${f.kol_holders}\nJev ${(why.p as number).toFixed(2)} · TP1 ${pct(p.exits.tp1)} (sell ${Math.round(p.exits.tp1_sell * 100)}%) · SL -${Math.round(p.exits.sl * 100)}% · trail ${Math.round(p.exits.trail * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
 }
 
 async function mark(st: State, p0: Params) {
@@ -485,13 +500,21 @@ async function mark(st: State, p0: Params) {
         const sellRaw = (left * BigInt(Math.round(p.exits.tp1_sell * 1000))) / 1000n;
         const s = await sellValue(q.mint, sellRaw);
         if (s) {
-          const got = Number(s.out) / 1e9 - SWAP_FEE_SOL;
+          let got = Number(s.out) / 1e9 - SWAP_FEE_SOL;
+          let sold = sellRaw;
+          if (LIVE) {
+            const r = await liveSell(q.mint, sellRaw).catch((e: Error) => (log({ ev: "error", where: "live_tp1", symbol: q.symbol, msg: e.message.slice(0, 300) }), null));
+            if (!r) continue; // not sold: try again on the next mark
+            got = r.solGot;
+            sold = r.sold;
+            log({ ev: "live_fill", side: "sell_tp1", symbol: q.symbol, sig: r.sig, sol: +r.solGot.toFixed(5), raw: r.sold.toString() });
+          }
           q.realized += got;
-          q.rawLeft = (left - sellRaw).toString();
+          q.rawLeft = (left - sold).toString();
           q.tp1Done = true;
           q.peakLeft = value - Number(s.out) / 1e9;
           log({ ev: "tp1", id: q.id, symbol: q.symbol, sold_sol: +got.toFixed(4), multiple: +fullMultiple.toFixed(3) });
-          await send(`💰 TP1 ${q.symbol}: sold ${Math.round(p.exits.tp1_sell * 100)}% at ${pct(fullMultiple - 1)} → +${got.toFixed(3)} SOL back (paper). Trailing the rest.`);
+          await send(`💰 TP1 ${q.symbol}: sold ${Math.round(p.exits.tp1_sell * 100)}% at ${pct(fullMultiple - 1)} → +${got.toFixed(3)} SOL back (${MODE}). Trailing the rest.`);
         }
         continue;
       }
@@ -513,6 +536,15 @@ async function mark(st: State, p0: Params) {
 }
 
 async function close(st: State, q: Pos, value: number, reason: string) {
+  if (LIVE && BigInt(q.rawLeft) > 0n) {
+    const r = await liveSell(q.mint, BigInt(q.rawLeft)).catch((e: Error) => (log({ ev: "error", where: "live_close", symbol: q.symbol, reason, msg: e.message.slice(0, 300) }), null));
+    if (!r) {
+      if (reason !== "no_route_rugged") return; // still held on-chain: stays open, the next mark retries the exit
+    } else {
+      value = r.solGot + SWAP_FEE_SOL; // the formulas below take SWAP_FEE_SOL off; solGot is already net of fees
+      log({ ev: "live_fill", side: "sell_close", symbol: q.symbol, sig: r.sig, sol: +r.solGot.toFixed(5), raw: r.sold.toString(), reason });
+    }
+  }
   const back = q.realized + value - (value > 0 ? SWAP_FEE_SOL : 0);
   q.pnl = +(back - q.cost).toFixed(5);
   q.ret = +(back / q.cost - 1).toFixed(4);
@@ -593,18 +625,25 @@ async function main() {
   const st = loadState();
   save(st);
   if (!existsSync(PARAMS)) writeFileSync(PARAMS, JSON.stringify(DEFAULTS, null, 1));
-  console.log(`dexter degen (paper): ${st.cash.toFixed(3)} SOL cash, ${st.open.length} open, ${st.closed.length} closed`);
-  if (!st.closed.length && !st.open.length) await send(`🚀 Dexter DEGEN started (paper, ${START_SOL} SOL). Scanning GMGN trending + signals + hot searches + pump.fun buzz; Jev apes, Karma reads the 1m chart; TP1 takes the initials, the rest trails. Every trade reported here; Claude reviews every ${REVIEW_EVERY} trades.`);
+  console.log(`dexter degen (${MODE}): ${st.cash.toFixed(3)} SOL cash, ${st.open.length} open, ${st.closed.length} closed`);
+  if (!st.closed.length && !st.open.length) await send(`🚀 Dexter DEGEN started (${MODE}, ${START_SOL} SOL). Scanning GMGN trending + signals + hot searches + pump.fun buzz; Jev apes, Karma reads the 1m chart; TP1 takes the initials, the rest trails. Every trade reported here; Claude reviews every ${REVIEW_EVERY} trades.`);
   let lastScan = 0;
   for (;;) {
     const p = loadParams();
     try {
       await mark(st, p);
-      if (Date.now() - lastScan >= p.scan_every_s * 1000) {
+      const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
+      if (LIVE && equity < START_SOL - MAX_DRAWDOWN_SOL && !existsSync(path.join(DIR, "PAUSE"))) {
+        writeFileSync(path.join(DIR, "PAUSE"), `drawdown guard ${new Date().toISOString()}: equity ${equity.toFixed(3)} < ${START_SOL} - ${MAX_DRAWDOWN_SOL}\n`);
+        log({ ev: "paused", reason: "drawdown", equity: +equity.toFixed(4) });
+        await send(`🛑 Dexter LIVE paused: equity ${equity.toFixed(3)} SOL is ${MAX_DRAWDOWN_SOL} below the ${START_SOL} start. No new buys; open positions keep their exits. Delete data/degen/live/PAUSE to resume.`);
+      }
+      const paused = existsSync(path.join(DIR, "PAUSE"));
+      if (!paused && Date.now() - lastScan >= p.scan_every_s * 1000) {
         lastScan = Date.now();
         await scan(st, p);
       }
-      if (now() - (st.lastDip ?? 0) >= DIP_EVERY_S && st.open.length < p.max_open && st.cash >= p.size_sol + 2 * SWAP_FEE_SOL) {
+      if (!paused && now() - (st.lastDip ?? 0) >= DIP_EVERY_S && st.open.length < p.max_open && st.cash >= p.size_sol + 2 * SWAP_FEE_SOL) {
         st.lastDip = now();
         await dipScan(st, p).catch((e) => log({ ev: "error", where: "dip", msg: (e as Error).message.slice(0, 300) }));
       }
