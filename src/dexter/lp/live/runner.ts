@@ -1151,8 +1151,9 @@ class Runner {
       log({ ev: "ALERT", kind: "kill_switch" });
       return "stop";
     }
-    // 5. Daily settle and payout.
-    try {
+    // 5. Daily settle and payout. Off while scanning (Pedro, 30 Sep): the wallet is the degen trader's, and the degen
+    // profit split (1/3 Pedro, 1/3 treasury, 1/3 reinvest) will be the only payout.
+    if (!SCAN_ONLY) try {
       await this.payout(st, now);
     } catch (e) {
       log({ ev: "error", where: "payout", msg: (e as Error).message.slice(0, 300) });
