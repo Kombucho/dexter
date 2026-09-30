@@ -450,7 +450,10 @@ async function open(st: State, p: Params, t: Trending, why: Record<string, unkno
   const lamports = BigInt(Math.floor(p.size_sol * 1e9));
   const q = await quote(WSOL, t.address, lamports.toString());
   if (!q || q.out <= 0n) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "no_buy_route" });
-  if (q.impact > 0.05) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "price_impact", impact: q.impact });
+  // Jupiter counts a Token-2022 transfer fee inside its price impact (GP: 3% fee, $509k liquidity, quoted 7%): the cap
+  // is 5% of real impact on top of the fee, which the fee ladder's higher take-profit already pays for.
+  const feeCut = typeof why.fee_bps === "number" ? why.fee_bps / 1e4 : 0;
+  if (q.impact > 0.05 + feeCut) return log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "price_impact", impact: q.impact, fee: feeCut });
   let cost = p.size_sol + SWAP_FEE_SOL;
   let raw = q.out;
   if (LIVE) {
