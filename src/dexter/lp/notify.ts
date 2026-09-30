@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import path from "node:path";
 import { rpc } from "../rpc";
 import { decisionsReport } from "./decisions";
+import { degenActive, degenBags, degenDaily } from "../degen/report";
 
 /**
  * TELEGRAM NOTIFIER for Pedro. A watcher, not a hook: it tails the paper and live logs (paper_log.jsonl,
@@ -95,6 +96,7 @@ type LivePos = { id: string; pool: string; position: string; name: string; size:
  * `prev` holds each position's P&L % from the last table, for the "was" trend.
  */
 export async function snapshot(prev: Record<string, number> = {}): Promise<string | null> {
+  if (degenActive()) return degenBags(prev); // Pedro, 30 Sep: Dexter trades degen; the LP book is closed
   const live = readJson<{ open: LivePos[]; treasury: { funded?: number; hwm: number; swept: number } }>(path.join(DIR, "live_state.json"));
   if (!live) return null;
   const r = await fetch(`${API}/portfolio/open?user=${BOT}&page_size=50`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
@@ -155,7 +157,7 @@ async function inbox(off: { tgUpdate?: number; prevPct?: Record<string, number> 
     if (first) continue;
     const t = u.message?.text?.toLowerCase() ?? "";
     if (String(u.message?.chat?.id) !== String(CHAT) || !t) continue;
-    if (/report|daily/.test(t)) await send(summary());
+    if (/report|daily/.test(t)) await send(await summary());
     else if (/bag|position|how|pnl|p&l|status|\/start|\/bags/.test(t)) await send((await snapshot(off.prevPct ??= {})) ?? "no live state yet", true);
     else await send('Ask "how are my bags?" for positions, or "report" for the daily report.');
   }
@@ -166,7 +168,8 @@ const SNAPSHOT_EVERY_H = Number(process.env.SNAPSHOT_EVERY_H ?? 2);
 const readJson = <T>(f: string): T | null => (existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as T) : null);
 
 /** The daily report: LIVE first (equity, 24h result, best/worst, payouts, stops), then the paper leaderboard. */
-export function summary(): string {
+export async function summary(): Promise<string> {
+  if (degenActive()) return degenDaily();
   const day = Date.now() / 1000 - 86400;
   const lines = [`📊 Dexter daily · ${new Date().toISOString().slice(0, 10)}`];
   const live = readJson<{ open: { name: string; size: number; value: number; locked: number }[]; closed: Closed[]; treasury: { equity: number; swept: number; hwm: number; costs: number; killed: boolean; pausedUntil: number; funded?: number } }>(path.join(DIR, "live_state.json"));
@@ -265,7 +268,7 @@ async function watch() {
         off.lastSnap = Date.now();
       }
       if (now.getUTCHours() === SUMMARY_HOUR_UTC && off.summaryDay !== today) {
-        await send(summary());
+        await send(await summary());
         off.summaryDay = today;
       }
       writeFileSync(OFFSET, JSON.stringify(off));
@@ -278,7 +281,7 @@ async function watch() {
 
 if (process.argv[1]?.endsWith("notify.ts")) {
   if (process.argv.includes("chat-id")) chatId();
-  else if (process.argv.includes("summary")) send(summary());
+  else if (process.argv.includes("summary")) summary().then((t) => (process.argv.includes("print") ? console.log(t) : send(t)));
   else if (process.argv.includes("snapshot")) snapshot().then((t) => (process.argv.includes("print") ? console.log(t) : send(t ?? "no live state", true)));
   else if (process.argv.includes("test")) send("✅ Dexter notifier connected.");
   else watch();

@@ -4,7 +4,6 @@ import path from "node:path";
 import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from "../feeds/gmgn";
 import { jevAsk } from "../lp/dossier";
 import { send as tgSend } from "../lp/notify";
-import { solBalance } from "./live";
 import { tokenTraps, transferFeeSchedule } from "../lp/strategy";
 import { LIVE, liveBuy, liveSell, tokenRaw } from "./live";
 import { drawdownFromHigh, emaSeries, emaSpread, higherLows, macdCross, rsi14, swingLows, volumeZ, vwapDist } from "../../karma/quant/indicators";
@@ -46,9 +45,8 @@ const WSOL = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag/swap/v1";
 const START_SOL = Number(process.env.DEGEN_START_SOL ?? 3.5);
 const MODE = LIVE ? "LIVE" : "paper";
-// Telegram (Pedro, 30 Sep: "telegram for updates every 2 hours"): per-trade messages go to the log only; a digest
-// every 2h, and only urgent things (drawdown pause, a live sell that fails) are sent the moment they happen.
-const DIGEST_EVERY_S = 2 * 3600;
+// Telegram (Pedro, 30 Sep): per-trade messages go to the log only. The bags table (2h + on ask) and the daily report
+// come from degen/report.ts via lp/notify.ts; only urgent things (drawdown pause, a failed live sell) are sent from here.
 const send = async (text: string) => log({ ev: "msg", text: text.slice(0, 600) });
 const urgent = (text: string) => tgSend(text);
 // Live drawdown guard (Pedro, 30 Sep: 0.25 SOL a trade, 10 open): new buys stop when equity falls this far below the
@@ -569,31 +567,6 @@ async function sellAlarm(q: Pos, what: string) {
   await urgent(`⚠️ Dexter LIVE: the ${what} sell of ${q.symbol} failed (slippage > 3% or RPC). Still held on-chain; retrying every mark. https://gmgn.ai/sol/token/${q.mint}`);
 }
 
-/** The 2h Telegram digest: equity, open positions, what closed, what Jev saw, LP signals. */
-async function digest(st: State, p: Params) {
-  const since = now() - DIGEST_EVERY_S;
-  const lines = existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").slice(-4000) : [];
-  const ev = lines.map((l) => { try { return JSON.parse(l) as Record<string, unknown> & { t: number; ev: string }; } catch { return null; } }).filter((e): e is Record<string, unknown> & { t: number; ev: string } => !!e && e.t >= since);
-  const closes = st.closed.filter((q) => (q.closed ?? 0) >= since);
-  const decides = ev.filter((e) => e.ev === "decide");
-  const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
-  const net = st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0);
-  const wallet = LIVE ? await solBalance().catch(() => null) : null;
-  const lpf = path.join(SIG_DIR, "lp_signals.jsonl");
-  const lps = existsSync(lpf) ? readFileSync(lpf, "utf8").trim().split("\n").slice(-200).map((l) => { try { return JSON.parse(l) as { t: number; symbol: string }; } catch { return null; } }).filter((e) => e && e.t >= since).map((e) => e!.symbol) : [];
-  const paused = existsSync(path.join(DIR, "PAUSE"));
-  await tgSend([
-    `📊 Dexter ${MODE} · 2h update${paused ? " · ⏸ PAUSED" : ""}`,
-    `Equity ≈${equity.toFixed(3)} SOL (start ${START_SOL}, ${equity - START_SOL >= 0 ? "+" : ""}${(equity - START_SOL).toFixed(3)}) · cash ${st.cash.toFixed(3)}${wallet !== null ? ` · wallet ${wallet.toFixed(3)}` : ""}`,
-    `All time: ${st.closed.length} closed · ${st.closed.filter((x) => (x.pnl ?? 0) > 0).length} profitable · net ${net >= 0 ? "+" : ""}${net.toFixed(3)} SOL`,
-    st.open.length ? `Open ${st.open.length}/${p.max_open}: ${st.open.map((q) => `${q.symbol}${q.mode === "dip" ? "(dip)" : ""} ${pct(q.lastRet)}${q.tp1Done ? " runner" : ""}`).join(" · ")}` : "Open: none",
-    closes.length ? `Closed (2h): ${closes.map((q) => `${q.symbol} ${pct(q.ret ?? 0)} ${q.exitReason}`).join(" · ")}` : "Closed (2h): none",
-    `Jev (2h): ${decides.length} decisions${decides.length ? `, best ${decides.map((e) => `${e.symbol} ${e.p}`).sort((a, b) => Number(b.split(" ").at(-1)) - Number(a.split(" ").at(-1))).slice(0, 3).join(", ")}` : ""}`,
-    lps.length ? `LP signals (2h): ${[...new Set(lps)].join(", ")}` : "",
-    ...ev.filter((e) => e.ev === "review").map((e) => `🧠 Claude review: ${JSON.stringify(e.applied ?? {})}`),
-  ].filter(Boolean).join("\n"));
-}
-
 async function close(st: State, q: Pos, value: number, reason: string) {
   if (LIVE && BigInt(q.rawLeft) > 0n) {
     const r = await liveSell(q.mint, BigInt(q.rawLeft)).catch((e: Error) => (log({ ev: "error", where: "live_close", symbol: q.symbol, reason, msg: e.message.slice(0, 300) }), null));
@@ -736,10 +709,6 @@ async function main() {
         st.reviewedAt = st.closed.length;
         save(st);
         await review(st, p).catch((e) => log({ ev: "error", where: "review", msg: (e as Error).message.slice(0, 300) }));
-      }
-      if (now() - (st.lastDigest ?? 0) >= DIGEST_EVERY_S) {
-        st.lastDigest = now();
-        await digest(st, p).catch((e) => log({ ev: "error", where: "digest", msg: (e as Error).message.slice(0, 300) }));
       }
       const wins = st.closed.filter((x) => (x.pnl ?? 0) > 0).length;
       if (wins >= PROFIT_GOAL && !st.goalSent) {
