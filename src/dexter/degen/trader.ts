@@ -259,7 +259,7 @@ const buzzScore = (t: Trending, hot: Map<string, number>, sig: Map<string, numbe
 // younger than that use 5m (100 min), younger still have no band and are skipped. The 1m read stays as context for Jev.
 const toK = (ks: Awaited<ReturnType<typeof kline>>) => ks.map((k) => ({ t: Math.floor(k.time > 1e12 ? k.time / 1000 : k.time), o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume })).filter((k) => k.c > 0).sort((a, b) => a.t - b.t) as KCandle[];
 const PULLBACK_LOOKBACK = 8; // candles: 2h on 15m, 40 min on 5m
-const STOP_RANGE: [number, number] = [0.08, 0.25];
+const STOP_RANGE: [number, number] = [0.15, 0.25]; // Pedro, 30 Sep (MADE got -8%): "stop loss is too tight": never tighter than -15%
 export async function chart(mint: string) {
   const to = now();
   const m1 = toK(await kline(mint, "1m", to - 100 * 60, to).catch(() => []));
