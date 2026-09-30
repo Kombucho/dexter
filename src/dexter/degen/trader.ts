@@ -157,9 +157,13 @@ async function pumpBuzz(mint: string) {
  * tokens (GMGN *_dup counts). Rapid launch = bags.fm-style one-click launches (launchpad "bags", mints ending BAGS).
  */
 export const RAPID_LAUNCH = new Set(["bags", "rapidlaunch", "rapid_launch"]);
-export function copycat(t: { address: string; is_og?: unknown; image_dup?: unknown; twitter_dup?: unknown; website_dup?: unknown; launchpad_platform?: unknown }): string | null {
+// Vamped (Pedro, 30 Sep): a copied logo is always a copycat. A shared Twitter/website only counts under $300k mcap:
+// narrative coins link the movement's famous X account (e/acc, $12M, 19k holders, shares its Twitter with 3 copies),
+// so the leader shares it too. The old any-dup rule rejected ~60% of every scan (35-41 of 55-70 coins).
+const VAMP_SHARED_MAX_MCAP = 300_000;
+export function copycat(t: { address: string; is_og?: unknown; image_dup?: unknown; twitter_dup?: unknown; website_dup?: unknown; launchpad_platform?: unknown; market_cap?: unknown }): string | null {
   if (t.address.endsWith("BAGS") || RAPID_LAUNCH.has(String(t.launchpad_platform ?? "").toLowerCase())) return "rapid_launch";
-  if (t.is_og !== true && (num(t.image_dup) >= 2 || num(t.twitter_dup) >= 2 || num(t.website_dup) >= 2)) return "vamped";
+  if (t.is_og !== true && (num(t.image_dup) >= 2 || ((num(t.twitter_dup) >= 2 || num(t.website_dup) >= 2) && num(t.market_cap) < VAMP_SHARED_MAX_MCAP))) return "vamped";
   return null;
 }
 
@@ -223,6 +227,8 @@ async function scan(st: State, p: Params) {
   const sigC = signalCount(sig);
   const lpS = lpSignals();
   const seen = new Map<string, Trending>();
+  // 1m list first, so its fields win (Pedro, 30 Sep): GMGN's rug ratio differs by list for the same coin seconds apart
+  // (e/acc 0.02 on 1m, 0.34 on 1h). A coin only on the 5m list falls back to that list's value.
   for (const t of [...t1, ...t5]) if (!seen.has(t.address)) seen.set(t.address, t);
   const held = new Set(st.open.map((q) => q.mint));
   const pass: { t: Trending; score: number }[] = [];
