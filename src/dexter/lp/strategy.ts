@@ -95,10 +95,6 @@ export async function tokenTraps(mint: string): Promise<string[] | null> {
   // freeze holders' accounts. Both are revoked on a normal pump.fun / graduated memecoin.
   if (info?.mintAuthority) traps.push("mintAuthority");
   if (info?.freezeAuthority) traps.push("freezeAuthority");
-  // No rapid-launch coins (Pedro, 29-30 Sep): GMGN's launchpad field misses some (Super Inu, DEW9dSN6: launchpad
-  // unknown, metadata on m.rapidlaunch.io), so read the launcher from the Token-2022 metadata URI itself.
-  const uri = exts.find((e) => e.extension === "tokenMetadata")?.state?.uri ?? "";
-  if (/rapidlaunch\.io|bags\.fm/i.test(uri)) traps.push("rapid_launch");
   trapCache.set(mint, traps);
   return traps;
 }
