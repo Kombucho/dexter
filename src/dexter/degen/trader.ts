@@ -52,7 +52,14 @@ const urgent = (text: string) => tgSend(text);
 // Live drawdown guard (Pedro, 30 Sep: 0.25 SOL a trade, 10 open): new buys stop when equity falls this far below the
 // start; open positions keep their exits. Pedro resumes by deleting data/degen/live/PAUSE after a look.
 const MAX_DRAWDOWN_SOL = Number(process.env.DEGEN_MAX_DRAWDOWN_SOL ?? 1.5);
-const MARK_S = 10;
+// Positions are priced every MARK_S from one batched Jupiter price call (all open coins + SOL); a full sell quote is
+// pulled only near a stop/TP1/trail/floor line (at most every NEAR_QUOTE_S) or every QUOTE_EVERY_S. Pedro, 30 Sep:
+// 10s marks with a quote per coin were slow (~20s per round with 10 open) and ran into Jupiter's rate limit.
+const MARK_S = 3;
+const QUOTE_EVERY_S = 60;
+const NEAR_QUOTE_S = 5;
+const NEAR = 0.03; // "near a line": within 3 points of it
+const TRAIL_CONFIRM = 2; // price reads in a row under the trail line before selling (one wick is not a turn)
 const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
 const COOLDOWN_H = 6;
 const CHART_COOLDOWN_MIN = 10;
@@ -109,6 +116,9 @@ type Pos = {
   id: string; mint: string; symbol: string; opened: number; size: number; cost: number; raw: string; rawLeft: string; realized: number; tp1Done: boolean; peakLeft: number;
   lastValue: number; lastRet: number; noRoute: number; stop?: number; tp1?: number; feeBps?: number; feeCheckedAt?: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
   mode?: "ape" | "dip";
+  // fast marking (Pedro, 30 Sep): price in SOL at the last full quote, the runner's peak price, when it was quoted,
+  // and consecutive price reads under the trail line
+  quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number;
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
 type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number };
@@ -485,10 +495,47 @@ Jev ${(why.p as number).toFixed(2)} · TP1 ${pct(ex.tp1)} (sell ${Math.round(ex.
   await send(`🟢 APE ${t.symbol} · ${p.size_sol} SOL (${MODE})\nmcap $${Math.round(f.mcap_usd / 1000)}k · 5m ${pct(f.change.m5)} · smart ${f.smart_money_holders} · KOL ${f.kol_holders}\nJev ${(why.p as number).toFixed(2)} · TP1 ${pct(p.exits.tp1)} (sell ${Math.round(p.exits.tp1_sell * 100)}%) · SL -${Math.round(p.exits.sl * 100)}% · trail ${Math.round(p.exits.trail * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
 }
 
+/** Jupiter prices in SOL for many mints in one call (usd / SOL usd). Missing mints are simply absent. */
+async function pricesSol(mints: string[]): Promise<Map<string, number>> {
+  const m = new Map<string, number>();
+  if (!mints.length) return m;
+  const r = await fetch(`https://lite-api.jup.ag/price/v3?ids=${[WSOL, ...new Set(mints)].join(",")}`, { signal: AbortSignal.timeout(5_000) }).catch(() => null);
+  const j = r?.ok ? ((await r.json().catch(() => null)) as Record<string, { usdPrice?: number }> | null) : null;
+  const sol = j?.[WSOL]?.usdPrice;
+  if (!j || !sol) return m;
+  for (const k of mints) if ((j[k]?.usdPrice ?? 0) > 0) m.set(k, j[k].usdPrice! / sol);
+  return m;
+}
+
+/** Is this position close enough to any exit line (on the price estimate) that it needs a real quote now? */
+function nearLine(q: Pos, est: number, p: Params): boolean {
+  if (!q.tp1Done) {
+    const ret = (q.realized + est - SWAP_FEE_SOL) / q.cost - 1;
+    const full = est / (Number(BigInt(q.rawLeft)) / Number(BigInt(q.raw))) / q.size - 1;
+    return ret <= -(q.stop ?? p.exits.sl) + NEAR || full >= (q.tp1 ?? p.exits.tp1) - NEAR;
+  }
+  return (q.trailHits ?? 0) >= 1 || q.realized + est - SWAP_FEE_SOL <= q.cost * (1 + NEAR);
+}
+
 async function mark(st: State, p0: Params) {
-  for (const [i, q] of [...st.open].entries()) {
-    if (i) await new Promise((r) => setTimeout(r, 1_000)); // Jupiter lite-api rate-limits back-to-back quotes
+  const px = await pricesSol(st.open.map((q) => q.mint));
+  let quotes = 0;
+  for (const q of [...st.open]) {
     const p = { ...p0, exits: q.mode === "dip" ? p0.dip.exits : p0.exits };
+    const cur = px.get(q.mint);
+    if (q.tp1Done && q.peakPx && cur !== undefined) {
+      q.peakPx = Math.max(q.peakPx, cur);
+      q.trailHits = cur <= q.peakPx * (1 - p.exits.trail) ? (q.trailHits ?? 0) + 1 : 0;
+    }
+    const est = cur !== undefined && q.lastPx && q.quotedValue !== undefined ? (q.quotedValue * cur) / q.lastPx : null;
+    const age = now() - (q.quotedAt ?? 0);
+    const due = est === null || age >= QUOTE_EVERY_S || (q.trailHits ?? 0) >= TRAIL_CONFIRM || (age >= NEAR_QUOTE_S && nearLine(q, est, p));
+    if (!due) {
+      q.lastValue = est!;
+      q.lastRet = (q.realized + est! - SWAP_FEE_SOL) / q.cost - 1;
+      continue;
+    }
+    if (quotes++) await new Promise((r) => setTimeout(r, 1_000)); // Jupiter lite-api rate-limits back-to-back quotes
     const left = BigInt(q.rawLeft);
     const v = await sellValue(q.mint, left);
     if (!v) {
@@ -503,6 +550,12 @@ async function mark(st: State, p0: Params) {
     const ret = total / q.cost - 1;
     q.lastValue = value;
     q.lastRet = ret;
+    q.quotedValue = value;
+    q.quotedAt = now();
+    if (cur !== undefined) {
+      q.lastPx = cur;
+      if (q.tp1Done && !q.peakPx && value > 0) q.peakPx = (cur * q.peakLeft) / value; // runner from before fast marking
+    }
     const fullMultiple = leftShare > 0 ? value / leftShare / q.size : 0; // price move vs entry, impact included
     if (q.feeBps && now() - (q.feeCheckedAt ?? q.opened) >= FEE_CHECK_S) {
       q.feeCheckedAt = now();
@@ -538,6 +591,8 @@ async function mark(st: State, p0: Params) {
           q.rawLeft = (left - sold).toString();
           q.tp1Done = true;
           q.peakLeft = value - Number(s.out) / 1e9;
+          q.quotedValue = q.peakLeft;
+          if (cur !== undefined) q.peakPx = cur;
           log({ ev: "tp1", id: q.id, symbol: q.symbol, sold_sol: +got.toFixed(4), multiple: +fullMultiple.toFixed(3) });
           await send(`💰 TP1 ${q.symbol}: sold ${Math.round(p.exits.tp1_sell * 100)}% at ${pct(fullMultiple - 1)} → +${got.toFixed(3)} SOL back (${MODE}). Trailing the rest.`);
         }
@@ -549,7 +604,10 @@ async function mark(st: State, p0: Params) {
         await close(st, q, value, "breakeven_stop");
         continue;
       }
-      if (value <= q.peakLeft * (1 - p.exits.trail)) {
+      // the trail runs on the market price's peak (not the sell quote's) and needs TRAIL_CONFIRM reads under the line;
+      // without a price feed it falls back to the quote's peak
+      const trailHit = q.peakPx && cur !== undefined ? (q.trailHits ?? 0) >= TRAIL_CONFIRM : value <= q.peakLeft * (1 - p.exits.trail);
+      if (trailHit) {
         await close(st, q, value, "trail_stop");
         continue;
       }
