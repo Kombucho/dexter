@@ -99,6 +99,21 @@ export async function tokenTraps(mint: string): Promise<string[] | null> {
   return traps;
 }
 
+/**
+ * Fresh (uncached) Token-2022 transfer fee of a mint: the fee now and the scheduled one (a raise takes effect 2 epochs
+ * after it's set). Dexter re-reads it hourly on fee coins it holds and sells if a raise is scheduled.
+ */
+export async function transferFeeSchedule(mint: string): Promise<{ bps: number; nextBps: number; nextEpoch: number } | null> {
+  const params = [mint, { encoding: "jsonParsed" }];
+  const r = await fetch(process.env.SOLANA_FALLBACK_RPC_URL || "https://api.mainnet-beta.solana.com", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAccountInfo", params }), signal: AbortSignal.timeout(10_000) })
+    .then(async (x) => (x.ok ? ((await x.json()) as { result?: { value: { data: { parsed?: { info?: { extensions?: { extension: string; state?: Record<string, { epoch?: number; transferFeeBasisPoints?: number }> }[] } } } } | null } }).result ?? null : null))
+    .catch(() => null);
+  const ext = r?.value?.data?.parsed?.info?.extensions?.find((e) => e.extension === "transferFeeConfig");
+  if (!r?.value) return null;
+  if (!ext) return { bps: 0, nextBps: 0, nextEpoch: 0 };
+  return { bps: ext.state?.olderTransferFee?.transferFeeBasisPoints ?? 0, nextBps: ext.state?.newerTransferFee?.transferFeeBasisPoints ?? 0, nextEpoch: ext.state?.newerTransferFee?.epoch ?? 0 };
+}
+
 export async function rugVeto(mint: string): Promise<{ veto: boolean; stats: Record<string, unknown> }> {
   const traps = await tokenTraps(mint);
   if (traps === null) return { veto: true, stats: { token_unverified: true } };

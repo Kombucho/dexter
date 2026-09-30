@@ -5,7 +5,7 @@ import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from 
 import { jevAsk } from "../lp/dossier";
 import { send as tgSend } from "../lp/notify";
 import { solBalance } from "./live";
-import { tokenTraps } from "../lp/strategy";
+import { tokenTraps, transferFeeSchedule } from "../lp/strategy";
 import { LIVE, liveBuy, liveSell } from "./live";
 import { drawdownFromHigh, emaSeries, emaSpread, higherLows, macdCross, rsi14, swingLows, volumeZ, vwapDist } from "../../karma/quant/indicators";
 import type { Candle as KCandle } from "../../karma/sources/ta";
@@ -61,6 +61,9 @@ const CHART_COOLDOWN_MIN = 10;
 // Pedro, 29 Sep: after a close the coin may be bought again in 30 min (was 6h from the open). The chart rules decide
 // whether it's a real pullback; a long ban only blocked the good re-entry (HOLDERS bounced after its stop).
 const REENTRY_MIN = 30;
+const MAX_FEE_BPS = 300;
+const FEE_TP1_PER_PCT = 0.05; // +5 points of first take-profit per 1% transfer fee
+const FEE_CHECK_S = 3600;
 const REVIEW_EVERY = 10;
 const PROFIT_GOAL = 10; // Pedro: "if we hit 10 profits we can move out" (a review, never an automatic go-live)
 const MODEL = process.env.DEGEN_REVIEW_MODEL ?? "claude-opus-5";
@@ -106,7 +109,7 @@ const BOUNDS: Record<string, [number, number]> = {
 
 type Pos = {
   id: string; mint: string; symbol: string; opened: number; size: number; cost: number; raw: string; rawLeft: string; realized: number; tp1Done: boolean; peakLeft: number;
-  lastValue: number; lastRet: number; noRoute: number; stop?: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
+  lastValue: number; lastRet: number; noRoute: number; stop?: number; tp1?: number; feeBps?: number; feeCheckedAt?: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
   mode?: "ape" | "dip";
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
@@ -324,7 +327,12 @@ async function scan(st: State, p: Params) {
   log({ ev: "scan", tokens: seen.size, pass: pass.length, rejects });
   for (const { t, score } of pass.slice(0, Math.min(room, p.candidates_per_scan))) {
     const traps = await tokenTraps(t.address).catch(() => null);
-    if (traps === null || traps.length) {
+    // Transfer-fee coins (Pedro, 30 Sep): a fee up to 3% is accepted if it is the ONLY trap, and the first take-profit
+    // rises by 5 points per 1% of fee (1% -> +30%, 2% -> +35%, 3% -> +40%), which keeps break-even near 0.40. Hooks,
+    // delegates, live authorities and fees above 3% still block.
+    const fees = (traps ?? []).map((x) => /^transferFee_(\d+)bps$/.exec(x));
+    const feeBps = traps && traps.length && fees.every(Boolean) ? Math.max(...fees.map((m) => Number(m![1]))) : 0;
+    if (traps === null || (traps.length && !(feeBps > 0 && feeBps <= MAX_FEE_BPS))) {
       log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: traps === null ? "token_unverified" : "token_traps", traps });
       st.cooldown[t.address] = now() + COOLDOWN_H * 3600;
       continue;
@@ -360,12 +368,14 @@ async function scan(st: State, p: Params) {
     };
     // Pedro, 29 Sep: Jev's question must fit the PULLBACK setup the chart rules now select. The old reference told Jev
     // to want momentum and called "first red after a vertical run" a warning: exactly what the pullback rules pick.
+    const tp1 = p.exits.tp1 + FEE_TP1_PER_PCT * (feeBps / 100);
     const j = await jevAsk("Dexter degen pullback", {
       question: "Dexter is a fast memecoin spot trader. It only buys hot coins on a PULLBACK: the coin ran, then cooled back to its Bollinger midline on the 15m chart (RSI 30-55, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
       exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
       setup: { timeframe: c.tf, pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), vs_midline: c.bb_mid_dist, rsi14: c.rsi14, pullback_low: c.pullback_low_dist, stop: -c.stop_pct, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
       reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers, while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it. Listed LP wallets opening positions here (copy_wallets_opened_2h) are a buy-side signal, stronger when our past copies of those wallets won.",
-    }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(p.exits.tp1 * 100)}% before breaking below its pullback low (stop -${Math.round(c.stop_pct * 100)}%)?` } }).catch(() => null);
+      transfer_fee: feeBps ? { pct: feeBps / 100, note: `charged on the buy and the sell, so the take-profit is raised to +${Math.round(tp1 * 100)}%` } : null,
+    }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(tp1 * 100)}% before breaking below its pullback low (stop -${Math.round(c.stop_pct * 100)}%)?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
     const bar = p.ape_bar;
     log({ ev: "decide", symbol: t.symbol, mint: t.address, p: pJ, bar: +bar.toFixed(3), score, facts, chart: c });
@@ -373,7 +383,7 @@ async function scan(st: State, p: Params) {
       st.cooldown[t.address] = now() + 3600; // look again in an hour
       continue;
     }
-    await open(st, p, t, { p: pJ, score, facts, chart: c });
+    await open(st, p, t, { p: pJ, score, facts, chart: c, tp1, fee_bps: feeBps });
   }
 }
 
@@ -450,7 +460,7 @@ async function open(st: State, p: Params, t: Trending, why: Record<string, unkno
     raw = r.tokenRaw;
     log({ ev: "live_fill", side: "buy", symbol: t.symbol, sig: r.sig, sol: +r.solSpent.toFixed(5), raw: r.tokenRaw.toString(), quoted_raw: q.out.toString() });
   }
-  const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: raw.toString(), rawLeft: raw.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version, stop: mode === "ape" ? ((why.chart as { stop_pct?: number } | undefined)?.stop_pct ?? undefined) : undefined };
+  const pos: Pos = { mode, id: `degen:${t.address.slice(0, 6)}:${now()}`, mint: t.address, symbol: t.symbol, opened: now(), size: p.size_sol, cost, raw: raw.toString(), rawLeft: raw.toString(), realized: 0, tp1Done: false, peakLeft: 0, lastValue: p.size_sol, lastRet: 0, noRoute: 0, why: { ...why, entry_impact: q.impact, entry_mcap: num(t.market_cap) }, version: p.version, stop: mode === "ape" ? ((why.chart as { stop_pct?: number } | undefined)?.stop_pct ?? undefined) : undefined, tp1: typeof why.tp1 === "number" ? why.tp1 : undefined, feeBps: typeof why.fee_bps === "number" && why.fee_bps > 0 ? why.fee_bps : undefined };
   st.cash -= cost;
   st.open.push(pos);
   log({ ev: "open", mode, id: pos.id, symbol: t.symbol, mint: t.address, size: p.size_sol, p: why.p, impact: q.impact, mcap: num(t.market_cap) });
@@ -482,12 +492,21 @@ async function mark(st: State, p0: Params) {
     q.lastValue = value;
     q.lastRet = ret;
     const fullMultiple = leftShare > 0 ? value / leftShare / q.size : 0; // price move vs entry, impact included
+    if (q.feeBps && now() - (q.feeCheckedAt ?? q.opened) >= FEE_CHECK_S) {
+      q.feeCheckedAt = now();
+      const fs = await transferFeeSchedule(q.mint).catch(() => null);
+      if (fs && Math.max(fs.bps, fs.nextBps) > q.feeBps) {
+        log({ ev: "fee_raise", symbol: q.symbol, mint: q.mint, entry_bps: q.feeBps, ...fs });
+        await close(st, q, value, "fee_raise");
+        continue;
+      }
+    }
     if (!q.tp1Done) {
       if (ret <= -(q.stop ?? p.exits.sl)) { // ape: under the pullback low (set at entry); dip / older: the fixed stop
         await close(st, q, value, "stop_loss");
         continue;
       }
-      if (fullMultiple - 1 >= p.exits.tp1) {
+      if (fullMultiple - 1 >= (q.tp1 ?? p.exits.tp1)) {
         const sellRaw = (left * BigInt(Math.round(p.exits.tp1_sell * 1000))) / 1000n;
         const s = await sellValue(q.mint, sellRaw);
         if (s) {
