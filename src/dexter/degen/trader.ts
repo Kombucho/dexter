@@ -712,13 +712,14 @@ async function review(st: State, p: Params) {
   } catch {
     changes = {};
   }
-  const { next, applied } = applyChanges(p, changes);
+  // Pedro, 1 Oct: "Claude review should make suggestions not decisions". The review never writes params.json: it files
+  // a suggestion (reviews/suggest-<trades>.json, the log, the daily report) and Pedro decides what goes live.
+  const { applied: suggested } = applyChanges(p, changes);
   const rationale = text.replace(/CHANGES[\s\S]*$/, "").trim();
   mkdirSync(path.join(DIR, "reviews"), { recursive: true });
-  writeFileSync(path.join(DIR, "reviews", `v${p.version}-to-v${next.version}.json`), JSON.stringify({ t: now(), rationale, proposed: changes, applied, trades: slim }, null, 1));
-  if (Object.keys(applied).length) writeFileSync(PARAMS, JSON.stringify(next, null, 1));
-  log({ ev: "review", from: p.version, to: Object.keys(applied).length ? next.version : p.version, applied });
-  await send(`🧠 Claude review after ${st.closed.length} trades\n${rationale.slice(0, 1500)}\n${Object.keys(applied).length ? `Changes (v${p.version}→v${next.version}): ${Object.entries(applied).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(", ")}` : "No parameter changes."}`);
+  writeFileSync(path.join(DIR, "reviews", `suggest-${st.closed.length}.json`), JSON.stringify({ t: now(), params_version: p.version, rationale, proposed: changes, suggested, trades: slim }, null, 1));
+  log({ ev: "review", version: p.version, suggested, rationale: rationale.slice(0, 900) });
+  await send(`🧠 Claude review after ${st.closed.length} trades (suggestion only)\n${rationale.slice(0, 1500)}\n${Object.keys(suggested).length ? `Suggests: ${Object.entries(suggested).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(", ")}` : "No changes suggested."}`);
 }
 
 /** Live only: the chain is the book. A position written off as rugged whose tokens still sit in the wallet and

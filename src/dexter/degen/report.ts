@@ -79,7 +79,7 @@ export async function degenDaily(): Promise<string> {
   const net = c.reduce((a, q) => a + (q.pnl ?? 0), 0);
   const green = c.filter((q) => (q.pnl ?? 0) > 0);
   const log = existsSync(path.join(DIR, "log.jsonl")) ? readFileSync(path.join(DIR, "log.jsonl"), "utf8").trim().split("\n").slice(-20000) : [];
-  const ev = log.map((l) => { try { return JSON.parse(l) as { t: number; ev: string; applied?: Record<string, [unknown, unknown]>; to?: number }; } catch { return null; } }).filter((e) => e && e.t >= day) as { t: number; ev: string; applied?: Record<string, [unknown, unknown]>; to?: number }[];
+  const ev = log.map((l) => { try { return JSON.parse(l) as { t: number; ev: string; applied?: Record<string, [unknown, unknown]>; suggested?: Record<string, [unknown, unknown]>; rationale?: string; to?: number }; } catch { return null; } }).filter((e) => e && e.t >= day) as { t: number; ev: string; applied?: Record<string, [unknown, unknown]>; suggested?: Record<string, [unknown, unknown]>; rationale?: string; to?: number }[];
   const buys = ev.filter((e) => e.ev === "open").length;
   const lines = [`📊 Dexter daily · ${new Date().toISOString().slice(0, 10)}${existsSync(path.join(DIR, "PAUSE")) ? " · ⏸ PAUSED" : ""}`, walletLine(wallet(sol, st))];
   lines.push(`24h: ${buys} buys · ${c.length} closed · ${green.length} green · net ${sgn(net)} SOL`);
@@ -91,8 +91,10 @@ export async function degenDaily(): Promise<string> {
   }
   const runners = st.open.filter((q) => q.tp1Done).length;
   lines.push(`open ${st.open.length}${runners ? ` (${runners} runner${runners > 1 ? "s" : ""})` : ""} · ${sgn(st.open.reduce((a, q) => a + q.realized + q.lastValue - q.cost, 0))} SOL unrealised`);
-  const version = (JSON.parse(readFileSync(path.join(DIR, "params.json"), "utf8")) as { version: number }).version;
-  for (const r of ev.filter((e) => e.ev === "review")) lines.push(`🧠 Claude tuned: ${Object.entries(r.applied ?? {}).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(", ") || "no change"}${version > (r.to ?? version) ? " (since reverted)" : ""}`);
+  for (const r of ev.filter((e) => e.ev === "review" && e.suggested)) {
+    const sug = Object.entries(r.suggested ?? {}).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(", ");
+    lines.push(`🧠 Claude suggests (your call): ${sug || "no changes"}${r.rationale ? `\n   why: ${r.rationale.slice(0, 300)}` : ""}`);
+  }
   return lines.join("\n");
 }
 
