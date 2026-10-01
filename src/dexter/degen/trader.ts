@@ -66,6 +66,17 @@ const TIGHT_TRAIL_FROM = 2;
 const TIGHT_TRAIL = 0.2;
 const trailWidth = (q: Pos, base: number, peakMultiple: number) => (q.mode !== "dip" && peakMultiple >= TIGHT_TRAIL_FROM ? Math.min(base, TIGHT_TRAIL) : base);
 const TRAIL_CONFIRM = 2; // price reads in a row under the trail line before selling (one wick is not a turn)
+// Pedro, 1 Oct (hardcoded from the backtest of 52 bought setups on 1m candles): apes stop at -35% (not the -15..-25%
+// pullback low: 14 of 25 bought coins that touched -15% came back to +25% before -35%) and take profit on a ladder,
+// 25% of the original position at 1.5x, 2x and 3x, the rest on the trail. +2.07 SOL vs +0.19 for "sell 40% at +25%"
+// at -15%, ahead in both halves of the period. Dips keep their own exits (params.dip.exits).
+const APE_STOP = 0.35;
+const LADDER: [number, number][] = [[1.5, 0.25], [2, 0.25], [3, 0.25]];
+/** Take-profit levels for this position: apes ladder (shifted up by a transfer fee's TP1 bump), dips one level. */
+const levels = (q: Pos, p: Params): [number, number][] =>
+  q.mode === "dip" ? [[1 + (q.tp1 ?? p.exits.tp1), p.exits.tp1_sell]] : LADDER.map(([m, f]) => [m + Math.max(0, (q.tp1 ?? 0.25) - 0.25), f]);
+const stopOf = (q: Pos, p: Params) => (q.mode === "dip" ? (q.stop ?? p.exits.sl) : APE_STOP);
+const hitOf = (q: Pos) => q.ladderHit ?? (q.tp1Done ? 1 : 0); // ladder steps already sold (old runners: their TP1)
 const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
 const COOLDOWN_H = 6;
 const CHART_COOLDOWN_MIN = 10;
@@ -124,7 +135,7 @@ type Pos = {
   mode?: "ape" | "dip";
   // fast marking (Pedro, 30 Sep): price in SOL at the last full quote, the runner's peak price, when it was quoted,
   // and consecutive price reads under the trail line
-  quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number; entryPx?: number;
+  quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number; entryPx?: number; ladderHit?: number;
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
 type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number };
@@ -518,9 +529,11 @@ function nearLine(q: Pos, est: number, p: Params): boolean {
   if (!q.tp1Done) {
     const ret = (q.realized + est - SWAP_FEE_SOL) / q.cost - 1;
     const full = est / (Number(BigInt(q.rawLeft)) / Number(BigInt(q.raw))) / q.size - 1;
-    return ret <= -(q.stop ?? p.exits.sl) + NEAR || full >= (q.tp1 ?? p.exits.tp1) - NEAR;
+    return ret <= -stopOf(q, p) + NEAR || full >= levels(q, p)[0][0] - 1 - NEAR;
   }
-  return (q.trailHits ?? 0) >= 1 || q.realized + est - SWAP_FEE_SOL <= q.cost * (1 + NEAR);
+  const next = levels(q, p)[hitOf(q)];
+  const full = q.entryPx && q.lastPx ? q.lastPx / q.entryPx : 0;
+  return (q.trailHits ?? 0) >= 1 || q.realized + est - SWAP_FEE_SOL <= q.cost * (1 + NEAR) || (!!next && full >= next[0] - NEAR);
 }
 
 async function mark(st: State, p0: Params) {
@@ -574,39 +587,47 @@ async function mark(st: State, p0: Params) {
         continue;
       }
     }
-    if (!q.tp1Done) {
-      if (ret <= -(q.stop ?? p.exits.sl)) { // ape: under the pullback low (set at entry); dip / older: the fixed stop
-        await close(st, q, value, "stop_loss");
-        continue;
-      }
-      if (fullMultiple - 1 >= (q.tp1 ?? p.exits.tp1)) {
-        const sellRaw = (left * BigInt(Math.round(p.exits.tp1_sell * 1000))) / 1000n;
-        const s = await sellValue(q.mint, sellRaw);
-        if (s) {
-          let got = Number(s.out) / 1e9 - SWAP_FEE_SOL;
-          let sold = sellRaw;
-          if (LIVE) {
-            const r = await liveSell(q.mint, sellRaw).catch((e: Error) => (log({ ev: "error", where: "live_tp1", symbol: q.symbol, msg: e.message.slice(0, 300) }), null));
-            if (!r) {
-              await sellAlarm(q, "TP1");
-              continue; // not sold: try again on the next mark
-            }
-            got = r.solGot;
-            sold = r.sold;
-            log({ ev: "live_fill", side: "sell_tp1", symbol: q.symbol, sig: r.sig, sol: +r.solGot.toFixed(5), raw: r.sold.toString() });
+    if (!q.tp1Done && ret <= -stopOf(q, p)) { // apes: -35% (Pedro, 1 Oct); dips: their own stop
+      await close(st, q, value, "stop_loss");
+      continue;
+    }
+    const lv = levels(q, p);
+    const hit = hitOf(q);
+    if (hit < lv.length && fullMultiple >= lv[hit][0]) {
+      const [lvl, frac] = lv[hit];
+      const want = (BigInt(q.raw) * BigInt(Math.round(frac * 1000))) / 1000n; // a share of the ORIGINAL position
+      const sellRaw = want < left ? want : left;
+      const s = await sellValue(q.mint, sellRaw);
+      if (s) {
+        let got = Number(s.out) / 1e9 - SWAP_FEE_SOL;
+        let sold = sellRaw;
+        if (LIVE) {
+          const r = await liveSell(q.mint, sellRaw).catch((e: Error) => (log({ ev: "error", where: "live_tp1", symbol: q.symbol, msg: e.message.slice(0, 300) }), null));
+          if (!r) {
+            await sellAlarm(q, `TP ${lvl}x`);
+            continue; // not sold: try again on the next mark
           }
-          q.realized += got;
-          q.rawLeft = (left - sold).toString();
-          q.tp1Done = true;
-          q.peakLeft = value - Number(s.out) / 1e9;
-          q.quotedValue = q.peakLeft;
-          if (cur !== undefined) q.peakPx = cur;
-          log({ ev: "tp1", id: q.id, symbol: q.symbol, sold_sol: +got.toFixed(4), multiple: +fullMultiple.toFixed(3) });
-          await send(`💰 TP1 ${q.symbol}: sold ${Math.round(p.exits.tp1_sell * 100)}% at ${pct(fullMultiple - 1)} → +${got.toFixed(3)} SOL back (${MODE}). Trailing the rest.`);
+          got = r.solGot;
+          sold = r.sold;
+          log({ ev: "live_fill", side: "sell_tp1", level: lvl, symbol: q.symbol, sig: r.sig, sol: +r.solGot.toFixed(5), raw: r.sold.toString() });
         }
-        continue;
+        q.realized += got;
+        q.rawLeft = (left - sold).toString();
+        q.ladderHit = hit + 1;
+        const leftValue = value - Number(s.out) / 1e9;
+        if (!q.tp1Done) {
+          q.tp1Done = true;
+          q.peakLeft = leftValue;
+          if (cur !== undefined) q.peakPx = cur;
+        } else q.peakLeft = Math.max(q.peakLeft * (leftValue / Math.max(value, 1e-9)), leftValue);
+        q.quotedValue = leftValue;
+        log({ ev: "tp1", id: q.id, symbol: q.symbol, level: lvl, sold_sol: +got.toFixed(4), multiple: +fullMultiple.toFixed(3) });
+        await send(`💰 ${q.symbol}: sold ${Math.round(frac * 100)}% at ${lvl}x (${pct(fullMultiple - 1)}) → +${got.toFixed(3)} SOL (${MODE}).`);
+        if (BigInt(q.rawLeft) <= 0n) await close(st, q, 0, "ladder_done");
       }
-    } else {
+      continue;
+    }
+    if (q.tp1Done) {
       q.peakLeft = Math.max(q.peakLeft, value);
       if (q.realized + value - SWAP_FEE_SOL <= q.cost) {
         await close(st, q, value, "breakeven_stop");
