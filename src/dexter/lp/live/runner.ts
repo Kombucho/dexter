@@ -625,7 +625,9 @@ class Runner {
   async openCopy(st: State, w: string, pl: OpenPool, theirPos: string, now: number) {
     const skip = (reason: string, extra: Record<string, unknown> = {}) => log({ ev: "copy_skip", reason, wallet: w, pool: pl.poolAddress, name: pl.tokenX, ...extra });
     const size = positionSize(st.treasury, st.open.length, now);
-    if (!size) return skip("no_room");
+    // Scan-only opens nothing, so the frozen LP treasury (killed 30 Sep) must not gate the scan: it skipped every open
+    // as no_room for 24h and the degen got no LP signals (1 Oct).
+    if (!size && !SCAN_ONLY) return skip("no_room");
     const RISK = /insider|cut|stop|crash|pedro|blacklist|signal_exit|fee_dead|dumper/;
     const cooling = st.closed.filter((p) => p.closed && now - p.closed < (RISK.test(p.exitReason ?? "") ? 12 : 1) * 3600);
     if ([...st.open, ...cooling].some((p) => p.pool === pl.poolAddress || p.mint === pl.tokenXMint)) return skip("held_or_cooling");
