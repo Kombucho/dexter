@@ -73,27 +73,7 @@ export async function degenBags(prev: Record<string, number> = {}): Promise<stri
   lines.push(open.length ? `<pre>${[`${pad("Coin", 10)}${pad("SOL", 8)}P&L`, ...rows].map(esc).join("\n")}</pre>` : "no open coins");
   if (closes.length) lines.push(esc(`closed (2h): ${closes.map((q) => `${q.symbol} ${sgn(q.pnl ?? 0)} (${reasons[q.exitReason ?? ""] ?? q.exitReason})`).join(" · ")}`));
   lines.push(esc(`${open.length} open ${sgn(openPnl)} SOL · ${walletLine(wallet(sol, st))}`));
-  lines.push(...rhSection(2));
   return lines.join("\n");
-}
-
-/** The Robinhood paper watcher (degen/robinhood.ts), booked in USD: a short section under the Solana numbers. */
-const RH = path.join(process.cwd(), "data", "degen", "robinhood", "state.json");
-type RhPos = { symbol: string; opened: number; cost: number; realized: number; lastValue: number; lastRet: number; ladderHit: number; closed?: number; pnl?: number; exitReason?: string };
-function rhSection(sinceH: number): string[] {
-  if (!existsSync(RH)) return [];
-  const st = JSON.parse(readFileSync(RH, "utf8")) as { cash: number; open: RhPos[]; closed: RhPos[] };
-  const now = Date.now() / 1000;
-  const usd = (x: number) => `${x >= 0 ? "+" : "-"}$${Math.abs(x).toFixed(2)}`;
-  const open = [...st.open].sort((a, b) => b.lastRet - a.lastRet);
-  const closes = st.closed.filter((q) => (q.closed ?? 0) >= now - sinceH * 3600);
-  const all = st.closed.reduce((a, q) => a + (q.pnl ?? 0), 0);
-  const equity = st.cash + st.open.reduce((a, q) => a + q.lastValue, 0);
-  const lines = [`🟢 <b>Robinhood</b> (paper, USD)`];
-  if (open.length) lines.push(`<pre>${open.map((q) => `${pad(q.symbol.slice(0, 9), 10)}${pad(usd(q.realized + q.lastValue - q.cost), 9)}${pc(q.lastRet)}${q.ladderHit ? ` · ${q.ladderHit} sold` : ""} · ${age(now - q.opened)}`).map(esc).join("\n")}</pre>`);
-  if (closes.length) lines.push(esc(`closed (${sinceH}h): ${closes.map((q) => `${q.symbol} ${usd(q.pnl ?? 0)} (${reasons[q.exitReason ?? ""] ?? q.exitReason})`).join(" · ")}`));
-  lines.push(esc(`${open.length} open · ${st.closed.length} closed ${usd(all)} · book $${equity.toFixed(0)} of $1000`));
-  return lines;
 }
 
 /** The daily report: the last 24h of trades, what Jev called, Claude's tuning, and the wallet vs funded. */
@@ -121,7 +101,6 @@ export async function degenDaily(): Promise<string> {
     const sug = Object.entries(r.suggested ?? {}).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(", ");
     lines.push(`🧠 Claude suggests (your call): ${sug || "no changes"}${r.rationale ? `\n   why: ${r.rationale.slice(0, 300)}` : ""}`);
   }
-  lines.push(...rhSection(24));
   return lines.join("\n");
 }
 

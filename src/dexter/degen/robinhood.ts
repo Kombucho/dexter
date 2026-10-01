@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { jevAsk } from "../lp/dossier";
+import { send as tgSend } from "../lp/notify";
 import type { Candle as KCandle } from "../../karma/sources/ta";
 import { readChart } from "./chart";
 import { loadParams } from "./trader";
@@ -23,6 +24,9 @@ import { loadParams } from "./trader";
  *            liquidity (GT reports v4 pools' liquidity far too high) + the pool fee + gas
  *   exits    Solana's: -35% stop, 25% at 1.5x/2x/3x, the rest trails 30% (20% once past 2x), break-even floor
  * Booked in USD; compare with Solana by % return per trade. State: data/degen/robinhood/{state.json, log.jsonl}.
+ * SILENT (Pedro, 1 Oct: "keep the paper on the background for 2 weeks and return the results then, don't want
+ * visibility on that"): nothing in the bags table or the daily report. After RESULTS_AFTER_D days it sends ONE
+ * Telegram message comparing it with Solana live over the same window, and writes results.json; then keeps running.
  */
 const DIR = path.join(process.cwd(), "data", "degen", "robinhood");
 const STATE = path.join(DIR, "state.json");
@@ -47,6 +51,8 @@ const TIGHT_TRAIL_FROM = 2;
 const TIGHT_TRAIL = 0.2;
 const TRAIL_CONFIRM = 2;
 const REENTRY_MIN = 30;
+const RESULTS_AFTER_D = 14;
+const SOL_LIVE = path.join(process.cwd(), "data", "degen", "live", "state.json");
 const NOT_MEME = /^(W?ETH|USD.?|USDC|USDT|DAI|W?BTC|BTC.?|PONS)$/i;
 
 type Pos = {
@@ -54,7 +60,7 @@ type Pos = {
   realized: number; lastPx: number; lastValue: number; lastRet: number; peakPx?: number; ladderHit: number; trailHits: number; misses: number;
   why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number;
 };
-type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number };
+type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reported?: number };
 
 const now = () => Math.floor(Date.now() / 1000);
 const num = (x: unknown) => (typeof x === "number" ? x : Number(x ?? NaN));
@@ -327,6 +333,42 @@ function close(st: State, q: Pos, px: number, liq: number, reason: string) {
   log({ ev: "close", id: q.id, symbol: q.symbol, reason, pnl: q.pnl, ret: q.ret, held_min: Math.round((q.closed - q.opened) / 60) });
 }
 
+/** The 2-week verdict: Robinhood paper vs Solana live on the same window, by % return per trade (books differ in size). */
+export function results(st: State) {
+  const stats = (rets: number[]) => {
+    const n = rets.length;
+    const mean = n ? rets.reduce((a, b) => a + b, 0) / n : 0;
+    const sd = n > 1 ? Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : 0;
+    return { trades: n, win_rate: n ? +(rets.filter((r) => r > 0).length / n).toFixed(2) : null, mean_ret: +mean.toFixed(4), se: n > 1 ? +(sd / Math.sqrt(n)).toFixed(4) : null };
+  };
+  const rh = stats(st.closed.map((q) => q.ret ?? 0));
+  const sol = existsSync(SOL_LIVE) ? (JSON.parse(readFileSync(SOL_LIVE, "utf8")) as { closed: { opened: number; ret?: number; pnl?: number }[] }).closed.filter((q) => q.opened >= st.started) : [];
+  const so = stats(sol.map((q) => q.ret ?? 0));
+  const rhPnl = st.closed.reduce((a, q) => a + (q.pnl ?? 0), 0);
+  const solPnl = sol.reduce((a, q) => a + (q.pnl ?? 0), 0);
+  const equity = st.cash + st.open.reduce((a, q) => a + q.lastValue, 0);
+  const reasons: Record<string, number> = {};
+  for (const q of st.closed) reasons[q.exitReason ?? "?"] = (reasons[q.exitReason ?? "?"] ?? 0) + 1;
+  // Go-live gate (agreed 1 Oct): Robinhood beats Solana per trade by more than the noise, and Solana itself is profitable
+  const beats = rh.trades >= 20 && rh.mean_ret - so.mean_ret > 2 * Math.hypot(rh.se ?? 0, so.se ?? 0);
+  const gate = beats && solPnl > 0;
+  return { days: +((now() - st.started) / 86400).toFixed(1), robinhood: { ...rh, pnl_usd: +rhPnl.toFixed(2), book_usd: +equity.toFixed(2), open: st.open.length, exits: reasons }, solana_live: { ...so, pnl_sol: +solPnl.toFixed(3) }, beats_solana: beats, go_live_gate: gate };
+}
+
+async function report(st: State) {
+  const r = results(st);
+  writeFileSync(path.join(DIR, "results.json"), JSON.stringify({ t: now(), ...r }, null, 1));
+  const pc = (x: number) => `${x >= 0 ? "+" : ""}${(100 * x).toFixed(1)}%`;
+  const wr = (x: number | null) => (x === null ? "–" : `${Math.round(x * 100)}%`);
+  await tgSend(
+    `🟢 Robinhood paper: ${r.days}-day results\n` +
+      `Robinhood (paper): ${r.robinhood.trades} trades · ${wr(r.robinhood.win_rate)} green · ${pc(r.robinhood.mean_ret)} avg per trade · ${r.robinhood.pnl_usd >= 0 ? "+" : "-"}$${Math.abs(r.robinhood.pnl_usd).toFixed(0)} on $1000 (${r.robinhood.open} still open)\n` +
+      `Solana live, same window: ${r.solana_live.trades} trades · ${wr(r.solana_live.win_rate)} green · ${pc(r.solana_live.mean_ret)} avg per trade · ${r.solana_live.pnl_sol >= 0 ? "+" : ""}${r.solana_live.pnl_sol} SOL\n` +
+      (r.go_live_gate ? "Verdict: passes the gate (beats Solana beyond noise, Solana profitable). Your call on going live." : `Verdict: does NOT pass the gate (${r.robinhood.trades < 20 ? "fewer than 20 trades" : !r.beats_solana ? "not clearly better than Solana per trade" : "Solana live isn't profitable"}). Stays paper.`),
+  );
+  log({ ev: "results", ...r });
+}
+
 async function main() {
   mkdirSync(DIR, { recursive: true });
   const st = loadState();
@@ -339,6 +381,11 @@ async function main() {
         lastScan = Date.now();
         await scan(st);
       }
+      if (!st.reported && now() - st.started >= RESULTS_AFTER_D * 86400) {
+        st.reported = now();
+        save(st);
+        await report(st);
+      }
     } catch (e) {
       log({ ev: "error", msg: (e as Error).message.slice(0, 300) });
     }
@@ -347,4 +394,7 @@ async function main() {
   }
 }
 
-if (path.basename(process.argv[1] ?? "") === "robinhood.ts") main();
+if (path.basename(process.argv[1] ?? "") === "robinhood.ts") {
+  if (process.argv.includes("results")) console.log(JSON.stringify(results(loadState()), null, 1));
+  else main();
+}
