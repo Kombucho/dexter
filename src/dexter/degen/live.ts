@@ -121,6 +121,7 @@ export async function sweepAccounts(keep: Set<string>, value: (mint: string, raw
   }
   const done: { sig: string; accounts: number; burned: number; rent: number }[] = [];
   const failed: string[] = [];
+  const refunds: Record<string, number> = {}; // mint -> rent back (SOL), so the trader can credit the coin's trade
   const send1 = async (batch: typeof todo) => {
     const tx = new Transaction();
     for (const a of batch) {
@@ -130,6 +131,7 @@ export async function sweepAccounts(keep: Set<string>, value: (mint: string, raw
     }
     const sig = await sendTx({ what: `rent_sweep_${batch.length}`, tx, signers: [], guard: { instructions: tx.instructions.length, programs: [...new Set(batch.map((a) => a.program))] }, detail: { accounts: batch.map((a) => a.pubkey) } }, kp, null, batch.map((a) => a.mint));
     done.push({ sig, accounts: batch.length, burned: batch.filter((a) => a.burn).length, rent: batch.reduce((s, a) => s + a.lamports, 0) / 1e9 });
+    for (const a of batch) refunds[a.mint] = (refunds[a.mint] ?? 0) + a.lamports / 1e9;
   };
   for (let i = 0; i < todo.length; i += 8) {
     const batch = todo.slice(i, i + 8);
@@ -140,5 +142,5 @@ export async function sweepAccounts(keep: Set<string>, value: (mint: string, raw
       for (const a of batch) await send1([a]).catch((e: Error) => failed.push(`${a.mint.slice(0, 8)}: ${e.message.slice(0, 80)}`));
     }
   }
-  return { closed: done.reduce((s, d) => s + d.accounts, 0), burned: done.reduce((s, d) => s + d.burned, 0), rentSol: +done.reduce((s, d) => s + d.rent, 0).toFixed(6), sigs: done.map((d) => d.sig), kept, failed };
+  return { closed: done.reduce((s, d) => s + d.accounts, 0), burned: done.reduce((s, d) => s + d.burned, 0), rentSol: +done.reduce((s, d) => s + d.rent, 0).toFixed(6), sigs: done.map((d) => d.sig), kept, failed, refunds };
 }

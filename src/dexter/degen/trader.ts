@@ -145,6 +145,8 @@ type Pos = {
   id: string; mint: string; symbol: string; opened: number; size: number; cost: number; raw: string; rawLeft: string; realized: number; tp1Done: boolean; peakLeft: number;
   lastValue: number; lastRet: number; noRoute: number; stop?: number; tp1?: number; feeBps?: number; feeCheckedAt?: number; why: Record<string, unknown>; closed?: number; exitReason?: string; pnl?: number; ret?: number; version: number;
   mode?: "ape" | "dip";
+  // chain bookkeeping (1 Oct): account rent credited back after the sweep, and the pre-restatement booked P&L
+  rentBack?: number; pnlBooked?: number;
   // fast marking (Pedro, 30 Sep): price in SOL at the last full quote, the runner's peak price, when it was quoted,
   // and consecutive price reads under the trail line
   quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number; entryPx?: number; ladderHit?: number;
@@ -696,6 +698,39 @@ async function sweep(st: State) {
     return v ? Number(v.out) / 1e9 : lastQuoteFail === "no_route" ? 0 : null; // no route at all: worthless dust
   });
   if (r.closed || r.failed.length) log({ ev: "rent_sweep", ...r });
+  // The rent came back from the coin's token account: it was paid inside that trade's buy cost, so it goes back to the
+  // trade (1 Oct: unbooked refunds left the closed-trade P&L ~0.002 SOL low per trade).
+  for (const [mint, sol] of Object.entries(r.refunds)) {
+    const q = st.closed.filter((x) => x.mint === mint).at(-1);
+    if (!q || q.pnl === undefined) continue;
+    q.pnl = +(q.pnl + sol).toFixed(6);
+    q.ret = +(q.pnl / q.cost).toFixed(4);
+    q.rentBack = +((q.rentBack ?? 0) + sol).toFixed(6);
+    log({ ev: "rent_credited", id: q.id, symbol: q.symbol, sol: +sol.toFixed(6) });
+  }
+}
+
+/**
+ * RESTATEMENT (data/degen/live/RESTATE.json: {"<closed id>": {"pnl": sol, "note": "why"}}): a closed trade's P&L set to
+ * what the chain says (1 Oct: rebuilt from every wallet transaction since the 30 Sep handover). The booked number is
+ * kept as pnlBooked. Applied by the running bot, so a deploy or the next save can't overwrite it.
+ */
+function restate(st: State) {
+  const f = path.join(DIR, "RESTATE.json");
+  if (!existsSync(f)) return;
+  const fix = JSON.parse(readFileSync(f, "utf8")) as Record<string, { pnl: number; note?: string }>;
+  let n = 0;
+  for (const [id, r] of Object.entries(fix)) {
+    const q = st.closed.find((x) => x.id === id);
+    if (!q) continue;
+    q.pnlBooked ??= q.pnl;
+    q.pnl = +r.pnl.toFixed(6);
+    q.ret = +(q.pnl / q.cost).toFixed(4);
+    n++;
+  }
+  log({ ev: "restated", trades: n, of: Object.keys(fix).length, net: +st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0).toFixed(6) });
+  unlinkSync(f);
+  save(st);
 }
 
 async function close(st: State, q: Pos, value: number, reason: string) {
@@ -721,12 +756,13 @@ async function close(st: State, q: Pos, value: number, reason: string) {
   st.stopped ??= {};
   if (reason === "stop_loss" && q.lastPx) st.stopped[q.mint] = { at: now(), px: q.lastPx, symbol: q.symbol };
   else delete st.stopped[q.mint];
-  st.cash += q.realized + value - (value > 0 ? SWAP_FEE_SOL : 0);
+  // live cash is the wallet, which already holds the banked take-profits: only the sale itself is new SOL
+  st.cash += (LIVE ? 0 : q.realized) + value - (value > 0 ? SWAP_FEE_SOL : 0);
   st.open = st.open.filter((x) => x !== q);
   st.closed.push(q);
   const wins = st.closed.filter((x) => (x.pnl ?? 0) > 0).length;
   const net = st.closed.reduce((a, x) => a + (x.pnl ?? 0), 0);
-  const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
+  const equity = equityOf(st);
   if (q.mode !== "dip" && (q.pnl ?? 0) > 0) {
     const w = loadWatch();
     if (!w[q.mint]) {
@@ -799,7 +835,6 @@ async function reconcile(st: State) {
     const held = await tokenRaw(q.mint).catch(() => 0n);
     const v = held > 0n ? await quote(q.mint, WSOL, held.toString()) : null;
     if (!v) continue;
-    st.cash -= q.realized; // undo close(): a zero-value close only moved the position's realized TP1 into cash
     q.rawLeft = (held < BigInt(q.rawLeft) ? held : BigInt(q.rawLeft)).toString();
     q.lastValue = Number(v.out) / 1e9;
     q.noRoute = 0;
@@ -818,6 +853,9 @@ async function reconcile(st: State) {
  * account rent left with each buy (inside its cost) and came back through the rent sweep unbooked, and fees were
  * estimates. Synced between trades, so no swap is ever half-booked; drift over 0.002 SOL is logged.
  */
+/** Equity: cash plus every open coin at its sell quote. Live cash is the wallet, which already holds each coin's
+ *  banked take-profits; paper keeps them on the position until it closes. (1 Oct: live counted them twice.) */
+const equityOf = (st: State) => st.cash + st.open.reduce((a, x) => a + x.lastValue + (LIVE ? 0 : x.realized), 0);
 const CASH_SYNC_MS = 60_000;
 let lastCashSync = 0;
 async function syncCash(st: State) {
@@ -848,11 +886,12 @@ async function main() {
         for (const q of st.open.filter((x) => mints.has(x.mint))) await close(st, q, q.lastValue, "manual");
         if (!st.open.some((x) => mints.has(x.mint))) unlinkSync(closeFile);
       }
+      if (LIVE) restate(st);
       if (LIVE && Date.now() - lastCashSync >= CASH_SYNC_MS) {
         lastCashSync = Date.now();
         await syncCash(st).catch((e) => log({ ev: "error", where: "cash_sync", msg: (e as Error).message.slice(0, 300) }));
       }
-      const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
+      const equity = equityOf(st);
       if (LIVE && equity < START_SOL - MAX_DRAWDOWN_SOL && !existsSync(path.join(DIR, "PAUSE"))) {
         writeFileSync(path.join(DIR, "PAUSE"), `drawdown guard ${new Date().toISOString()}: equity ${equity.toFixed(3)} < ${START_SOL} - ${MAX_DRAWDOWN_SOL}\n`);
         log({ ev: "paused", reason: "drawdown", equity: +equity.toFixed(4) });
