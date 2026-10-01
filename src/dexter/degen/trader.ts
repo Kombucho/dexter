@@ -80,7 +80,10 @@ const LADDER: [number, number][] = [[1.5, 0.25], [2, 0.25], [3, 0.25]];
 /** Take-profit levels for this position: apes ladder (shifted up by a transfer fee's TP1 bump), dips one level. */
 const levels = (q: Pos, p: Params): [number, number][] =>
   q.mode === "dip" ? [[1 + (q.tp1 ?? p.exits.tp1), p.exits.tp1_sell]] : LADDER.map(([m, f]) => [m + Math.max(0, (q.tp1 ?? 0.25) - 0.25), f]);
-const stopOf = (q: Pos, p: Params) => (q.mode === "dip" ? (q.stop ?? p.exits.sl) : APE_STOP);
+// Pedro, 1 Oct (neet, TROLL on -7% dip stops): "no stops lower than 15% in any type of plays". A floor, whatever
+// params.json or a position's own stop says.
+const MIN_STOP = 0.15;
+const stopOf = (q: Pos, p: Params) => Math.max(MIN_STOP, q.mode === "dip" ? (q.stop ?? p.exits.sl) : APE_STOP);
 const hitOf = (q: Pos) => q.ladderHit ?? (q.tp1Done ? 1 : 0); // ladder steps already sold (old runners: their TP1)
 const SWAP_FEE_SOL = 0.002; // base + priority fee per swap (paper)
 const COOLDOWN_H = 6;
@@ -126,7 +129,7 @@ export const DEFAULTS = {
   exits: { sl: 0.15, tp1: 0.25, tp1_sell: 0.5, trail: 0.3 },
   dip: {
     min_mcap: 10_000_000, min_liq: 300_000, near_support: 0.04, near_ema50: 0.03, max_rsi_1h: 45, min_bounce_15m: 0.005,
-    exits: { sl: 0.07, tp1: 0.1, tp1_sell: 0.5, trail: 0.06 },
+    exits: { sl: 0.15, tp1: 0.1, tp1_sell: 0.5, trail: 0.06 },
   },
 };
 type Params = typeof DEFAULTS;
