@@ -83,6 +83,13 @@ const CHART_COOLDOWN_MIN = 10;
 // Pedro, 29 Sep: after a close the coin may be bought again in 30 min (was 6h from the open). The chart rules decide
 // whether it's a real pullback; a long ban only blocked the good re-entry (HOLDERS bounced after its stop).
 const REENTRY_MIN = 30;
+// Pedro, 1 Oct ("stop re-buying falling coins"): after a STOP the coin is bought again only once buyers have taken it
+// back 10%+ above the price we were stopped out at, with buys at least matching sells. Of 10 live buybacks after a
+// stop, the 4 winners came back in +10..+25% over the stop exit, the 5 losers -2..+8% (still lying where it broke);
+// time since the stop did not separate them (BAGSPAY waited 7h and lost). A trail/TP exit clears the mark.
+const RECLAIM = 0.1;
+const RECLAIM_MIN_BUY_SELL = 1;
+const STOP_MEMORY_H = 48;
 const MAX_FEE_BPS = 300;
 const FEE_TP1_PER_PCT = 0.05; // +5 points of first take-profit per 1% transfer fee
 const FEE_CHECK_S = 3600;
@@ -138,7 +145,9 @@ type Pos = {
   quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number; entryPx?: number; ladderHit?: number;
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
-type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number; lastSweep?: number };
+type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number; lastSweep?: number;
+  /** coins whose last exit was a stop: when, and the market price (SOL) we were stopped out at */
+  stopped?: Record<string, { at: number; px: number; symbol: string }> };
 const loadWatch = (): Record<string, Watch> => {
   const w: Record<string, Watch> = existsSync(WATCH) ? JSON.parse(readFileSync(WATCH, "utf8")) : {};
   for (const [m, sym] of Object.entries(PINNED)) w[m] ??= { symbol: sym, added: now(), source: "pin" };
@@ -348,9 +357,10 @@ async function scan(st: State, p: Params) {
   }
   const pass: { t: Trending; score: number }[] = [];
   const rejects: Record<string, number> = {};
+  const reclaim = await reclaimCheck(st, [...seen.keys()].filter((m) => !held.has(m) && (st.cooldown[m] ?? 0) <= now()));
   for (const t of seen.values()) {
     if (held.has(t.address) || (st.cooldown[t.address] ?? 0) > now()) continue;
-    const r = filterReason(t, p);
+    const r = filterReason(t, p) ?? reclaim(t.address, num(t.buys) / Math.max(num(t.sells), 1));
     if (r) {
       rejects[r] = (rejects[r] ?? 0) + 1;
       continue;
@@ -462,6 +472,8 @@ async function dipScan(st: State, p: Params) {
     const knife = read.from_low < 0.01; // printing new lows: not a dip, a knife
     log({ ev: "dip_read", symbol: entry.symbol, mint, trendOk, atLevel, cooled, bouncing, knife, read });
     if (!(trendOk && atLevel && cooled && bouncing && !knife)) continue;
+    const notBack = (await reclaimCheck(st, [mint]))(mint, null);
+    if (notBack) continue; // logged by reclaimCheck
     const traps = await tokenTraps(mint).catch(() => null);
     if (traps === null || traps.length) continue;
     const j = await jevAsk("Dexter dip buy", {
@@ -522,6 +534,40 @@ async function pricesSol(mints: string[]): Promise<Map<string, number>> {
   if (!j || !sol) return m;
   for (const k of mints) if ((j[k]?.usdPrice ?? 0) > 0) m.set(k, j[k].usdPrice! / sol);
   return m;
+}
+
+/**
+ * Buyback gate after a stop (RECLAIM): one batched price call for the stopped coins among `mints`, then a check per
+ * coin. Returns null when the coin may be bought, else the skip reason. Coins never stopped (or stopped > 48h ago) pass.
+ */
+async function reclaimCheck(st: State, mints: string[]): Promise<(mint: string, buySell: number | null) => string | null> {
+  const stopped = st.stopped ?? {};
+  for (const [m, s] of Object.entries(stopped)) if (now() - s.at > STOP_MEMORY_H * 3600) delete stopped[m];
+  const want = mints.filter((m) => stopped[m]);
+  const px = await pricesSol(want);
+  return (mint, buySell) => {
+    const s = stopped[mint];
+    if (!s) return null;
+    const cur = px.get(mint);
+    const over = cur !== undefined ? cur / s.px - 1 : null;
+    const why = over === null ? "stopped_no_price" : over < RECLAIM ? "stopped_not_reclaimed" : buySell !== null && buySell < RECLAIM_MIN_BUY_SELL ? "stopped_sellers_lead" : null;
+    if (why) {
+      log({ ev: "skip", symbol: s.symbol, mint, reason: why, over_stop: over === null ? null : +over.toFixed(3), buy_sell: buySell === null ? null : +buySell.toFixed(2), since_stop_min: Math.round((now() - s.at) / 60) });
+      st.cooldown[mint] = now() + CHART_COOLDOWN_MIN * 60; // look again in 10 min
+    }
+    return why;
+  };
+}
+
+/** Seed the stop memory once from history: coins whose latest exit, in the last 48h, was a stop. */
+function seedStopped(st: State) {
+  if (st.stopped) return;
+  st.stopped = {};
+  const last = new Map<string, Pos>();
+  for (const q of [...st.closed].sort((a, b) => (a.closed ?? 0) - (b.closed ?? 0))) last.set(q.mint, q);
+  for (const [m, q] of last)
+    if (q.exitReason === "stop_loss" && q.lastPx && !st.open.some((x) => x.mint === m) && now() - (q.closed ?? 0) <= STOP_MEMORY_H * 3600)
+      st.stopped[m] = { at: q.closed!, px: q.lastPx, symbol: q.symbol };
 }
 
 /** Is this position close enough to any exit line (on the price estimate) that it needs a real quote now? */
@@ -686,6 +732,9 @@ async function close(st: State, q: Pos, value: number, reason: string) {
   q.closed = now();
   q.exitReason = reason;
   st.cooldown[q.mint] = now() + (reason === "no_route_rugged" ? COOLDOWN_H * 3600 : REENTRY_MIN * 60);
+  st.stopped ??= {};
+  if (reason === "stop_loss" && q.lastPx) st.stopped[q.mint] = { at: now(), px: q.lastPx, symbol: q.symbol };
+  else delete st.stopped[q.mint];
   st.cash += q.realized + value - (value > 0 ? SWAP_FEE_SOL : 0);
   st.open = st.open.filter((x) => x !== q);
   st.closed.push(q);
@@ -782,6 +831,7 @@ async function main() {
   mkdirSync(DIR, { recursive: true });
   const st = loadState();
   await reconcile(st).catch((e) => log({ ev: "error", where: "reconcile", msg: (e as Error).message.slice(0, 300) }));
+  seedStopped(st);
   save(st);
   if (!existsSync(PARAMS)) writeFileSync(PARAMS, JSON.stringify(DEFAULTS, null, 1));
   console.log(`dexter degen (${MODE}): ${st.cash.toFixed(3)} SOL cash, ${st.open.length} open, ${st.closed.length} closed`);
