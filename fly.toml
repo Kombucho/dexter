@@ -7,8 +7,9 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
 [env]
   # ARMED 28 Sep 2026 by Pedro for the 4.7 SOL pilot. The runner still needs data/lp/LIVE_ARMED (date ≥ today);
   # to disarm: delete that file (stops sending within one tick) or remove "runner" here and redeploy.
+  # Pedro, 1 Oct: robinhood = paper watcher for Robinhood Chain memecoins (no wallet), live only if it beats Solana.
   # Pedro, 30 Sep: paper bots closed; degen trades LIVE (0.25 SOL, 10 open). copypaper stays as the signal watcher.
-  DEXTER_SERVICES = "notify,runner,peers,copypaper,rising,degen"
+  DEXTER_SERVICES = "notify,runner,peers,copypaper,rising,degen,robinhood"
   DEGEN_LIVE = "1"
   DEGEN_DIR = "/app/data/degen/live"
   DEGEN_START_SOL = "3.7"

@@ -26,6 +26,8 @@ const SERVICES = {
   // pump.fun buzz, Karma's 1m chart read, Jev apes, Jupiter-quoted fills, TP1 + trail; every trade to Telegram;
   // Claude tunes the params every 10 trades.
   degen: ["src/dexter/degen/trader.ts"],
+  // Robinhood Chain PAPER watcher (Pedro, 1 Oct): the degen's rules on Robinhood memecoins, no wallet, no swaps.
+  robinhood: ["src/dexter/degen/robinhood.ts"],
 };
 const wanted = (process.env.DEXTER_SERVICES ?? "paper,notify").split(",").map((s) => s.trim()).filter(Boolean);
 
