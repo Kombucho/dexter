@@ -6,9 +6,12 @@
  * after each swap, so costs include fees, priority fees and ATA rent.
  */
 import { swapSolToToken, swapTokenToSol } from "../lp/live/executor";
+import { createRequire } from "node:module";
+import { PROGRAMS } from "../lp/live/guard";
 import { send as sendTx } from "../lp/live/send";
 import { loadKeypair } from "../lp/live/wallet";
 import { rpc as shared } from "../rpc";
+const require = createRequire(import.meta.url);
 
 export const LIVE = process.env.DEGEN_LIVE === "1";
 const SLIPPAGE_BPS = 300; // executor's cap: a swap that can't clear 3% waits for the next mark instead of dumping
@@ -87,4 +90,55 @@ export async function liveSell(mint: string, raw: bigint) {
   const sig = await sendSafe(() => swapTokenToSol(mint, amount.toString(), kp.publicKey, SLIPPAGE_BPS), kp, mint);
   await settle();
   return { sig, solGot: (await solBalance()) - sol0, sold: amount };
+}
+
+/**
+ * RENT SWEEP (Pedro, 1 Oct: "claim the rent and set this up automatically"). Every token account the bot no longer
+ * trades holds ~0.002 SOL of rent: empty ones are closed, dust worth less than `burnBelowSol` (less than the rent it
+ * locks) is burned and closed, anything worth more is left alone. Mints in `keep` (open positions) are never touched.
+ * Rent goes back to the bot; guard.ts re-checks every instruction (burn/close only, rent to the bot).
+ */
+export async function sweepAccounts(keep: Set<string>, value: (mint: string, raw: bigint) => Promise<number | null>, burnBelowSol = 0.002) {
+  await ensureRpc();
+  const kp = bot();
+  const { Transaction, PublicKey } = require("@solana/web3.js") as typeof import("@solana/web3.js");
+  const spl = require("@solana/spl-token") as typeof import("@solana/spl-token");
+  type Acct = { pubkey: string; mint: string; amount: bigint; lamports: number; program: string };
+  const accts: Acct[] = [];
+  for (const program of [PROGRAMS.TOKEN, PROGRAMS.TOKEN_2022]) {
+    const r = await rpc<{ value: { pubkey: string; account: { lamports: number; data: { parsed: { info: { mint: string; tokenAmount: { amount: string } } } } } }[] }>("getTokenAccountsByOwner", [kp.publicKey.toBase58(), { programId: program }, { encoding: "jsonParsed", commitment: "confirmed" }]);
+    for (const a of r.value) accts.push({ pubkey: a.pubkey, mint: a.account.data.parsed.info.mint, amount: BigInt(a.account.data.parsed.info.tokenAmount.amount), lamports: a.account.lamports, program });
+  }
+  const todo: (Acct & { burn: boolean })[] = [];
+  const kept: { mint: string; sol: number | null }[] = [];
+  for (const a of accts.filter((x) => !keep.has(x.mint))) {
+    if (a.amount === 0n) todo.push({ ...a, burn: false });
+    else {
+      const v = await value(a.mint, a.amount);
+      if (v !== null && v < burnBelowSol) todo.push({ ...a, burn: true });
+      else kept.push({ mint: a.mint, sol: v });
+    }
+  }
+  const done: { sig: string; accounts: number; burned: number; rent: number }[] = [];
+  const failed: string[] = [];
+  const send1 = async (batch: typeof todo) => {
+    const tx = new Transaction();
+    for (const a of batch) {
+      const acct = new PublicKey(a.pubkey), prog = new PublicKey(a.program);
+      if (a.burn) tx.add(spl.createBurnInstruction(acct, new PublicKey(a.mint), kp.publicKey, a.amount, [], prog));
+      tx.add(spl.createCloseAccountInstruction(acct, kp.publicKey, kp.publicKey, [], prog));
+    }
+    const sig = await sendTx({ what: `rent_sweep_${batch.length}`, tx, signers: [], guard: { instructions: tx.instructions.length, programs: [...new Set(batch.map((a) => a.program))] }, detail: { accounts: batch.map((a) => a.pubkey) } }, kp, null, batch.map((a) => a.mint));
+    done.push({ sig, accounts: batch.length, burned: batch.filter((a) => a.burn).length, rent: batch.reduce((s, a) => s + a.lamports, 0) / 1e9 });
+  };
+  for (let i = 0; i < todo.length; i += 8) {
+    const batch = todo.slice(i, i + 8);
+    try {
+      await send1(batch);
+    } catch {
+      // one bad account (e.g. Token-2022 with withheld fees) fails the batch: retry them one by one
+      for (const a of batch) await send1([a]).catch((e: Error) => failed.push(`${a.mint.slice(0, 8)}: ${e.message.slice(0, 80)}`));
+    }
+  }
+  return { closed: done.reduce((s, d) => s + d.accounts, 0), burned: done.reduce((s, d) => s + d.burned, 0), rentSol: +done.reduce((s, d) => s + d.rent, 0).toFixed(6), sigs: done.map((d) => d.sig), kept, failed };
 }

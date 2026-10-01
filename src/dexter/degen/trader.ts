@@ -5,7 +5,7 @@ import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from 
 import { jevAsk } from "../lp/dossier";
 import { send as tgSend } from "../lp/notify";
 import { tokenTraps, transferFeeSchedule } from "../lp/strategy";
-import { LIVE, liveBuy, liveSell, tokenRaw } from "./live";
+import { LIVE, liveBuy, liveSell, sweepAccounts, tokenRaw } from "./live";
 import { drawdownFromHigh, emaSeries, emaSpread, higherLows, macdCross, rsi14, swingLows, volumeZ, vwapDist } from "../../karma/quant/indicators";
 import type { Candle as KCandle } from "../../karma/sources/ta";
 
@@ -138,7 +138,7 @@ type Pos = {
   quotedValue?: number; lastPx?: number; peakPx?: number; quotedAt?: number; trailHits?: number; entryPx?: number; ladderHit?: number;
 };
 type Watch = { symbol: string; added: number; source: "pin" | "auto" | "traded"; lastRead?: number; read?: Record<string, unknown> };
-type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number };
+type State = { cash: number; open: Pos[]; closed: Pos[]; cooldown: Record<string, number>; started: number; reviewedAt: number; goalSent?: boolean; lastDip?: number; lastDigest?: number; lastSweep?: number };
 const loadWatch = (): Record<string, Watch> => {
   const w: Record<string, Watch> = existsSync(WATCH) ? JSON.parse(readFileSync(WATCH, "utf8")) : {};
   for (const [m, sym] of Object.entries(PINNED)) w[m] ??= { symbol: sym, added: now(), source: "pin" };
@@ -654,7 +654,20 @@ async function sellAlarm(q: Pos, what: string) {
   await urgent(`⚠️ Dexter LIVE: the ${what} sell of ${q.symbol} failed (slippage > 3% or RPC). Still held on-chain; retrying every mark. https://gmgn.ai/sol/token/${q.mint}`);
 }
 
+let sweepSoon = true; // a full exit leaves an empty token account: sweep its rent on the next loop
+const SWEEP_EVERY_S = 1800;
+/** Live: close empty token accounts and burn+close dust worth less than its rent (Pedro, 1 Oct). */
+async function sweep(st: State) {
+  const r = await sweepAccounts(new Set(st.open.map((q) => q.mint)), async (mint, raw) => {
+    await new Promise((res) => setTimeout(res, 1_000)); // Jupiter lite-api rate limit
+    const v = await quote(mint, WSOL, raw.toString());
+    return v ? Number(v.out) / 1e9 : lastQuoteFail === "no_route" ? 0 : null; // no route at all: worthless dust
+  });
+  if (r.closed || r.failed.length) log({ ev: "rent_sweep", ...r });
+}
+
 async function close(st: State, q: Pos, value: number, reason: string) {
+  sweepSoon = true;
   if (LIVE && BigInt(q.rawLeft) > 0n) {
     const r = await liveSell(q.mint, BigInt(q.rawLeft)).catch((e: Error) => (log({ ev: "error", where: "live_close", symbol: q.symbol, reason, msg: e.message.slice(0, 300) }), null));
     if (!r) {
@@ -790,6 +803,11 @@ async function main() {
         writeFileSync(path.join(DIR, "PAUSE"), `drawdown guard ${new Date().toISOString()}: equity ${equity.toFixed(3)} < ${START_SOL} - ${MAX_DRAWDOWN_SOL}\n`);
         log({ ev: "paused", reason: "drawdown", equity: +equity.toFixed(4) });
         await urgent(`🛑 Dexter LIVE paused: equity ${equity.toFixed(3)} SOL is ${MAX_DRAWDOWN_SOL} below the ${START_SOL} start. No new buys; open positions keep their exits. Delete data/degen/live/PAUSE to resume.`);
+      }
+      if (LIVE && (sweepSoon || now() - (st.lastSweep ?? 0) >= SWEEP_EVERY_S)) {
+        sweepSoon = false;
+        st.lastSweep = now();
+        await sweep(st).catch((e) => log({ ev: "error", where: "rent_sweep", msg: (e as Error).message.slice(0, 300) }));
       }
       const paused = existsSync(path.join(DIR, "PAUSE"));
       if (!paused && Date.now() - lastScan >= p.scan_every_s * 1000) {
