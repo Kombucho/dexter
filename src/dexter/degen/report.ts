@@ -51,6 +51,7 @@ export async function degenBags(prev: Record<string, number> = {}): Promise<stri
   const head = `👜 <b>Bags</b> · ${new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" })}${paused ? " · ⏸ PAUSED (no new buys)" : ""}`;
   const rows: string[] = [];
   const open = [...st.open].sort((a, b) => b.lastRet - a.lastRet);
+  const dipEx = (JSON.parse(readFileSync(path.join(DIR, "params.json"), "utf8")) as { dip: { exits: { sl: number; tp1: number } } }).dip.exits;
   for (const q of open) {
     const pnl = q.realized + q.lastValue - q.cost;
     const lv = q.mode === "dip" ? null : [1.5, 2, 3].map((m) => m + Math.max(0, (q.tp1 ?? 0.25) - 0.25));
@@ -58,7 +59,7 @@ export async function degenBags(prev: Record<string, number> = {}): Promise<stri
     const peakX = q.peakPx && q.entryPx ? q.peakPx / q.entryPx : 0;
     const trail = `trails ${peakX >= 2 ? `20% (peak ${peakX.toFixed(1)}x)` : `${TRAIL * 100}%`} off the peak`;
     const nextSell = lv && hit < lv.length ? `next 25% at ${lv[hit].toFixed(1)}x` : "";
-    let note = q.tp1Done ? [`runner: ${hit} sold`, nextSell, trail].filter(Boolean).join(" · ") : lv ? `stop -35% · ${nextSell}` : `stop ${pc(-(q.stop ?? 0.15))} · TP1 ${pc(q.tp1 ?? 0.25)}`;
+    let note = q.tp1Done ? [`runner: ${hit} sold`, nextSell, trail].filter(Boolean).join(" · ") : lv ? `stop -35% · ${nextSell}` : `dip · stop ${pc(-(q.stop ?? dipEx.sl))} · TP1 ${pc(q.tp1 ?? dipEx.tp1)}`;
     note += ` · ${age(now - q.opened)}`;
     if (typeof prev[q.id] === "number") note += ` · was ${pc(prev[q.id])}`;
     prev[q.id] = q.lastRet;
