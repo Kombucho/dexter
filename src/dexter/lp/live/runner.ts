@@ -988,7 +988,9 @@ class Runner {
     }
     // 2. Equity from the chain (live); dry keeps the treasury's own books.
     const unrealized = st.open.reduce((a, p) => a + p.value - p.locked, 0);
-    if (!DRY) st.treasury.equity = +((await solBalance(this.pub)) + st.open.reduce((a, p) => a + p.locked, 0) - st.treasury.costs).toFixed(6);
+    // Scan-only holds nothing: the wallet's SOL is the degen trader's (Pedro, 30 Sep), so the LP treasury stays frozen at
+    // its last real value instead of claiming the wallet (1 Oct: both books counted the same ~1 SOL).
+    if (!DRY && !SCAN_ONLY) st.treasury.equity = +((await solBalance(this.pub)) + st.open.reduce((a, p) => a + p.locked, 0) - st.treasury.costs).toFixed(6);
     // Pedro-approved reset of a FALSE daily stop (data/lp/RESET_DAILY_STOP): unpause and restart the day's baseline
     // from the real equity. Never clears a kill switch (only a human restart does).
     const resetFile = path.join(DIR, "RESET_DAILY_STOP");
@@ -1179,7 +1181,8 @@ async function main() {
     p.conv.lastCheckTick = -1e9;
     p.conv.lastExitCheckTick = -1e9;
   }
-  console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} · mode ${MODE} · ≤${POLICY.MAX_OPEN} × ${POLICY.MAX_POSITION_SHARE * 100}% as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
+  if (SCAN_ONLY) console.log(`Dexter LP runner SCAN-ONLY · mode ${MODE} · alerts only, opens nothing, no treasury (wallet ${r.pub.toBase58()} is the degen trader's)`);
+  else console.log(`Dexter LP runner ${DRY ? "DRY (simulate only)" : "LIVE"} · mode ${MODE} · ≤${POLICY.MAX_OPEN} × ${POLICY.MAX_POSITION_SHARE * 100}% as ${r.pub.toBase58()} · equity ${st.treasury.equity.toFixed(3)} SOL · payouts ${POLICY.SWEEP_SHARE * 100}% to ${r.owner?.toBase58() ?? "(unset)"} · tick ${TICK_MS / 60000}m`);
   let lastFull = 0;
   for (;;) {
     if (lastFull && Date.now() - lastFull < TICK_MS && (MODE === "copy" || !DRY)) {
@@ -1216,7 +1219,8 @@ async function main() {
     st.lastTick = Date.now();
     save(st);
     const t = st.treasury;
-    console.log(`${new Date().toISOString()} equity ${t.equity.toFixed(4)} · open ${st.open.length} · closed ${st.closed.length} · paid to Pedro ${t.swept.toFixed(4)}${t.killed ? " · KILLED" : ""}`);
+    if (SCAN_ONLY) console.log(`${new Date().toISOString()} scan-only · no LP positions · the wallet is the degen trader's`);
+    else console.log(`${new Date().toISOString()} equity ${t.equity.toFixed(4)} · open ${st.open.length} · closed ${st.closed.length} · paid to Pedro ${t.swept.toFixed(4)}${t.killed ? " · KILLED" : ""}`);
     if (verdict === "stop" || ONCE) return;
     await new Promise((res) => setTimeout(res, MODE === "copy" ? COPY.POLL_MS : DRY ? TICK_MS : WATCH_MS));
   }

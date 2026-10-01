@@ -5,7 +5,7 @@ import { hotSearches, kline, signals, tokenInfo, trending, type Trending } from 
 import { jevAsk } from "../lp/dossier";
 import { send as tgSend } from "../lp/notify";
 import { tokenTraps, transferFeeSchedule } from "../lp/strategy";
-import { LIVE, liveBuy, liveSell, sweepAccounts, tokenRaw } from "./live";
+import { LIVE, liveBuy, liveSell, solBalance, sweepAccounts, tokenRaw } from "./live";
 import { emaSeries, rsi14, swingLows } from "../../karma/quant/indicators";
 import { readChart } from "./chart";
 import type { Candle as KCandle } from "../../karma/sources/ta";
@@ -44,7 +44,8 @@ const LOG = path.join(DIR, "log.jsonl");
 const PARAMS = path.join(DIR, "params.json");
 const WSOL = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag/swap/v1";
-const START_SOL = Number(process.env.DEGEN_START_SOL ?? 3.5);
+// Live: what the wallet held at handover, the same number degen/report.ts counts the wallet against.
+const START_SOL = Number(process.env.DEGEN_FUNDED_SOL ?? process.env.DEGEN_START_SOL ?? 3.5);
 const MODE = LIVE ? "LIVE" : "paper";
 // Telegram (Pedro, 30 Sep): per-trade messages go to the log only. The bags table (2h + on ask) and the daily report
 // come from degen/report.ts via lp/notify.ts; only urgent things (drawdown pause, a failed live sell) are sent from here.
@@ -53,6 +54,9 @@ const urgent = (text: string) => tgSend(text);
 // Live drawdown guard (Pedro, 30 Sep: 0.25 SOL a trade, 10 open): new buys stop when equity falls this far below the
 // start; open positions keep their exits. Pedro resumes by deleting data/degen/live/PAUSE after a look.
 const MAX_DRAWDOWN_SOL = Number(process.env.DEGEN_MAX_DRAWDOWN_SOL ?? 1.5);
+// Never bought with: sells, account rent and sweeps need SOL even when every slot is full. The old book's lag
+// (0.2 SOL under the wallet) was this buffer by accident.
+const SOL_RESERVE = LIVE ? 0.05 : 0;
 // Positions are priced every MARK_S from one batched Jupiter price call (all open coins + SOL); a full sell quote is
 // pulled only near a stop/TP1/trail/floor line (at most every NEAR_QUOTE_S) or every QUOTE_EVERY_S. Pedro, 30 Sep:
 // 10s marks with a quote per coin were slow (~20s per round with 10 open) and ran into Jupiter's rate limit.
@@ -317,7 +321,7 @@ export async function chart(mint: string) {
 // ---------- the loop ----------
 async function scan(st: State, p: Params) {
   const room = p.max_open - st.open.length;
-  if (room <= 0 || st.cash < p.size_sol + 2 * SWAP_FEE_SOL) return;
+  if (room <= 0 || st.cash < p.size_sol + 2 * SWAP_FEE_SOL + SOL_RESERVE) return;
   const [t1, t5, sig, hot] = await Promise.all([trending("1m", 100).catch(() => []), trending("5m", 100).catch(() => []), signals().catch(() => []), hotSearches().catch(() => [])]);
   const hotR = hotRank(hot);
   const sigC = signalCount(sig);
@@ -809,6 +813,20 @@ async function reconcile(st: State) {
   st.reviewedAt = Math.min(st.reviewedAt, Math.floor(st.closed.length / REVIEW_EVERY) * REVIEW_EVERY);
 }
 
+/**
+ * Live cash IS the wallet's free SOL (1 Oct: the book said 0.98, the wallet held 1.21). The book drifted because
+ * account rent left with each buy (inside its cost) and came back through the rent sweep unbooked, and fees were
+ * estimates. Synced between trades, so no swap is ever half-booked; drift over 0.002 SOL is logged.
+ */
+const CASH_SYNC_MS = 60_000;
+let lastCashSync = 0;
+async function syncCash(st: State) {
+  const sol = await solBalance();
+  const drift = sol - st.cash;
+  if (Math.abs(drift) > 0.002) log({ ev: "cash_sync", book: +st.cash.toFixed(6), wallet: +sol.toFixed(6), drift: +drift.toFixed(6) });
+  st.cash = sol;
+}
+
 async function main() {
   mkdirSync(DIR, { recursive: true });
   const st = loadState();
@@ -830,6 +848,10 @@ async function main() {
         for (const q of st.open.filter((x) => mints.has(x.mint))) await close(st, q, q.lastValue, "manual");
         if (!st.open.some((x) => mints.has(x.mint))) unlinkSync(closeFile);
       }
+      if (LIVE && Date.now() - lastCashSync >= CASH_SYNC_MS) {
+        lastCashSync = Date.now();
+        await syncCash(st).catch((e) => log({ ev: "error", where: "cash_sync", msg: (e as Error).message.slice(0, 300) }));
+      }
       const equity = st.cash + st.open.reduce((a, x) => a + x.realized + x.lastValue, 0);
       if (LIVE && equity < START_SOL - MAX_DRAWDOWN_SOL && !existsSync(path.join(DIR, "PAUSE"))) {
         writeFileSync(path.join(DIR, "PAUSE"), `drawdown guard ${new Date().toISOString()}: equity ${equity.toFixed(3)} < ${START_SOL} - ${MAX_DRAWDOWN_SOL}\n`);
@@ -846,7 +868,7 @@ async function main() {
         lastScan = Date.now();
         await scan(st, p);
       }
-      if (!paused && now() - (st.lastDip ?? 0) >= DIP_EVERY_S && st.open.length < p.max_open && st.cash >= p.size_sol + 2 * SWAP_FEE_SOL) {
+      if (!paused && now() - (st.lastDip ?? 0) >= DIP_EVERY_S && st.open.length < p.max_open && st.cash >= p.size_sol + 2 * SWAP_FEE_SOL + SOL_RESERVE) {
         st.lastDip = now();
         await dipScan(st, p).catch((e) => log({ ev: "error", where: "dip", msg: (e as Error).message.slice(0, 300) }));
       }
