@@ -12,6 +12,7 @@ import * as I from "../../karma/quant/indicators";
  * the only signal ... jev needs to evaluate based on everything").
  *
  *   npm run quant -- sweep            GMGN trending (1h/6h/24h) + Meteora's top fee pools → spot and LP calls
+ *   npm run quant -- board [n]        GMGN's 1h board as it is (any age, top n=20): spot + LP verdict each
  *   npm run quant -- coin <mint>      one coin, spot and LP
  *
  * SPOT: Pedro's universe only (7d+ old, $300k-20M mcap). The dossier: 4-day 1h chart and 15m momentum (GeckoTerminal),
@@ -71,7 +72,7 @@ async function tokenSide(mint: string) {
   const info = (await tokenInfo(mint, "sol", 60)) as unknown as Record<string, any>;
   const pr = info.price ?? {};
   return {
-    age_days: +((Date.now() / 1000 - num(info.open_timestamp || info.creation_timestamp)) / 86400).toFixed(1),
+    age_days: +((Date.now() / 1000 - num(info.creation_timestamp || info.open_timestamp)) / 86400).toFixed(2),
     ath_mcap: num(info.dev?.ath_token_info?.ath_mc) || null,
     holders: num(info.holder_count),
     money_all_trades: Object.fromEntries(["5m", "1h", "6h", "24h"].map((w) => [w, { buy_usd: Math.round(num(pr[`buy_volume_${w}`])), sell_usd: Math.round(num(pr[`sell_volume_${w}`])), buys: num(pr[`buys_${w}`]), sells: num(pr[`sells_${w}`]) }])),
@@ -89,7 +90,7 @@ export async function spotRead(mint: string, symbol = "?") {
     chart: chartRead(h1, m15), big_money_500usd_6h: await bigMoneyFlow(mint), cohorts_smart_and_bundlers: await gmgnCohorts(mint),
   };
   const j = await jevAsk("Dexter quant spot", {
-    question: `Pedro trades established Solana memecoins (7+ days old, $300k-20M mcap) on spot. Should he open a spot position in ${symbol} NOW? Judge everything together: the 4-day 1h chart (trend, levels, momentum, volume), money from all trades AND from $500+ trades (big holders can split buys across small side wallets, so neither alone is the verdict), holder structure (concentration, bundlers, snipers, dev), and what GMGN's smart-money and bundler cohorts are doing (holding, bought vs sold, exiting).`,
+    question: `Pedro trades Solana memecoins on spot (his usual universe: 7+ days old, $300k-20M mcap; this one is ${tok.age_days} days old, so judge a fresh launch as a fresh launch). Should he open a spot position in ${symbol} NOW? Judge everything together: the 4-day 1h chart (trend, levels, momentum, volume), money from all trades AND from $500+ trades (big holders can split buys across small side wallets, so neither alone is the verdict), holder structure (concentration, bundlers, snipers, dev), and what GMGN's smart-money and bundler cohorts are doing (holding, bought vs sold, exiting).`,
     dossier,
   }, {
     up50: { type: "noul", instructions: "Will the price reach +50% from now before it falls -35% from now?" },
@@ -143,15 +144,36 @@ async function sweep() {
   return out;
 }
 
+/** The coin's Meteora DLMM pool that pays best now (fee/TVL 24h, at least $10k TVL), if any. */
+const bestPool = async (mint: string) =>
+  (await pools({ filterBy: `token_x=${mint} && tvl>=10000`, sortBy: "fee_tvl_ratio_24h:desc", pageSize: 3 }).catch(() => ({ data: [] as Pool[] }))).data[0] ?? null;
+
+/** The GMGN board as it is: the top trending coins of the last hour at ANY age, each with a spot and (if it has a
+ *  Meteora pool) an LP verdict. Pedro, 2 Oct: "what about the current trending coins on gmgn?" */
+async function board(n = 20) {
+  const top = (await trending("1h", 100)).filter((t) => !num(t.is_honeypot)).slice(0, n);
+  console.log(`top ${top.length} of GMGN's 1h board`);
+  const out: Awaited<ReturnType<typeof spotRead | typeof lpRead>>[] = [];
+  for (const t of top) {
+    const s = await spotRead(String(t.address), String(t.symbol)).catch((e) => (console.log(`spot ${t.symbol}: ${(e as Error).message}`), null));
+    if (s) out.push(s);
+    const p = await bestPool(String(t.address));
+    if (p) { const l = await lpRead(p).catch(() => null); if (l) out.push(l); }
+    console.log(`${t.symbol} done${p ? " (+LP)" : ""}`);
+  }
+  return out;
+}
+
 async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
-    const lp = (await pools({ filterBy: `token_x=${arg}`, sortBy: "tvl:desc", pageSize: 3 }).catch(() => ({ data: [] as Pool[] }))).data[0];
+    const lp = await bestPool(arg);
     if (lp) out.push(await lpRead(lp));
   } else if (cmd === "sweep") out = await sweep();
-  else return console.log("usage: npm run quant -- sweep | coin <mint>");
+  else if (cmd === "board") out = await board(Number(arg) || 20);
+  else return console.log("usage: npm run quant -- sweep | board [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
