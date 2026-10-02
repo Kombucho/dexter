@@ -1,4 +1,4 @@
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending } from "../feeds/gmgn";
 import { bigMoneyFlow } from "../feeds/gecko";
@@ -13,6 +13,8 @@ import * as I from "../../karma/quant/indicators";
  *
  *   npm run quant -- sweep            GMGN trending (1h/6h/24h) + Meteora's top fee pools → spot and LP calls
  *   npm run quant -- board [n]        GMGN's 1h board as it is (any age, top n=20): spot + LP verdict each
+ *   npm run quant -- callers [n]      Karma's top n=10 callers (by graded lower bound) + their pump.fun calls of the
+ *                                     last 72h; every called coin gets the spot + LP read
  *   npm run quant -- coin <mint>      one coin, spot and LP
  *
  * SPOT: Pedro's universe only (7d+ old, $300k-20M mcap). The dossier: 4-day 1h chart and 15m momentum (GeckoTerminal),
@@ -73,7 +75,8 @@ async function tokenSide(mint: string) {
   const pr = info.price ?? {};
   return {
     age_days: +((Date.now() / 1000 - num(info.creation_timestamp || info.open_timestamp)) / 86400).toFixed(2),
-    ath_mcap: num(info.dev?.ath_token_info?.ath_mc) || null,
+    // the token's OWN peak: dev.ath_token_info is the CREATOR's best coin (a launchpad deployer shows its flagship)
+    ath_mcap: num(info.ath_price) * num(info.circulating_supply) || null,
     holders: num(info.holder_count),
     money_all_trades: Object.fromEntries(["5m", "1h", "6h", "24h"].map((w) => [w, { buy_usd: Math.round(num(pr[`buy_volume_${w}`])), sell_usd: Math.round(num(pr[`sell_volume_${w}`])), buys: num(pr[`buys_${w}`]), sells: num(pr[`sells_${w}`]) }])),
     holders_structure: await gmgnSnapshot(mint),
@@ -164,6 +167,50 @@ async function board(n = 20) {
   return out;
 }
 
+// ---------- Karma callers ----------
+const KARMA_DIR = process.env.KARMA_DIR ?? path.join(process.env.HOME ?? "", "Desktop", "03_Code", "Karma");
+const PUMP_HEADERS = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36", Origin: "https://pump.fun", Referer: "https://pump.fun/" };
+type Caller = { handle: string; wallet: string; karma: number; karma_low: number; grade: string; n: number; two_x_rate: number | null; dump_rate: number | null; rug_rate: number | null };
+/** Karma's graded callers, best first by the LOWER bound of the karma interval (n >= 8): a high score on 3 calls is luck. */
+export function topCallers(n = 10): Caller[] {
+  const out: Caller[] = [];
+  for (const f of readdirSync(path.join(KARMA_DIR, "validation"))) {
+    if (!f.endsWith(".json")) continue;
+    try {
+      const j = JSON.parse(readFileSync(path.join(KARMA_DIR, "validation", f), "utf8"));
+      const t = j.trust ?? {};
+      if ((t.n ?? 0) >= 8) out.push({ handle: j.handle, wallet: j.wallet, karma: t.karma, karma_low: t.karma_low ?? 0, grade: t.grade, n: t.n, two_x_rate: t.opportunity?.two_x_rate ?? null, dump_rate: t.dump_rate_observed ?? null, rug_rate: t.rug_rate_observed ?? null });
+    } catch {}
+  }
+  return out.sort((a, b) => b.karma_low - a.karma_low || b.karma - a.karma).slice(0, n);
+}
+type Callout = { coinMint: string; marketCap: number; createdAt: number; multiple: number; maxMultiplier: number; thesis?: string };
+async function calloutsOf(wallet: string): Promise<Callout[]> {
+  await sleep(2000); // pump.fun's Cloudflare bans past ~1,000 requests an hour
+  const r = await fetch(`https://frontend-api-v3.pump.fun/callout/list/${wallet}?limit=20&offset=0&sortBy=TIMESTAMP&sortOrder=DESC`, { headers: PUMP_HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if (!r?.ok) return [];
+  return (((await r.json().catch(() => ({}))) as { callouts?: Callout[] }).callouts ?? []);
+}
+async function callers(n = 10, hours = 72) {
+  const top = topCallers(n);
+  const calls: (Callout & { caller: string; grade: string; karma: number })[] = [];
+  for (const c of top) {
+    const cs = (await calloutsOf(c.wallet)).filter((x) => Date.now() - x.createdAt <= hours * 3600_000);
+    console.log(`${c.handle} (${c.grade} ${c.karma}, low ${c.karma_low}, n ${c.n}): ${cs.length} calls in ${hours}h`);
+    for (const x of cs) calls.push({ ...x, caller: c.handle, grade: c.grade, karma: c.karma });
+  }
+  const mints = [...new Set(calls.map((c) => c.coinMint))];
+  const reads: Awaited<ReturnType<typeof spotRead | typeof lpRead>>[] = [];
+  for (const m of mints) {
+    const s = await spotRead(m, ((await tokenInfo(m).catch(() => ({}))) as { symbol?: string }).symbol ?? "?").catch(() => null);
+    if (s) reads.push(s);
+    const p = await bestPool(m);
+    if (p) { const l = await lpRead(p).catch(() => null); if (l) reads.push(l); }
+    console.log(`read ${m.slice(0, 6)} done`);
+  }
+  return [{ kind: "callers", top, calls: calls.map(({ thesis, ...c }) => ({ ...c, thesis: (thesis ?? "").slice(0, 200) })) }, ...reads];
+}
+
 async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
@@ -173,7 +220,8 @@ async function main() {
     if (lp) out.push(await lpRead(lp));
   } else if (cmd === "sweep") out = await sweep();
   else if (cmd === "board") out = await board(Number(arg) || 20);
-  else return console.log("usage: npm run quant -- sweep | board [n] | coin <mint>");
+  else if (cmd === "callers") out = await callers(Number(arg) || 10);
+  else return console.log("usage: npm run quant -- sweep | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
