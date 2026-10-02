@@ -10,6 +10,7 @@ primary_region = "iad"   # US East: close to Solana RPC/API providers; pump.fun 
   # Pedro, 1 Oct: robinhood = paper watcher for Robinhood Chain memecoins (no wallet), live only if it beats Solana.
   # Pedro, 30 Sep: paper bots closed; degen trades LIVE (0.25 SOL, 10 open). copypaper stays as the signal watcher.
   # Pedro, 2 Oct: live closed (all coins sold, SOL sent to Pedro's wallet); degen back on PAPER with the live rules.
+  # Telegram muted (data/lp/MUTE_TELEGRAM) and no Claude API (ANTHROPIC_API_KEY unset: no reviews, no rising brief).
   # The live book stays in data/degen/live for the record. Going live again = DEGEN_LIVE "1" + DEGEN_DIR live + funding.
   DEXTER_SERVICES = "notify,runner,peers,copypaper,rising,degen,robinhood"
   DEGEN_DIR = "/app/data/degen/paper"
