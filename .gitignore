@@ -8,3 +8,5 @@ data/lab/
 data/forward/
 data/lp/
 src/dexter/lab/__pycache__/
+backups/
+data/quant/
