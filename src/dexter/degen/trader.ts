@@ -123,7 +123,7 @@ export const DEFAULTS = {
   // 30 min (the time stop exits them near flat), so break-even is P(TP1) vs P(stop), not sl/(tp1+sl). Jev ranked well:
   // every stop-first coin scored <= 0.24, none >= 0.25 stopped. Paper test at 0.25 for ~20 trades.
   ape_bar: 0.25,
-  filters: { min_liq: 20000, min_mcap: 300_000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 60, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.2, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9, min_money_buy_sell: 1 },
+  filters: { min_liq: 20000, min_mcap: 300_000, max_mcap: 50_000_000, min_holders: 80, min_age_min: 60, max_top10: 0.5, max_bundler: 0.7, max_rug_ratio: 0.2, max_bot_rate: 0.9, min_change_5m: -0.1, max_change_5m: 3, min_buy_sell: 0.9 },
   // Pedro, 29 Sep (HOLDERS aped at its ATH, RSI 76, +56% in 15m): "we buy RSI 30-50 max and closer to the mid part of the
   // band" (then: "RSI 55 or less is fine if the coin is vetted and the mid-band is good"). Buy the pullback, never the top: RSI 30-55, Bollinger %B mid-band, 10%+ off the recent high and ATH.
   chart: { min_rsi: 30, max_rsi: 55, min_pctb: 0.3, max_pctb: 0.6, min_drawdown: 0.1, max_ath_share: 0.9, min_vol_z: -1 },
@@ -139,7 +139,7 @@ type Params = typeof DEFAULTS;
 const BOUNDS: Record<string, [number, number]> = {
   size_sol: [0.1, 0.35], max_open: [2, 10], ape_bar: [0.35, 0.5], jev_margin: [-0.05, 0.2], candidates_per_scan: [1, 3],
   "filters.min_liq": [5000, 100000], "filters.min_mcap": [300_000, 5_000_000], "filters.max_mcap": [500000, 50_000_000], "filters.min_holders": [50, 2000], "filters.min_age_min": [60, 1440],
-  "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.3], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2], "filters.min_money_buy_sell": [0.8, 1.5],
+  "filters.max_top10": [0.15, 0.5], "filters.max_bundler": [0.1, 0.8], "filters.max_rug_ratio": [0.05, 0.3], "filters.max_bot_rate": [0.3, 0.95], "filters.min_change_5m": [-0.2, 0.3], "filters.max_change_5m": [0.2, 5], "filters.min_buy_sell": [0.8, 2],
   "chart.min_rsi": [20, 40], "chart.max_rsi": [40, 55], "chart.min_pctb": [0, 0.4], "chart.max_pctb": [0.5, 0.8], "chart.min_drawdown": [0.05, 0.3], "chart.max_ath_share": [0.6, 0.95], "chart.min_vol_z": [-1, 3],
   "dip.near_support": [0.01, 0.1], "dip.near_ema50": [0.01, 0.08], "dip.max_rsi_1h": [30, 60], "dip.min_bounce_15m": [0, 0.03],
   "exits.sl": [0.08, 0.4], "exits.tp1": [0.15, 2], "exits.tp1_sell": [0.25, 0.8], 
@@ -392,14 +392,9 @@ async function scan(st: State, p: Params) {
       st.cooldown[t.address] = now() + CHART_COOLDOWN_MIN * 60; // re-read the chart later, don't let one pumper hog the slots
       continue;
     }
-    // Pedro, 2 Oct: count money, not trades. Big wallets ($500+ trades, last 6h) must buy at least what they sell.
-    // A Gecko gap (throttle, no pool) doesn't block: the read goes to Jev and the log as null.
+    // Pedro, 2 Oct: count money, not just trades: dollars from $500+ trades (last 6h) go to Jev as ONE input. Not a
+    // gate: big wallets can be buying through small side wallets, so Jev weighs it with everything else.
     const money = await bigMoneyFlow(t.address);
-    if (money && money.ratio < p.filters.min_money_buy_sell) {
-      log({ ev: "skip", symbol: t.symbol, mint: t.address, reason: "big_money_selling", money });
-      st.cooldown[t.address] = now() + 3600;
-      continue;
-    }
     const facts = {
       symbol: t.symbol, age_min: Math.round((now() - num(t.open_timestamp || t.creation_timestamp)) / 60), mcap_usd: Math.round(num(t.market_cap)), liquidity_usd: Math.round(num(t.liquidity)), launchpad: t.launchpad_platform, graduated_pool: t.exchange,
       change: { m1: num(t.price_change_percent1m) / 100, m5: num(t.price_change_percent5m) / 100, h1: num(t.price_change_percent1h) / 100 }, volume_usd: Math.round(num(t.volume)), buys: num(t.buys), sells: num(t.sells),
@@ -418,7 +413,7 @@ async function scan(st: State, p: Params) {
       question: "Dexter is a fast memecoin spot trader. It only buys hot coins on a PULLBACK: the coin ran, then cooled back to its Bollinger midline on the 15m chart (RSI 30-55, 10%+ below its recent high and its ATH). Is this pullback a pause before the next leg up, or the start of the dump? Should it buy NOW? The trade: sell half at +TP1, trail the rest; stop-loss below; no time limit: it holds on conviction until one of those fires.",
       exits: p.exits, token: facts, chart_1m: c, buzz_score: +score.toFixed(2),
       setup: { timeframe: c.tf, pullback_from_recent_high: c.drawdown_from_high, bollinger_pctb: +c.bb_pctb.toFixed(2), vs_midline: c.bb_mid_dist, rsi14: c.rsi14, pullback_low: c.pullback_low_dist, stop: -c.stop_pct, run_60m: c.ret_60m, move_15m: c.ret_15m, below_ath: num(t.history_highest_market_cap) > 0 ? +(1 - num(t.market_cap) / num(t.history_highest_market_cap)).toFixed(3) : null },
-      reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers (judge that by big_money_flow, dollars from $500+ trades; buys/sells are trade counts, which small bot buys inflate), while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it. Listed LP wallets opening positions here (copy_wallets_opened_2h) are a buy-side signal, stronger when our past copies of those wallets won.",
+      reference: "A healthy pullback holds higher lows, stays above VWAP or reclaims it, sees selling volume fade, and keeps buyers at least matching sellers (big_money_flow counts dollars from $500+ trades, buys/sells count trades, which small bot buys inflate; neither alone is the verdict, since big holders can also buy or sell through small side wallets), while buzz (signals, hot searches, smart money, fresh holders) is still there. The next leg often starts from the middle band. A dump looks different: lower lows on rising sell volume, buyers vanishing, the dev or top holders selling, bundled supply unwinding, buzz gone. Judge the pullback, not the run before it. Listed LP wallets opening positions here (copy_wallets_opened_2h) are a buy-side signal, stronger when our past copies of those wallets won.",
       transfer_fee: feeBps ? { pct: feeBps / 100, note: `charged on the buy and the sell, so the take-profit is raised to +${Math.round(tp1 * 100)}%` } : null,
     }, { ape: { type: "noul", instructions: `Will this pullback buy reach +${Math.round(tp1 * 100)}% before breaking below its pullback low (stop -${Math.round(c.stop_pct * 100)}%)?` } }).catch(() => null);
     const pJ = j?.answers.ape?.noul ?? null;
@@ -477,12 +472,7 @@ async function dipScan(st: State, p: Params) {
     if (notBack) continue; // logged by reclaimCheck
     const traps = await tokenTraps(mint).catch(() => null);
     if (traps === null || traps.length) continue;
-    const money = await bigMoneyFlow(mint);
-    if (money && money.ratio < p.filters.min_money_buy_sell) {
-      log({ ev: "skip", mode: "dip", symbol: entry.symbol, mint, reason: "big_money_selling", money });
-      st.cooldown[mint] = now() + 2 * 3600;
-      continue;
-    }
+    const money = await bigMoneyFlow(mint); // a Jev input, not a gate
     const j = await jevAsk("Dexter dip buy", {
       question: `Dexter watches established Solana memecoins and buys dips at price levels. ${entry.symbol} pulled back to a level; should it buy the dip NOW? Exits: +${Math.round(p.dip.exits.tp1 * 100)}% takes half, the rest trails ${Math.round(p.dip.exits.trail * 100)}%, stop -${Math.round(p.dip.exits.sl * 100)}%.`,
       levels_1h: read, big_money_flow: money ?? "no read", reference: "A dip worth buying holds its level with the trend intact and a bounce starting; a breakdown loses the level on volume. New lows, a falling EMA 20 under the EMA 50, and fading volume on the bounce argue against.",
