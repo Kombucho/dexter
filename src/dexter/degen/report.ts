@@ -9,6 +9,7 @@ import path from "node:path";
  */
 const DIR = process.env.DEGEN_DIR ?? path.join(process.cwd(), "data", "degen");
 const BOT = process.env.DEXTER_BOT_PUBKEY ?? "AACAmvvRmuAm5XuKJB9BUBYMjx3Rq6MQAsNQfn95nqj5";
+const LIVE = process.env.DEGEN_LIVE === "1";
 const FUNDED = Number(process.env.DEGEN_FUNDED_SOL ?? 3.82);
 const TRAIL = 0.3;
 
@@ -27,6 +28,7 @@ const reasons: Record<string, string> = { stop_loss: "stop", trail: "trail", no_
 /** Wallet marked to market: free SOL plus every open coin at its last live sell quote. The balance is read BEFORE the
  *  book, so a sell landing in between is counted once (still a coin in the book), never twice. */
 async function freeSol() {
+  if (!LIVE) return state().cash; // paper (Pedro, 2 Oct): the book's cash, not the bot wallet (emptied to Pedro)
   let sol: number | null = null;
   for (const url of [process.env.SOLANA_RPC_URL, process.env.SOLANA_FALLBACK_RPC_URL, "https://api.mainnet-beta.solana.com"].filter(Boolean) as string[]) {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getBalance", params: [BOT] }), signal: AbortSignal.timeout(10_000) }).catch(() => null);
@@ -40,7 +42,7 @@ function wallet(sol: number | null, st: State) {
   return sol === null ? null : { sol, coins, total: sol + coins };
 }
 const walletLine = (w: ReturnType<typeof wallet>) =>
-  w ? `wallet ${w.total.toFixed(3)} SOL (${w.sol.toFixed(3)} free + ${w.coins.toFixed(3)} in coins) · ${sgn(w.total - FUNDED)} vs ${FUNDED} funded` : "wallet: RPC unavailable";
+  w ? `${LIVE ? "wallet" : "paper"} ${w.total.toFixed(3)} SOL (${w.sol.toFixed(3)} free + ${w.coins.toFixed(3)} in coins) · ${sgn(w.total - FUNDED)} vs ${FUNDED} funded` : "wallet: RPC unavailable";
 
 /** The bags table: coin · P&L (fees and banked TP1 included) · what Dexter is waiting for. */
 export async function degenBags(prev: Record<string, number> = {}): Promise<string> {
