@@ -1,9 +1,10 @@
 import { writeFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending } from "../feeds/gmgn";
-import { bigMoneyFlow } from "../feeds/gecko";
+import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending, trenches, signals, security, holders, tape, kline } from "../feeds/gmgn";
+import { bigMoneyFlow, get as gecko } from "../feeds/gecko";
 import { jevAsk } from "../lp/dossier";
 import { pools, ohlcv, type Pool } from "../lp/meteora";
+import { labelFunder, type Funder } from "../feeds/funders";
 import * as I from "../../karma/quant/indicators";
 
 /**
@@ -11,38 +12,36 @@ import * as I from "../../karma/quant/indicators";
  * Nothing runs in the background: every read is on demand, and Jev judges the WHOLE dossier (Pedro: "big money isn't
  * the only signal ... jev needs to evaluate based on everything").
  *
- *   npm run quant -- sweep            GMGN trending (1h/6h/24h) + Meteora's top fee pools → spot and LP calls
+ *   npm run quant -- sweep            GMGN trending (1m/5m/1h) coins in the universe + Meteora's top fee pools
  *   npm run quant -- board [n]        GMGN's 1h board as it is (any age, top n=20): spot + LP verdict each
  *   npm run quant -- callers [n]      Karma's top n=10 callers (by graded lower bound) + their pump.fun calls of the
  *                                     last 72h; every called coin gets the spot + LP read
  *   npm run quant -- coin <mint>      one coin, spot and LP
+ *   npm run quant -- top [n]          the sweep's universe only: top n=50 by 1h volume, rug reads, no LP
+ *   npm run quant -- score            score every rug read whose hour is over + the calibration so far (sweep runs it first)
  *
- * SPOT: Pedro's universe only (7d+ old, $300k-20M mcap). The dossier: 4-day 1h chart and 15m momentum (GeckoTerminal),
- *   money from ALL trades (GMGN buy/sell USD per window) and from $500+ trades (Gecko), holder structure, GMGN
- *   smart-money and bundler cohorts. Jev: P(+50% before -35%), P(2x in 24h), buy_now / wait_pullback / avoid.
+ * SPOT (Pedro, 3 Oct: "my universe has changed, it's like 1 hour coins with at least 200k mcap and also the question
+ *   is: will this rug in 1 hour?"; then: "my universe is at least 1 hour old, not less than"). Universe: launched >= 1h
+ *   ago, mcap >= $200k. One question to Jev: P(rug within
+ *   the next hour), a rug being the price falling RUG.drop below the price now at any point in the next RUG.horizonMin.
+ *   The dossier is built for that horizon: 1m and 5m candles (GeckoTerminal), money from all trades per 1m/5m/1h
+ *   window with the average trade size (bot churn reads as thousands of $3 swaps), $500+ trades (Gecko), holder
+ *   structure, dev status (still holding, sold out, serial launcher), GMGN's own rug flags, smart-money and bundler
+ *   cohorts. The 2 Oct 7d+ reads had Jev ~2x overconfident (said 26% for a 12% event): score these before trusting them.
  * LP: any age (2 Oct: Pedro LP'd HOTBOT, 8h old, for +50% fees+PnL while the spot call said skip: an LP is paid by
  *   volume, not direction). Meteora DLMM pools by fee/TVL; the dossier adds fee/TVL by window, volume trend, base fee,
  *   bin step and the phase. Jev picks the setup from the phase playbook or skip.
  * Output: data/quant/<timestamp>.json plus a table on stdout. Jev costs ~$0.0001 a call (OpenRouter), no Claude API.
  */
-const UNIVERSE = { minAgeD: 7, minMcap: 300_000, maxMcap: 20_000_000, minVol24: 100_000 };
+const UNIVERSE = { minAgeH: 1, minMcap: 200_000 };
+/** What counts as a rug: the price falls 70% below the price at read time at any point within the next 60 minutes.
+ *  A 35% wick is ordinary on a 1h-old coin; -70% within the hour is the dev/insider exit Pedro is asking about. */
+const RUG = { drop: 0.7, horizonMin: 60 };
 const LP_FILTER = "tvl>=20000 && volume_24h>=500000";
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? 0 : Number(v) || 0);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const r3 = (x: number | null | undefined) => (typeof x === "number" ? +x.toFixed(3) : x ?? null);
 
-let geckoNext = 0;
-async function gecko<T>(p: string): Promise<T | null> {
-  for (let a = 0; a < 4; a++) {
-    const wait = geckoNext - Date.now();
-    geckoNext = Math.max(geckoNext, Date.now()) + 4000;
-    if (wait > 0) await sleep(wait);
-    const r = await fetch("https://api.geckoterminal.com/api/v2/networks/solana" + p, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
-    if (r?.ok) return (await r.json()) as T;
-    await sleep(15_000);
-  }
-  return null;
-}
 type C = { t: number; o: number; h: number; l: number; c: number; v: number };
 const geckoCandles = async (pool: string, tf: "hour" | "minute", agg: number) =>
   ((((await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pool}/ohlcv/${tf}?aggregate=${agg}&limit=100`))?.data?.attributes?.ohlcv_list) ?? [])
@@ -64,41 +63,187 @@ function chartRead(h1: C[], m15: C[]) {
   };
 }
 
-async function dexPair(mint: string) {
-  const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${mint}`).catch(() => null);
-  const d = (r?.ok ? await r.json() : []) as { pairAddress: string; dexId: string; priceUsd: string; marketCap?: number; liquidity?: { usd?: number }; volume?: Record<string, number>; priceChange?: Record<string, number> }[];
-  return d.sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0))[0] ?? null;
+type Pair = { pairAddress: string; dexId: string; priceUsd: string; marketCap?: number; liquidity?: { usd?: number }; volume?: Record<string, number>; priceChange?: Record<string, number>; source?: string };
+let dexNext = 0;
+/** The coin's deepest pair. DexScreener first (paced, one retry: 3 Oct, a throttled DexScreener read as "$0, no
+ *  pair" and silently dropped 40 of 50 coins), then GMGN's own biggest pool, price and supply as the fallback. */
+async function dexPair(mint: string): Promise<Pair | null> {
+  for (let a = 0; a < 2; a++) {
+    const wait = dexNext - Date.now();
+    dexNext = Math.max(dexNext, Date.now()) + 400;
+    if (wait > 0) await sleep(wait);
+    const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    if (r?.ok) {
+      const d = ((await r.json().catch(() => [])) ?? []) as Pair[];
+      const best = d.sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
+      if (best) return { ...best, source: "dexscreener" };
+      break; // DexScreener answered and doesn't know the coin
+    }
+    dexNext = Math.max(dexNext, Date.now() + 2_000); // one short retry, then GMGN: a long backoff per coin stalled discovery for 99 min (3 Oct)
+  }
+  const i = (await tokenInfo(mint, "sol", 60).catch(() => null)) as Record<string, any> | null;
+  const price = num(i?.price?.price), pool = i?.pool?.pool_address ?? i?.biggest_pool_address;
+  if (!price || !pool) return null;
+  return { pairAddress: pool, dexId: i?.pool?.exchange ?? "?", priceUsd: String(price), marketCap: price * num(i?.circulating_supply || i?.total_supply),
+    liquidity: i?.pool?.liquidity !== undefined ? { usd: num(i.pool.liquidity) } : undefined, source: "gmgn" };
+}
+
+const ind = I as unknown as Record<string, (...a: unknown[]) => unknown>;
+const candleRead = (cs: C[]) => ({
+  candles: cs.length, rsi14: r3(I.rsi14(cs.map((c) => c.c))), macd_cross: I.macdCross(cs.map((c) => c.c)), bb_pos: r3(I.bbPos(cs.map((c) => c.c))),
+  drawdown_from_window_high: r3(ind.drawdownFromHigh(cs) as number), range_pos: r3(ind.rangePos(cs) as number), higher_lows: ind.higherLows(cs),
+  volume_z_last6: r3(ind.volumeZ(cs) as number), obv_slope_24: r3(ind.obvSlope(cs) as number), vwap_dist_24: r3(ind.vwapDist(cs) as number),
+});
+/** The chart at the question's horizon: Gecko 1m candles of the main pool (the last 100 minutes; for a migrated coin
+ *  they start at migration), Gecko 5m (~8h), and GMGN's 1m over the last 100 minutes (a young coin's curve phase included).
+ *  GMGN candles carry phantom pumps (27 Sep: half its "3x" pumps were absent on Gecko and on-chain): context only. */
+function fastChart(m1: C[], m5: C[], life: C[]) {
+  return {
+    m1: candleRead(m1), m5: candleRead(m5),
+    last_15m: m1.slice(-15).map((c) => ({ ret_pct: +((c.c / c.o - 1) * 100).toFixed(1), usd: Math.round(c.v) })),
+    gmgn_1m_last_100m: life.length ? { ...candleRead(life), minutes: life.length, x_from_window_open: +(life[life.length - 1].c / life[0].o).toFixed(1), max_x_from_window_open: +(Math.max(...life.map((c) => c.h)) / life[0].o).toFixed(1) } : null,
+  };
 }
 
 async function tokenSide(mint: string) {
   const info = (await tokenInfo(mint, "sol", 60)) as unknown as Record<string, any>;
-  const pr = info.price ?? {};
+  const pr = info.price ?? {}, dev = info.dev ?? {}, pool = info.pool ?? {};
+  const born = num(info.creation_timestamp || info.open_timestamp), now = Date.now() / 1000;
   return {
-    age_days: +((Date.now() / 1000 - num(info.creation_timestamp || info.open_timestamp)) / 86400).toFixed(2),
+    age_hours: +((now - born) / 3600).toFixed(2),
+    age_days: +((now - born) / 86400).toFixed(2),
     // the token's OWN peak: dev.ath_token_info is the CREATOR's best coin (a launchpad deployer shows its flagship)
     ath_mcap: num(info.ath_price) * num(info.circulating_supply) || null,
     holders: num(info.holder_count),
-    money_all_trades: Object.fromEntries(["5m", "1h", "6h", "24h"].map((w) => [w, { buy_usd: Math.round(num(pr[`buy_volume_${w}`])), sell_usd: Math.round(num(pr[`sell_volume_${w}`])), buys: num(pr[`buys_${w}`]), sells: num(pr[`sells_${w}`]) }])),
+    money_all_trades: Object.fromEntries(["1m", "5m", "1h", "6h", "24h"].map((w) => {
+      const buys = num(pr[`buys_${w}`]), sells = num(pr[`sells_${w}`]), b = num(pr[`buy_volume_${w}`]), s = num(pr[`sell_volume_${w}`]);
+      return [w, { buy_usd: Math.round(b), sell_usd: Math.round(s), buys, sells, avg_trade_usd: +((b + s) / Math.max(1, buys + sells)).toFixed(1) }];
+    })),
+    dev: {
+      // creator_close = the dev has sold everything; creator_hold = still holding (a loaded gun or skin in the game)
+      status: dev.creator_token_status ?? null, balance: num(dev.creator_token_balance),
+      launches: num(dev.creator_open_count) || null,
+      // tokens that link the SAME X account: a famous handle (SpaceX, GameStop) is name-squatted by thousands of launches
+      tokens_sharing_its_x_account: num(dev.twitter_create_token_count) || null,
+      x_renames: Array.isArray(dev.twitter_name_change_history) ? dev.twitter_name_change_history.length : null,
+      funded_minutes_before_launch: dev.fund_from_ts ? Math.round((born - num(dev.fund_from_ts)) / 60) : null,
+    },
+    main_pool: {
+      migrated: num(info.launchpad_status) === 1, migrated_minutes_ago: info.migrated_timestamp ? Math.round((now - num(info.migrated_timestamp)) / 60) : null,
+      exchange: pool.exchange ?? null, address: pool.pool_address ?? null, liquidity_usd: Math.round(num(pool.liquidity || info.liquidity)), locked_ratio: num(info.locked_ratio),
+      base_reserve: num(pool.base_reserve), quote_reserve_usd: Math.round(num(pool.quote_reserve_value)), supply: num(info.total_supply),
+    },
     holders_structure: await gmgnSnapshot(mint),
   };
 }
 
-export async function spotRead(mint: string, symbol = "?") {
-  const pair = await dexPair(mint);
-  if (!pair) return null;
-  const [h1, m15] = [await geckoCandles(pair.pairAddress, "hour", 1), await geckoCandles(pair.pairAddress, "minute", 15)];
-  const tok = await tokenSide(mint);
-  const dossier = {
-    symbol, mint, mcap_usd: pair.marketCap, liquidity_usd: pair.liquidity?.usd, price_change: pair.priceChange, ...tok,
-    chart: chartRead(h1, m15), big_money_500usd_6h: await bigMoneyFlow(mint), cohorts_smart_and_bundlers: await gmgnCohorts(mint),
+/** GMGN's own rug fields, from its trending / trenches row (only coins found on a board or in the trenches have one). */
+const RUG_FLAGS = ["rug_ratio", "renounced_mint", "renounced_freeze_account", "burn_status", "is_wash_trading", "entrapment_ratio", "bundler_rate",
+  "bundler_trader_amount_rate", "rat_trader_amount_rate", "sniper_count", "bot_degen_rate", "dev_team_hold_rate", "top70_sniper_hold_rate", "creator_close",
+  "creator_balance_rate", "creator_created_count", "creator_created_open_ratio", "suspected_insider_hold_rate", "private_vault_hold_rate", "fresh_wallet_rate",
+  "image_dup", "twitter_dup", "website_dup", "twitter_del_post_token_count", "x_user_follower", "twitter_is_tweet", "tg_call_count", "callout_count",
+  "history_highest_market_cap", "hot_level", "dexscr_boost_fee", "is_honeypot", "sell_tax", "smart_degen_count", "renowned_count"];
+const rugFlags = (row?: Record<string, unknown>) => (row ? Object.fromEntries(RUG_FLAGS.filter((k) => k in row).map((k) => [k, row[k]])) : null);
+
+/**
+ * WHO CAN EMPTY THE POOL (3 Oct: SpaceX's bundlers held 13.5% of supply against a pool holding 2.8%; 25 minutes after
+ * the read it was -99.9%). For each holder group: the price left if it sold its whole bag into the main pool at once.
+ * Constant product (PumpSwap, Raydium CPMM): a bag of k pool-reserves leaves 1/(1+k)^2 of the price and pulls out
+ * S*k/(1+k) of the quote side S. Worst case (one go, no buyers in between) and the main pool only. Funding clusters:
+ * top-100 wallets funded by the same address are one hand, whatever their tags say.
+ */
+type H = Record<string, any>;
+const pool_kind = (own?: H) => (own?.exchange ? String(own.exchange) : null);
+function exitImpact(list: H[], pool: { address: string | null; base_reserve: number; quote_reserve_usd: number; supply: number }, priceUsd: number, pairLiqUsd: number, funders: Map<string, Funder>) {
+  const isPool = (h: H) => num(h.addr_type) === 2 || !!h.exchange;
+  const own = list.find((h) => isPool(h) && h.address === pool.address) ?? list.filter(isPool).sort((a, b) => num(b.amount_cur) - num(a.amount_cur))[0];
+  const base = num(own?.amount_cur ?? own?.balance) || pool.base_reserve, supply = pool.supply;
+  // the bag is measured in DOLLARS against the pool's quote side: in a constant-product pool the token side is worth
+  // the quote side, so this equals tokens/reserve there, and it stays sane for a Meteora DLMM pool, whose token reserve
+  // is only the bins above the price (3 Oct: Agency's DLMM held 0.54% of supply against $132k of SOL, and the token
+  // ratio said its top holder could take it to 0.3%). Quote = the larger of GMGN's main pool and half of DexScreener's
+  // deepest pair, since they can be different pools.
+  const quoteUsd = Math.max(pool.quote_reserve_usd, pairLiqUsd / 2);
+  if (!supply || !priceUsd || !quoteUsd) return null;
+  const wallets = list.filter((h) => !isPool(h)).sort((a, b) => num(b.amount_cur) - num(a.amount_cur));
+  const tagged = (...t: string[]) => wallets.filter((h) => [...(h.tags ?? []), ...(h.maker_token_tags ?? [])].some((x: string) => t.includes(x)));
+  const group = (name: string, hs: H[]) => {
+    const tokens = hs.reduce((a, h) => a + num(h.amount_cur), 0), bagUsd = tokens * priceUsd, k = bagUsd / quoteUsd;
+    return { group: name, wallets: hs.length, supply_pct: +((tokens / supply) * 100).toFixed(2), bag_usd: Math.round(bagUsd), bag_vs_pool_quote: +k.toFixed(2), price_left_pct: +(100 / (1 + k) ** 2).toFixed(1), usd_out: Math.round((quoteUsd * k) / (1 + k)) };
   };
-  const j = await jevAsk("Dexter quant spot", {
-    question: `Pedro trades Solana memecoins on spot (his usual universe: 7+ days old, $300k-20M mcap; this one is ${tok.age_days} days old, so judge a fresh launch as a fresh launch). Should he open a spot position in ${symbol} NOW? Judge everything together: the 4-day 1h chart (trend, levels, momentum, volume), money from all trades AND from $500+ trades (big holders can split buys across small side wallets, so neither alone is the verdict), holder structure (concentration, bundlers, snipers, dev), and what GMGN's smart-money and bundler cohorts are doing (holding, bought vs sold, exiting).`,
+  const byFunder = new Map<string, H[]>();
+  for (const h of wallets) { const f = h.native_transfer?.from_address; if (f) byFunder.set(f, [...(byFunder.get(f) ?? []), h]); }
+  // a funder is one hand only if it is a plain wallet: exchanges, services, bots and programs fund strangers
+  // (3 Oct: the "cluster" 5tzFki… was Binance, in four unrelated coins)
+  const shared = [...byFunder.entries()].filter(([, hs]) => hs.length >= 2)
+    .map(([f, hs]) => ({ f, hs, kind: funders.get(f)?.kind ?? "wallet", label: funders.get(f)?.label ?? null }));
+  const clusters = shared.filter((x) => x.kind === "wallet").map((x) => group(`one_hand_funded_by_${x.f.slice(0, 6)}`, x.hs)).sort((a, b) => b.supply_pct - a.supply_pct);
+  const via_services = shared.filter((x) => x.kind !== "wallet")
+    .map((x) => ({ funder: x.f, kind: x.kind, label: x.label, ...group(x.label ?? x.kind, x.hs) })).sort((a, b) => b.supply_pct - a.supply_pct).slice(0, 8);
+  return {
+    pool_supply_pct: +((base / supply) * 100).toFixed(2), pool_quote_usd: Math.round(quoteUsd), pool_kind: pool_kind(own),
+    groups: [group("top1", wallets.slice(0, 1)), group("top10", wallets.slice(0, 10)), group("top100", wallets), group("dev", tagged("dev", "creator", "dev_team")),
+      group("bundlers", tagged("bundler")), group("snipers", tagged("sniper")), group("rat_traders", tagged("rat_trader")), group("fresh_wallets", tagged("fresh_wallet")),
+      ...clusters.slice(0, 3)],
+    funding_clusters_2plus: clusters.length, funded_via_exchanges_and_services: via_services,
+    top100_sold_out: wallets.filter((h) => !num(h.amount_cur) && num(h.sell_volume_cur) > 0).length,
+    top100_selling_last_15m: wallets.filter((h) => num(h.sell_volume_cur) > 0 && Date.now() / 1000 - num(h.last_active_timestamp) < 900).length,
+  };
+}
+
+/** Labels for every address that funded 2+ of the top-100 holders (GMGN's name first, then on-chain size and pace). */
+async function fundersOf(list: H[]) {
+  const named = new Map<string, string | null>(), count = new Map<string, number>();
+  for (const h of list) { const t = h.native_transfer; if (!t?.from_address) continue; count.set(t.from_address, (count.get(t.from_address) ?? 0) + 1); if (t.name) named.set(t.from_address, t.name); }
+  const out = new Map<string, Funder>();
+  for (const [f, n] of count) if (n >= 2) out.set(f, await labelFunder(f, named.get(f) ?? null));
+  return out;
+}
+
+/** KOL / smart-money trades in this coin from GMGN's cross-market tapes (the tapes cover only their last 200 trades). */
+async function tapeRead(mint: string) {
+  const one = async (who: "kol" | "smartmoney") => {
+    const all = await tape(who).catch(() => [] as H[]);
+    const L = (all as H[]).filter((t) => t.base_address === mint), ts = (all as H[]).map((t) => num(t.timestamp));
+    const side = (s: string) => L.filter((t) => t.side === s);
+    return { tape_window_min: ts.length ? Math.round((Math.max(...ts) - Math.min(...ts)) / 60) : null, wallets: new Set(L.map((t) => t.maker)).size,
+      buy_usd: Math.round(side("buy").reduce((a, t) => a + num(t.amount_usd), 0)), sell_usd: Math.round(side("sell").reduce((a, t) => a + num(t.amount_usd), 0)) };
+  };
+  return { kol: await one("kol"), smart_money: await one("smartmoney") };
+}
+
+/** GMGN signals of the last 3h for $100k+ coins; the key is stable for 10 minutes so a sweep makes one call. */
+const recentSignals = () => signals(["--mc-min", String(UNIVERSE.minMcap), "--min-create-or-open-ts", String(Math.floor(Date.now() / 600_000) * 600 - 30 * 86400)]).catch((e) => (console.log(`discovery: signals failed: ${(e as Error)?.message ?? e}`), [])) as Promise<H[]>;
+
+const SECURITY_KEYS = ["renounced_mint", "renounced_freeze_account", "burn_status", "burn_ratio", "can_not_sell", "buy_tax", "sell_tax", "honeypot", "blacklist", "flags"];
+
+export async function spotRead(mint: string, symbol = "?", row?: Record<string, unknown>) {
+  const read_at = Math.floor(Date.now() / 1000);
+  const pair = await dexPair(mint);
+  if (!pair) throw new Error("no pair on DexScreener or GMGN");
+  const [m1, m5, h1] = [await geckoCandles(pair.pairAddress, "minute", 1), await geckoCandles(pair.pairAddress, "minute", 5), await geckoCandles(pair.pairAddress, "hour", 1)];
+  const tok = await tokenSide(mint);
+  const life = ((await kline(mint, "1m", read_at - 100 * 60, read_at).catch(() => [])) as { time: number; open: string; high: string; low: string; close: string; volume: string }[])
+    .map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
+  const sec = await security(mint).catch(() => null);
+  const top = await holders(mint).catch(() => [] as H[]);
+  const sigs = (await recentSignals()).filter((x) => x.token_address === mint);
+  const dossier = {
+    symbol, mint, read_at, pair: pair.pairAddress, pair_source: pair.source, mcap_usd: pair.marketCap, liquidity_usd: pair.liquidity?.usd, price_usd: Number(pair.priceUsd), price_change: pair.priceChange, ...tok,
+    gmgn_rug_flags: rugFlags(row), gmgn_security: sec ? Object.fromEntries(SECURITY_KEYS.map((k) => [k, sec[k] ?? null])) : null,
+    exit_impact: exitImpact(top as H[], tok.main_pool, Number(pair.priceUsd), num(pair.liquidity?.usd), await fundersOf(top as H[])),
+    gmgn_signals_3h: sigs.length ? { count: sigs.length, types: sigs.reduce((a: Record<string, number>, x) => ((a[x.signal_type] = (a[x.signal_type] ?? 0) + 1), a), {}), first_trigger_mcap: Math.round(Math.min(...sigs.map((x) => num(x.first_trigger_mc) || Infinity))) } : null,
+    kol_and_smart_money_trades: await tapeRead(mint),
+    chart: { ...fastChart(m1, m5, life), h1_4d: candleRead(h1), hourly_volume_last_12h_usd: h1.slice(-12).map((c) => Math.round(c.v)) }, big_money_500usd: await bigMoneyFlow(mint), cohorts_smart_and_bundlers: await gmgnCohorts(mint, 60),
+  };
+  // drained while we read it (3 Oct: SUKI's holders came back with the pool holding 99% of supply, minutes after its price
+  // was taken): the question is already answered, and asking it would score a dead coin
+  if ((dossier.exit_impact?.pool_supply_pct ?? 0) > 90) return { kind: "spot" as const, dossier: { ...dossier, drained_at_read: true }, jev: null, cost: 0 };
+  const j = await jevAsk("Dexter quant rug", {
+    question: `Pedro trades Solana memecoins (his universe: launched at least an hour ago, $200k+ mcap; ${symbol} is ${tok.age_hours}h old at $${Math.round(pair.marketCap ?? 0).toLocaleString("en-US")}). Will ${symbol} RUG within the next ${RUG.horizonMin} minutes, meaning its price falls ${RUG.drop * 100}% or more below the price now (${pair.priceUsd}) at any point in that hour? Judge everything together: exit_impact first (for each holder group and one-hand funding cluster (wallets funded by the same plain wallet; wallets funded by an exchange or a service are listed apart and are NOT one hand), the price left if it dumped its bag into the pool at once: a group that can leave under ${100 - RUG.drop * 100}% of the price can rug it alone), the dev (still holding, sold out, serial launcher, an X account shared by many other tokens), supply concentration (top 10, bundlers, snipers, dev team, insiders, entrapment), GMGN's own rug fields and contract security, who is selling now (top-100 holders and the bundler and smart-money cohorts selling in the last 15 minutes, KOL and smart-money trades), money from all trades and from $500+ trades (big holders split sells across side wallets; thousands of tiny trades are bot churn, not demand), liquidity against mcap, and the charts (distribution from the high, volume dying or climbing).`,
     dossier,
   }, {
-    up50: { type: "noul", instructions: "Will the price reach +50% from now before it falls -35% from now?" },
-    double24h: { type: "noul", instructions: "Will the price reach 2x from now within the next 24 hours?" },
-    verdict: { type: "choice", instructions: "Pedro's best action now.", criteria: { buy_now: "open a spot position now", wait_pullback: "good coin, but wait for a better entry", avoid: "skip it" } },
+    rug_1h: { type: "noul", instructions: `Will the price fall ${RUG.drop * 100}% or more below the price now at any point in the next ${RUG.horizonMin} minutes?` },
   }).catch(() => null);
   return { kind: "spot" as const, dossier, jev: j?.answers ?? null, cost: j?.usage?.cost ?? 0 };
 }
@@ -126,20 +271,113 @@ export async function lpRead(p: Pool) {
   return { kind: "lp" as const, dossier, jev: j?.answers ?? null, cost: j?.usage?.cost ?? 0 };
 }
 
-async function sweep() {
-  const boards = new Map<string, Record<string, unknown>>();
-  for (const iv of ["1h", "6h", "24h"] as const) for (const t of await trending(iv, 100).catch(() => [])) if (!boards.has(t.address)) boards.set(t.address, t);
-  const ageD = (t: Record<string, unknown>) => (Date.now() / 1000 - num(t.open_timestamp || t.creation_timestamp)) / 86400;
-  const spot = [...boards.values()].filter((t) => ageD(t) >= UNIVERSE.minAgeD && num(t.market_cap) >= UNIVERSE.minMcap && num(t.market_cap) <= UNIVERSE.maxMcap && !num(t.is_honeypot));
-  console.log(`${boards.size} trending coins, ${spot.length} in the spot universe`);
+/**
+ * SCORE every rug read whose hour is over: did the price fall RUG.drop below the read price within RUG.horizonMin?
+ * Ground truth is GeckoTerminal's 1m candles of the pool read (an independent indexer: GMGN candles have phantom moves).
+ * The entry is the last Gecko close at or before the read (the DexScreener price at read time if none). Scores are kept
+ * in data/quant/scores.json; each run prints the calibration so far: does Jev's number mean anything yet?
+ */
+async function score() {
+  const dir = path.join(process.cwd(), "data", "quant"), file = path.join(dir, "scores.json");
+  const done: Record<string, H> = (() => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; } })();
+  const now = Date.now() / 1000;
+  for (const f of readdirSync(dir).filter((f) => /^\d{4}-\d\d-\d\dT\d{4}\.json$/.test(f)).sort()) {
+    const fileT = Date.parse(`${f.slice(0, 13)}:${f.slice(13, 15)}:00Z`) / 1000;
+    for (const r of JSON.parse(readFileSync(path.join(dir, f), "utf8")) as H[]) {
+      const p = r?.jev?.rug_1h?.noul;
+      if (r?.kind !== "spot" || typeof p !== "number") continue;
+      const d = r.dossier, key = `${f}:${d.mint}`;
+      if (num(d.mcap_usd) < UNIVERSE.minMcap || num(d.exit_impact?.pool_supply_pct) > 90) continue; // read outside the universe (already dead at read time): not a test of the question
+      if (done[key]?.status === "ok") continue;
+      const t0 = num(d.read_at) || fileT - 120, t1 = t0 + RUG.horizonMin * 60;
+      if (now < t1 + 120) continue; // the hour isn't over (plus Gecko's lag)
+      const pairAddr = d.pair ?? (await dexPair(d.mint))?.pairAddress;
+      const j = pairAddr ? await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pairAddr}/ohlcv/minute?aggregate=1&limit=${RUG.horizonMin + 30}&before_timestamp=${Math.floor(t1 + 60)}`) : null;
+      const cs = (j?.data?.attributes?.ohlcv_list ?? []).map(([t, o, h, l, c]) => ({ t, o, h, l, c })).sort((a, b) => a.t - b.t);
+      const before = cs.filter((c) => c.t <= t0), after = cs.filter((c) => c.t > t0 && c.t <= t1);
+      const p0 = before.length ? before[before.length - 1].c : num(d.price_usd);
+      if (!j || !p0) { done[key] = { file: f, mint: d.mint, symbol: d.symbol, p, status: "no_data" }; continue; }
+      const low = after.length ? Math.min(...after.map((c) => c.l)) : p0, high = after.length ? Math.max(...after.map((c) => c.h)) : p0;
+      const rugAt = after.find((c) => c.l <= (1 - RUG.drop) * p0);
+      done[key] = { file: f, mint: d.mint, symbol: d.symbol, p, status: "ok", read_at: t0, p0, rug: !!rugAt, minutes_to_rug: rugAt ? Math.round((rugAt.t - t0) / 60) : null,
+        min_ret: +(low / p0 - 1).toFixed(3), max_ret: +(high / p0 - 1).toFixed(3), ret_60m: after.length ? +(after[after.length - 1].c / p0 - 1).toFixed(3) : 0, traded_minutes: after.length };
+    }
+  }
+  writeFileSync(file, JSON.stringify(done, null, 1));
+  const ok = Object.values(done).filter((x) => x.status === "ok");
+  if (!ok.length) return console.log("score: no finished rug reads yet");
+  const base = ok.filter((x) => x.rug).length / ok.length, meanP = ok.reduce((a, x) => a + x.p, 0) / ok.length;
+  const brier = (f: (x: H) => number) => ok.reduce((a, x) => a + (f(x) - (x.rug ? 1 : 0)) ** 2, 0) / ok.length;
+  const P = ok.filter((x) => x.rug), N = ok.filter((x) => !x.rug);
+  const auc = P.length && N.length ? P.reduce((a, x) => a + N.reduce((b, y) => b + (x.p > y.p ? 1 : x.p === y.p ? 0.5 : 0), 0), 0) / (P.length * N.length) : null;
+  console.log(`score: ${ok.length} rug reads scored, ${P.length} rugged (${(base * 100).toFixed(0)}%), Jev said ${(meanP * 100).toFixed(0)}% on average · Brier Jev ${brier((x) => x.p).toFixed(3)} vs base rate ${brier(() => base).toFixed(3)} · AUC ${auc?.toFixed(2) ?? "n/a"}${ok.length < 30 ? " (n < 30: noise)" : ""}`);
+  for (const x of ok.sort((a, b) => b.read_at - a.read_at).slice(0, 12)) console.log(`  ${String(x.symbol).padEnd(12)} P ${x.p.toFixed(2)} → ${x.rug ? `RUG in ${x.minutes_to_rug}m` : "held"} (low ${(x.min_ret * 100).toFixed(0)}%, high ${(x.max_ret * 100).toFixed(0)}%, 60m ${(x.ret_60m * 100).toFixed(0)}%)`);
+}
+
+/** A discovery source that fails says so (3 Oct: GMGN errors were swallowed and a sweep showed "trenches 0, signals 0" with no reason). */
+const logged = (what: string) => (e: unknown) => (console.log(`discovery: ${what} failed: ${(e as Error)?.message ?? e}`), [] as never[]);
+
+async function sweep(n = 50, withLp = true) {
+  await score().catch((e) => console.log(`score: ${(e as Error).message}`)); // the track record first, then today's reads
+  const t0 = Date.now();
+  // discovery from every GMGN surface: trending boards, the trenches (fresh graduates before they trend) and signals
+  const found = new Map<string, { row: Record<string, unknown>; via: string[] }>();
+  const add = (mint: string, row: Record<string, unknown>, via: string) => {
+    const f = found.get(mint);
+    if (f) { f.row = { ...row, ...f.row }; if (!f.via.includes(via)) f.via.push(via); } else found.set(mint, { row, via: [via] });
+  };
+  for (const iv of ["1m", "5m", "1h"] as const) {
+    for (const t of await trending(iv, 100).catch(logged(`trending ${iv}`))) add(t.address, t, `trending_${iv}`);
+    // the same board by VOLUME and already $200k+: the default order is GMGN's hotness, which buries big-volume coins
+    for (const t of await trending(iv, 100, ["--order-by", "volume", "--min-marketcap", String(UNIVERSE.minMcap)]).catch(logged(`trending ${iv} by volume`))) add(t.address, t, `trending_${iv}_by_volume`);
+  }
+  const tr = await trenches(["--type", "completed", "near_completion", "new_creation", "--min-created", `${UNIVERSE.minAgeH * 60}m`, "--min-marketcap", String(UNIVERSE.minMcap)]).catch((e) => (logged("trenches")(e), {} as Record<string, H[]>));
+  for (const [kind, rows] of Object.entries(tr ?? {})) if (Array.isArray(rows)) for (const t of rows) add(String(t.address), { ...t, creation_timestamp: t.created_timestamp }, `trenches_${kind}`);
+  for (const x of await recentSignals()) add(String(x.token_address), { ...(x.data ?? {}), market_cap: x.market_cap, creation_timestamp: x.data?.creation_timestamp ?? x.data?.open_timestamp }, "signals");
+  // the gate is the LAUNCH age from GMGN token info (cached, reused by the read): a trenches row's created_timestamp is
+  // the GRADUATION time (3 Oct: equal to complete_timestamp on every row, 0 on some; FILLED launched ~15h before it
+  // graduated and slipped in), and a migrated coin's open_timestamp is its pool's
+  const mcap = (t: Record<string, unknown>) => num(t.market_cap || t.usd_market_cap);
+  const pre = [...found.entries()].filter(([, f]) => mcap(f.row) >= UNIVERSE.minMcap && !num(f.row.is_honeypot));
+  const spot: typeof pre = [];
+  for (const e of pre) {
+    const info = (await tokenInfo(e[0], "sol", 60).catch((err) => (logged(`token info ${String(e[1].row.symbol)}`)(err), null))) as Record<string, unknown> | null;
+    const born = num(info?.creation_timestamp);
+    if (!born) continue;
+    e[1].row = { ...e[1].row, creation_timestamp: born, volume_1h_usd: num((info?.price as Record<string, unknown> | undefined)?.volume_1h) };
+    if ((Date.now() / 1000 - born) / 3600 < UNIVERSE.minAgeH) continue;
+    // the LIVE mcap: board and trenches rows lag, and a coin rugged since it was listed is not a question any more
+    // (3 Oct: Gemini read at $2k against a $500k listing, DUST at $82k with no pool, 제로 at $0)
+    const live = await dexPair(e[0]);
+    // a bonding-curve pair reports no liquidity: mcap decides there
+    if ((live?.marketCap ?? 0) < UNIVERSE.minMcap || (live?.liquidity?.usd !== undefined && live.liquidity.usd < 10_000)) { console.log(`skip ${String(e[1].row.symbol)}: live mcap $${Math.round(live?.marketCap ?? 0)}, liquidity $${Math.round(live?.liquidity?.usd ?? 0)}`); continue; }
+    e[1].row = { ...e[1].row, market_cap: live!.marketCap };
+    spot.push(e);
+  }
+  // ranked by the last hour's traded USD (GMGN, all trades), top n
+  spot.sort((a, b) => num(b[1].row.volume_1h_usd) - num(a[1].row.volume_1h_usd)).splice(n);
+  console.log(`${found.size} coins found (trending ${[...found.values()].filter((f) => f.via.some((v) => v.startsWith("trending"))).length}, trenches ${[...found.values()].filter((f) => f.via.some((v) => v.startsWith("trenches"))).length}, signals ${[...found.values()].filter((f) => f.via.includes("signals")).length}), ${spot.length} in the universe (>= ${UNIVERSE.minAgeH}h old, $${UNIVERSE.minMcap / 1000}k+) · discovery ${Math.round((Date.now() - t0) / 1000)}s`);
+  const out: Awaited<ReturnType<typeof spotRead | typeof lpRead>>[] = [];
+  // 3 reads at a time: each read mostly waits on the per-source pacers (GMGN, Gecko, DexScreener), which are shared
+  // process-wide, so overlap costs no extra rate budget (3 Oct: 65s a read one by one, 50 coins = most of the hour)
+  const queue = [...spot];
+  const worker = async () => { for (let e = queue.shift(); e; e = queue.shift()) await readOne(e[0], e[1]); };
+  const readOne = async (mint: string, f: { row: Record<string, unknown>; via: string[] }) => {
+    const sym = String(f.row.symbol ?? "?");
+    const r = await spotRead(mint, sym, f.row).catch((e) => (console.log(`spot ${sym}: ${(e as Error).message}`), null));
+    if (r) {
+      (r.dossier as Record<string, unknown>).discovered_via = f.via;
+      out.push(r);
+      // the smallest group that can rug it alone (top100 dumping together always can: it says nothing)
+      const alone = r.dossier.exit_impact?.groups.filter((g) => g.wallets && g.group !== "top100" && g.price_left_pct <= 100 - RUG.drop * 100).sort((a, b) => a.wallets - b.wallets)[0];
+      console.log(`spot ${sym} P(rug 1h) ${r.jev?.rug_1h?.noul ?? ((r.dossier as Record<string, unknown>).drained_at_read ? "drained at read" : "? (no Jev answer)")} · ${alone ? `${alone.group} (${alone.wallets} wallets, ${alone.supply_pct}% of supply) can rug it alone` : "no single group can rug it alone"}`);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (!withLp) return out;
   const lp = (await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: LP_FILTER, pageSize: 100 })).data
     .filter((p) => p.token_y.address === "So11111111111111111111111111111111111111112" && !p.is_blacklisted && p.fee_tvl_ratio["1h"] > 0).slice(0, 15);
   console.log(`${lp.length} Meteora pools with the best fee/TVL in the last hour`);
-  const out: Awaited<ReturnType<typeof spotRead | typeof lpRead>>[] = [];
-  for (const t of spot) {
-    const r = await spotRead(String(t.address), String(t.symbol)).catch((e) => (console.log(`spot ${t.symbol}: ${(e as Error).message}`), null));
-    if (r) out.push(r), console.log(`spot ${t.symbol} done`);
-  }
   for (const p of lp) {
     const r = await lpRead(p).catch((e) => (console.log(`lp ${p.name}: ${(e as Error).message}`), null));
     if (r) out.push(r), console.log(`lp ${p.name} done`);
@@ -158,7 +396,7 @@ async function board(n = 20) {
   console.log(`top ${top.length} of GMGN's 1h board`);
   const out: Awaited<ReturnType<typeof spotRead | typeof lpRead>>[] = [];
   for (const t of top) {
-    const s = await spotRead(String(t.address), String(t.symbol)).catch((e) => (console.log(`spot ${t.symbol}: ${(e as Error).message}`), null));
+    const s = await spotRead(String(t.address), String(t.symbol), t).catch((e) => (console.log(`spot ${t.symbol}: ${(e as Error).message}`), null));
     if (s) out.push(s);
     const p = await bestPool(String(t.address));
     if (p) { const l = await lpRead(p).catch(() => null); if (l) out.push(l); }
@@ -219,9 +457,11 @@ async function main() {
     const lp = await bestPool(arg);
     if (lp) out.push(await lpRead(lp));
   } else if (cmd === "sweep") out = await sweep();
+  else if (cmd === "score") return score();
+  else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);

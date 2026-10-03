@@ -159,10 +159,10 @@ export async function gmgnSnapshot(mint: string): Promise<Record<string, number 
  * per tick got the bot's IP rate-banned (28 Sep). KOLs are left out for the same reason.
  */
 export type Cohort = { wallets: number; holding_pct: number; exited: number; bought_usd: number; sold_usd: number; sold_last_15m: number };
-export async function gmgnCohorts(mint: string): Promise<Record<"smart" | "bundlers" | "kols", Cohort | null>> {
+export async function gmgnCohorts(mint: string, ttl = 900): Promise<Record<"smart" | "bundlers" | "kols", Cohort | null>> {
   const one = async (tag: string): Promise<Cohort | null> => {
     try {
-      const j = (await cached(`gmgn:cohort:${tag}:${mint}`, 900, () => run(["token", "holders", "--chain", "sol", "--address", mint, "--tag", tag, "--limit", "100"], 12))) as { list?: Record<string, number>[] };
+      const j = (await cached(`gmgn:cohort:${tag}:${mint}`, ttl, () => run(["token", "holders", "--chain", "sol", "--address", mint, "--tag", tag, "--limit", "100"], 12))) as { list?: Record<string, number>[] };
       const L = j.list ?? [];
       const now = Date.now() / 1000;
       return {
@@ -179,3 +179,22 @@ export async function gmgnCohorts(mint: string): Promise<Record<"smart" | "bundl
   };
   return { smart: await one("smart_degen"), bundlers: await one("bundler"), kols: null };
 }
+
+// ---------- the rug read (Pedro, 3 Oct: 1h-old coins, "will this rug in 1 hour?"; "use GMGN API as well") ----------
+
+/** Trenches: pump-style launches by stage (new_creation / near_completion / completed), with GMGN's rug fields per row.
+ *  Fresh graduates show up here before they trend. */
+export const trenches = (extra: string[] = []) =>
+  cached(`gmgn:trenches:${extra.join(" ")}`, 20, async () => (await run(["market", "trenches", "--chain", "sol", ...extra], 3)) as Record<string, Record<string, unknown>[]>);
+
+/** Contract-level security: renounced mint/freeze, taxes, can't-sell, LP lock/burn. */
+export const security = (mint: string) =>
+  cached(`gmgn:security:${mint}`, 300, async () => (await run(["token", "security", "--chain", "sol", "--address", mint], 1)) as Record<string, unknown>);
+
+/** Top holders WITH their tags, cost, sells and funding source: the input for "who can empty the pool". */
+export const holders = (mint: string, limit = 100, ttl = 60) =>
+  cached(`gmgn:holders:${mint}:${limit}`, ttl, async () => (((await run(["token", "holders", "--chain", "sol", "--address", mint, "--limit", String(limit)], 8)) as { list?: Record<string, unknown>[] }).list ?? []));
+
+/** The last trades of GMGN's KOL and smart-money wallets across ALL coins (one call each per sweep, filtered per coin). */
+export const tape = (who: "kol" | "smartmoney", limit = 200) =>
+  cached(`gmgn:tape:${who}:${limit}`, 30, async () => (((await run(["track", who, "--chain", "sol", "--limit", String(limit)], 3)) as { list?: Record<string, unknown>[] }).list ?? []));
