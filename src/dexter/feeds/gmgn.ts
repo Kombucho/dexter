@@ -13,7 +13,7 @@ import { cache } from "../rpc";
  * fair features only when captured at decision time (Dexter's live read). Never backfill them into the lab.
  * Candles are different: a candle is history, so the lab may use them for outcomes.
  */
-const RATE_PER_S = 4; // stay under the 5/s bucket
+const RATE_PER_S = 3; // the bucket says 5/s, but 4/s still drew bans on 4 Oct, and a ban costs minutes
 let nextFree = 0;
 let bannedUntil = 0;
 let chain: Promise<unknown> = Promise.resolve();

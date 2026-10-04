@@ -23,7 +23,9 @@ const API = "https://frontend-api-v3.pump.fun";
 const HEADERS = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36", Origin: "https://pump.fun", Referer: "https://pump.fun/" };
 const PACE_MS = 1_200;
 const BIG_USD = 1_000;
-const MAX_PAGES = 10;
+const MAX_PAGES = 3; // newest first, stop at the window's edge
+/** Only callouts of the last WINDOW_H hours (Pedro, 4 Oct: "for the pumpfun calls apply a last 2 hours only filter"). */
+const WINDOW_H = 2;
 const RECORD_MIN_AGE_H = 6;
 const KARMA_DIR = process.env.KARMA_DIR ?? path.join(process.env.HOME ?? "", "Desktop", "03_Code", "Karma");
 
@@ -85,8 +87,13 @@ export async function pumpSocial(mint: string) {
     const j = await get<{ positions?: P[]; hasMore?: boolean }>(`/mint-positions/${mint}?sortBy=LATEST&withThesis=true&limit=50&page=${page}`);
     if (!j) break;
     ok = true;
-    for (const p of j.positions ?? []) if (p.callout) seen.set(p.callout.calloutId ?? `${p.walletAddress}:${page}`, p);
-    if (!j.hasMore) break;
+    let older = false;
+    for (const p of j.positions ?? []) {
+      if (!p.callout) continue;
+      if (Date.now() - (Date.parse(p.callout.calloutTimestamp ?? "") || 0) > WINDOW_H * 3600_000) { older = true; continue; }
+      seen.set(p.callout.calloutId ?? `${p.walletAddress}:${page}`, p);
+    }
+    if (!j.hasMore || older) break;
   }
   if (!ok) return null;
   const calls = [...seen.values()], now = Date.now();
@@ -94,16 +101,17 @@ export async function pumpSocial(mint: string) {
   const mc = calls.map((p) => Number(p.callout.calledOutAtMcap) || 0).sort((a, b) => a - b);
   const bigs = calls.filter((p) => (p.amountBoughtUsd ?? 0) >= BIG_USD || karmaOf(p.walletAddress)?.graded || (p.isVerified && p.xUsername))
     .sort((a, b) => (b.amountBoughtUsd ?? 0) - (a.amountBoughtUsd ?? 0)).slice(0, 10);
+  const RECORDS = 5; // live track records for the 5 biggest only (each is a pump.fun call)
   const big_callers = [];
   for (const p of bigs) big_callers.push({
     name: p.userName ?? null, x: p.xUsername ?? null, verified: !!p.isVerified, wallet: p.walletAddress,
     bought_usd: Math.round(p.amountBoughtUsd ?? 0), still_holding: (p.amountHeld ?? 0) > 0, pnl_pct: Math.round(p.pnlPercentage ?? 0),
     called_at_mcap: Math.round(p.callout.calledOutAtMcap ?? 0), minutes_ago: Math.round((now - at(p)) / 60_000),
     thesis: String(p.callout.thesis ?? "").replace(/\s+/g, " ").slice(0, 120),
-    karma: karmaOf(p.walletAddress), live_record: await liveRecord(p.walletAddress),
+    karma: karmaOf(p.walletAddress), live_record: big_callers.length < RECORDS ? await liveRecord(p.walletAddress) : null,
   });
   return {
-    callouts: calls.length,
+    window_h: WINDOW_H, callouts: calls.length,
     callouts_last_15m: calls.filter((p) => now - at(p) <= 15 * 60_000).length, callouts_last_1h: calls.filter((p) => now - at(p) <= 3600_000).length,
     callers_with_x: calls.filter((p) => p.xUsername).length, verified: calls.filter((p) => p.isVerified).length,
     still_holding_pct: calls.length ? Math.round((calls.filter((p) => (p.amountHeld ?? 0) > 0).length / calls.length) * 100) : null,
