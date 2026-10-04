@@ -1,10 +1,11 @@
-import { writeFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { writeFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending, trenches, signals, security, holders, tape, kline } from "../feeds/gmgn";
 import { bigMoneyFlow, get as gecko } from "../feeds/gecko";
 import { jevAsk } from "../lp/dossier";
 import { pools, ohlcv, type Pool } from "../lp/meteora";
 import { labelFunder, type Funder } from "../feeds/funders";
+import { pumpSocial } from "../feeds/pumpSocial";
 import * as I from "../../karma/quant/indicators";
 
 /**
@@ -34,6 +35,7 @@ import * as I from "../../karma/quant/indicators";
  * Output: data/quant/<timestamp>.json plus a table on stdout. Jev costs ~$0.0001 a call (OpenRouter), no Claude API.
  */
 const UNIVERSE = { minAgeH: 1, minMcap: 200_000 };
+const KARMA_TOP = 20, KARMA_CALLS_H = 48;
 /** What counts as a rug: the price falls 70% below the price at read time at any point within the next 60 minutes.
  *  A 35% wick is ordinary on a 1h-old coin; -70% within the hour is the dev/insider exit Pedro is asking about. */
 const RUG = { drop: 0.7, horizonMin: 60 };
@@ -43,6 +45,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const r3 = (x: number | null | undefined) => (typeof x === "number" ? +x.toFixed(3) : x ?? null);
 
 type C = { t: number; o: number; h: number; l: number; c: number; v: number };
+/** Gecko candles (kept for ad-hoc use; reads take GMGN's: Gecko's free tier is the bottleneck, 3 Oct). */
 const geckoCandles = async (pool: string, tf: "hour" | "minute", agg: number) =>
   ((((await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pool}/ohlcv/${tf}?aggregate=${agg}&limit=100`))?.data?.attributes?.ohlcv_list) ?? [])
     .sort((a, b) => a[0] - b[0]).map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v })) as C[]);
@@ -221,10 +224,14 @@ export async function spotRead(mint: string, symbol = "?", row?: Record<string, 
   const read_at = Math.floor(Date.now() / 1000);
   const pair = await dexPair(mint);
   if (!pair) throw new Error("no pair on DexScreener or GMGN");
-  const [m1, m5, h1] = [await geckoCandles(pair.pairAddress, "minute", 1), await geckoCandles(pair.pairAddress, "minute", 5), await geckoCandles(pair.pairAddress, "hour", 1)];
-  const tok = await tokenSide(mint);
-  const life = ((await kline(mint, "1m", read_at - 100 * 60, read_at).catch(() => [])) as { time: number; open: string; high: string; low: string; close: string; volume: string }[])
+  // charts from GMGN's own candles (about 1s a call): Gecko's free tier throttled to 93s for ONE 1m candle call and
+  // 153s a read (3 Oct), so Gecko is kept for what only it gives, the $500+ trades, and for scoring (ground truth:
+  // GMGN candles carry phantom pumps, fine to read a chart, not to grade one)
+  const gk = async (res: string, span: number) => ((await kline(mint, res, read_at - span, read_at).catch(() => [])) as { time: number; open: string; high: string; low: string; close: string; volume: string }[])
     .map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
+  const [m1, m5, h1] = [await gk("1m", 100 * 60), await gk("5m", 100 * 300), await gk("1h", 100 * 3600)];
+  const tok = await tokenSide(mint);
+  const life = m1;
   const sec = await security(mint).catch(() => null);
   const top = await holders(mint).catch(() => [] as H[]);
   const sigs = (await recentSignals()).filter((x) => x.token_address === mint);
@@ -234,13 +241,15 @@ export async function spotRead(mint: string, symbol = "?", row?: Record<string, 
     exit_impact: exitImpact(top as H[], tok.main_pool, Number(pair.priceUsd), num(pair.liquidity?.usd), await fundersOf(top as H[])),
     gmgn_signals_3h: sigs.length ? { count: sigs.length, types: sigs.reduce((a: Record<string, number>, x) => ((a[x.signal_type] = (a[x.signal_type] ?? 0) + 1), a), {}), first_trigger_mcap: Math.round(Math.min(...sigs.map((x) => num(x.first_trigger_mc) || Infinity))) } : null,
     kol_and_smart_money_trades: await tapeRead(mint),
+    pump_social: await pumpSocial(mint).catch(() => null),
+    called_by_karma_top_callers: row?.karma_callers ?? null, // Karma's top-20 callers who called it in the last 48h (sweep only)
     chart: { ...fastChart(m1, m5, life), h1_4d: candleRead(h1), hourly_volume_last_12h_usd: h1.slice(-12).map((c) => Math.round(c.v)) }, big_money_500usd: await bigMoneyFlow(mint), cohorts_smart_and_bundlers: await gmgnCohorts(mint, 60),
   };
   // drained while we read it (3 Oct: SUKI's holders came back with the pool holding 99% of supply, minutes after its price
   // was taken): the question is already answered, and asking it would score a dead coin
   if ((dossier.exit_impact?.pool_supply_pct ?? 0) > 90) return { kind: "spot" as const, dossier: { ...dossier, drained_at_read: true }, jev: null, cost: 0 };
   const j = await jevAsk("Dexter quant rug", {
-    question: `Pedro trades Solana memecoins (his universe: launched at least an hour ago, $200k+ mcap; ${symbol} is ${tok.age_hours}h old at $${Math.round(pair.marketCap ?? 0).toLocaleString("en-US")}). Will ${symbol} RUG within the next ${RUG.horizonMin} minutes, meaning its price falls ${RUG.drop * 100}% or more below the price now (${pair.priceUsd}) at any point in that hour? Judge everything together: exit_impact first (for each holder group and one-hand funding cluster (wallets funded by the same plain wallet; wallets funded by an exchange or a service are listed apart and are NOT one hand), the price left if it dumped its bag into the pool at once: a group that can leave under ${100 - RUG.drop * 100}% of the price can rug it alone), the dev (still holding, sold out, serial launcher, an X account shared by many other tokens), supply concentration (top 10, bundlers, snipers, dev team, insiders, entrapment), GMGN's own rug fields and contract security, who is selling now (top-100 holders and the bundler and smart-money cohorts selling in the last 15 minutes, KOL and smart-money trades), money from all trades and from $500+ trades (big holders split sells across side wallets; thousands of tiny trades are bot churn, not demand), liquidity against mcap, and the charts (distribution from the high, volume dying or climbing).`,
+    question: `Pedro trades Solana memecoins (his universe: launched at least an hour ago, $200k+ mcap; ${symbol} is ${tok.age_hours}h old at $${Math.round(pair.marketCap ?? 0).toLocaleString("en-US")}). Will ${symbol} RUG within the next ${RUG.horizonMin} minutes, meaning its price falls ${RUG.drop * 100}% or more below the price now (${pair.priceUsd}) at any point in that hour? Judge everything together: exit_impact first (for each holder group and one-hand funding cluster (wallets funded by the same plain wallet; wallets funded by an exchange or a service are listed apart and are NOT one hand), the price left if it dumped its bag into the pool at once: a group that can leave under ${100 - RUG.drop * 100}% of the price can rug it alone), the dev (still holding, sold out, serial launcher, an X account shared by many other tokens), supply concentration (top 10, bundlers, snipers, dev team, insiders, entrapment), GMGN's own rug fields and contract security, who is selling now (top-100 holders and the bundler and smart-money cohorts selling in the last 15 minutes, KOL and smart-money trades), Karma's top callers who called it (grade, karma, mcap at their call), the pump.fun social feed (callout pace, and the BIG callers: their size, whether they still hold, Karma grade if graded, raw record of their past calls otherwise), money from all trades and from $500+ trades (big holders split sells across side wallets; thousands of tiny trades are bot churn, not demand), liquidity against mcap, and the charts (distribution from the high, volume dying or climbing).`,
     dossier,
   }, {
     rug_1h: { type: "noul", instructions: `Will the price fall ${RUG.drop * 100}% or more below the price now at any point in the next ${RUG.horizonMin} minutes?` },
@@ -334,14 +343,29 @@ async function sweep(n = 50, withLp = true) {
   const tr = await trenches(["--type", "completed", "near_completion", "new_creation", "--min-created", `${UNIVERSE.minAgeH * 60}m`, "--min-marketcap", String(UNIVERSE.minMcap)]).catch((e) => (logged("trenches")(e), {} as Record<string, H[]>));
   for (const [kind, rows] of Object.entries(tr ?? {})) if (Array.isArray(rows)) for (const t of rows) add(String(t.address), { ...t, creation_timestamp: t.created_timestamp }, `trenches_${kind}`);
   for (const x of await recentSignals()) add(String(x.token_address), { ...(x.data ?? {}), market_cap: x.market_cap, creation_timestamp: x.data?.creation_timestamp ?? x.data?.open_timestamp }, "signals");
+  // Karma's top callers (by the lower bound of their karma, n >= 8): every coin they called on pump.fun in the last
+  // KARMA_CALLS_H hours (Pedro, 3 Oct: "including karma's top callers called coins")
+  const karmaCalls = new Map<string, { handle: string; grade: string; karma: number; karma_low: number; called_at_mcap: number; minutes_ago: number; multiple: number }[]>();
+  for (const c of topCallers(KARMA_TOP)) {
+    const cs = (await calloutsOf(c.wallet).catch(() => [] as Callout[])).filter((x) => Date.now() - x.createdAt <= KARMA_CALLS_H * 3600_000);
+    for (const x of cs) {
+      karmaCalls.set(x.coinMint, [...(karmaCalls.get(x.coinMint) ?? []), { handle: c.handle, grade: c.grade, karma: c.karma, karma_low: c.karma_low, called_at_mcap: Math.round(x.marketCap), minutes_ago: Math.round((Date.now() - x.createdAt) / 60_000), multiple: +(+x.multiple).toFixed(2) }]);
+      add(x.coinMint, { address: x.coinMint }, `karma_caller_${c.handle}`);
+    }
+  }
+  console.log(`discovery: ${karmaCalls.size} coins called by Karma's top ${KARMA_TOP} callers in ${KARMA_CALLS_H}h`);
   // the gate is the LAUNCH age from GMGN token info (cached, reused by the read): a trenches row's created_timestamp is
   // the GRADUATION time (3 Oct: equal to complete_timestamp on every row, 0 on some; FILLED launched ~15h before it
   // graduated and slipped in), and a migrated coin's open_timestamp is its pool's
   const mcap = (t: Record<string, unknown>) => num(t.market_cap || t.usd_market_cap);
-  const pre = [...found.entries()].filter(([, f]) => mcap(f.row) >= UNIVERSE.minMcap && !num(f.row.is_honeypot));
+  // a Karma caller's coin has no board row (no mcap yet): the live check below decides
+  const pre = [...found.entries()].filter(([, f]) => (mcap(f.row) >= UNIVERSE.minMcap || f.via.some((v) => v.startsWith("karma_caller"))) && !num(f.row.is_honeypot));
   const spot: typeof pre = [];
+  let infoFails = 0;
   for (const e of pre) {
-    const info = (await tokenInfo(e[0], "sol", 60).catch((err) => (logged(`token info ${String(e[1].row.symbol)}`)(err), null))) as Record<string, unknown> | null;
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(e[0])) continue; // a Karma caller's EVM call (0x…): not a Solana coin
+    const info = (await tokenInfo(e[0], "sol", 60).catch((err) => (infoFails++, logged(`token info ${String(e[1].row.symbol)}`)(err), null))) as Record<string, unknown> | null;
+    if (infoFails >= 10 && infoFails > spot.length * 2) throw new Error(`discovery aborted: ${infoFails} GMGN token lookups failed (network down or banned?), the universe would be empty for the wrong reason`);
     const born = num(info?.creation_timestamp);
     if (!born) continue;
     e[1].row = { ...e[1].row, creation_timestamp: born, volume_1h_usd: num((info?.price as Record<string, unknown> | undefined)?.volume_1h) };
@@ -360,22 +384,28 @@ async function sweep(n = 50, withLp = true) {
   const out: Awaited<ReturnType<typeof spotRead | typeof lpRead>>[] = [];
   // 3 reads at a time: each read mostly waits on the per-source pacers (GMGN, Gecko, DexScreener), which are shared
   // process-wide, so overlap costs no extra rate budget (3 Oct: 65s a read one by one, 50 coins = most of the hour)
+  const partial = path.join(process.cwd(), "data", "quant", `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.partial.json`);
+  mkdirSync(path.dirname(partial), { recursive: true });
   const queue = [...spot];
   const worker = async () => { for (let e = queue.shift(); e; e = queue.shift()) await readOne(e[0], e[1]); };
   const readOne = async (mint: string, f: { row: Record<string, unknown>; via: string[] }) => {
     const sym = String(f.row.symbol ?? "?");
-    const r = await spotRead(mint, sym, f.row).catch((e) => (console.log(`spot ${sym}: ${(e as Error).message}`), null));
+    const r = await spotRead(mint, sym, { ...f.row, karma_callers: karmaCalls.get(mint) ?? [] }).catch((e) => (console.log(`spot ${sym}: ${(e as Error).message}`), null));
     if (r) {
       (r.dossier as Record<string, unknown>).discovered_via = f.via;
       out.push(r);
+      writeFileSync(partial, JSON.stringify(out)); // a stopped sweep keeps what it read (3 Oct: killing one lost 10 reads)
       // the smallest group that can rug it alone (top100 dumping together always can: it says nothing)
       const alone = r.dossier.exit_impact?.groups.filter((g) => g.wallets && g.group !== "top100" && g.price_left_pct <= 100 - RUG.drop * 100).sort((a, b) => a.wallets - b.wallets)[0];
+      const kc = karmaCalls.get(mint);
+      if (kc?.length) console.log(`  called by Karma: ${kc.map((c) => `@${c.handle} ${c.grade} ${c.karma} at $${Math.round(c.called_at_mcap / 1000)}k`).join(", ")}`);
       console.log(`spot ${sym} P(rug 1h) ${r.jev?.rug_1h?.noul ?? ((r.dossier as Record<string, unknown>).drained_at_read ? "drained at read" : "? (no Jev answer)")} · ${alone ? `${alone.group} (${alone.wallets} wallets, ${alone.supply_pct}% of supply) can rug it alone` : "no single group can rug it alone"}`);
     }
   };
   await Promise.all([worker(), worker(), worker()]);
+  rmSync(partial, { force: true });
   if (!withLp) return out;
-  const lp = (await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: LP_FILTER, pageSize: 100 })).data
+  const lp = ((await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: LP_FILTER, pageSize: 100 }).catch((e) => (console.log(`lp: Meteora failed: ${(e as Error).message}`), { data: [] as Pool[] }))).data)
     .filter((p) => p.token_y.address === "So11111111111111111111111111111111111111112" && !p.is_blacklisted && p.fee_tvl_ratio["1h"] > 0).slice(0, 15);
   console.log(`${lp.length} Meteora pools with the best fee/TVL in the last hour`);
   for (const p of lp) {
@@ -449,11 +479,30 @@ async function callers(n = 10, hours = 72) {
   return [{ kind: "callers", top, calls: calls.map(({ thesis, ...c }) => ({ ...c, thesis: (thesis ?? "").slice(0, 200) })) }, ...reads];
 }
 
+/** What a read says, on one screen (Pedro, 3 Oct: "give me some visibility here"). */
+function printRead(r: Awaited<ReturnType<typeof spotRead>>) {
+  if (!r) return;
+  const d = r.dossier as Record<string, any>, k = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : `${Math.round(x / 1e3)}k`);
+  const m = d.money_all_trades, c = d.cohorts_smart_and_bundlers, e = d.exit_impact, s = d.pump_social;
+  console.log(`\n${d.symbol} · ${d.age_hours}h old · mcap $${k(d.mcap_usd ?? 0)} (ATH $${k(d.ath_mcap ?? 0)}) · liq $${k(d.liquidity_usd ?? 0)} · holders ${d.holders}`);
+  console.log(`P(rug in ${RUG.horizonMin}m) ${r.jev?.rug_1h?.noul ?? (d.drained_at_read ? "drained at read" : "?")} · 1h bought/sold $${k(m["1h"].buy_usd)}/$${k(m["1h"].sell_usd)} (avg trade $${m["1h"].avg_trade_usd}) · $500+ ratio ${d.big_money_500usd?.ratio ?? "-"}`);
+  console.log(`bundlers hold ${c?.bundlers?.holding_pct ?? "-"}%, ${c?.bundlers?.sold_last_15m ?? "-"} sold in 15m · smart money holds ${c?.smart?.holding_pct ?? "-"}% · top100 selling in 15m ${e?.top100_selling_last_15m ?? "-"} · one-hand clusters ${e?.funding_clusters_2plus ?? "-"}`);
+  for (const g of (e?.groups ?? []).filter((g: any) => g.wallets && g.group !== "top100")) console.log(`  if ${g.group} (${g.wallets}w, ${g.supply_pct}%) dumps: ${g.price_left_pct}% of the price left`);
+  if (!s) return console.log("pump.fun social: unavailable");
+  console.log(`pump.fun: ${s.callouts} callouts (${s.callouts_last_1h} in 1h, ${s.callouts_last_15m} in 15m) · median call at $${k(s.median_call_mcap ?? 0)}, median position $${s.median_bought_usd} · ${s.still_holding_pct}% still hold · big callers holding ${s.big_callers_holding}, exited ${s.big_callers_exited}`);
+  for (const b of s.big_callers) {
+    const kar = b.karma ? `Karma ${b.karma.grade} ${b.karma.karma} (low ${b.karma.karma_low}, n ${b.karma.n})` : "Karma: not graded";
+    const rec = b.live_record?.calls_scored ? `record ${b.live_record.calls_scored} calls: 2x ${Math.round(b.live_record.two_x_rate * 100)}%, median peak ${b.live_record.median_max_multiple}x, collapsed ${Math.round(b.live_record.collapse_rate * 100)}%` : "record: no past calls";
+    console.log(`  ${String(b.name).padEnd(16)} ${b.x ? "@" + b.x : ""}${b.verified ? " ✓" : ""} · $${b.bought_usd} at $${k(b.called_at_mcap)} ${b.minutes_ago}m ago · ${b.still_holding ? "holding" : "EXITED"} ${b.pnl_pct}% · ${kar} · ${rec}`);
+  }
+}
+
 async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
+    printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
     const lp = await bestPool(arg);
     if (lp) out.push(await lpRead(lp));
   } else if (cmd === "sweep") out = await sweep();
