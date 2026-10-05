@@ -22,7 +22,17 @@ let chain: Promise<unknown> = Promise.resolve();
 // spawning gmgn-cli (~2s) was the bottleneck, not the rate budget.
 const MAX_IN_FLIGHT = 2;
 let inFlight = 0;
-function run(args: string[], weight: number): Promise<unknown> {
+/** A call that hits a ban waits it out and goes again (5 Oct: a ban failed the call outright, and one sweep lost its
+ *  1m/5m trending discovery and a deep dive); only a ban longer than MAX_BAN_WAIT_MS fails. */
+const MAX_BAN_WAIT_MS = 6 * 60_000;
+class Banned extends Error {}
+function run(args: string[], weight: number, retries = 2): Promise<unknown> {
+  return attempt(args, weight).catch((e) => {
+    if (!(e instanceof Banned) || retries <= 0 || bannedUntil - Date.now() > MAX_BAN_WAIT_MS) throw e;
+    return run(args, weight, retries - 1); // the gate holds every caller until bannedUntil
+  });
+}
+function attempt(args: string[], weight: number): Promise<unknown> {
   const gate = chain.then(async () => {
     while (inFlight >= MAX_IN_FLIGHT) await new Promise((r) => setTimeout(r, 50));
     const wait = Math.max(nextFree, bannedUntil) - Date.now();
@@ -40,7 +50,7 @@ function run(args: string[], weight: number): Promise<unknown> {
           const remaining = text.match(/~(\d+)s remaining/);
           const resetAt = ban[1] ? Number(ban[1]) * 1000 : Date.now() + (remaining ? Number(remaining[1]) + 5 : 60) * 1000;
           bannedUntil = Math.max(bannedUntil, resetAt + 2000);
-          return reject(new Error(`gmgn rate limited until ${new Date(bannedUntil).toISOString()}`));
+          return reject(new Banned(`gmgn rate limited until ${new Date(bannedUntil).toISOString()}`));
         }
         if (err) return reject(new Error(`gmgn ${args.slice(0, 2).join(" ")}: ${text.trim().slice(0, 200)}`));
         try {
