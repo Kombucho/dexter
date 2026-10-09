@@ -1,6 +1,6 @@
 import { writeFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending, trenches, signals, security, holders, tape, kline } from "../feeds/gmgn";
+import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending, trenches, signals, security, holders, tape, kline, type Candle } from "../feeds/gmgn";
 import { bigMoneyFlow, get as gecko } from "../feeds/gecko";
 import { jevAsk } from "../lp/dossier";
 import { pools, ohlcv, type Pool } from "../lp/meteora";
@@ -20,6 +20,8 @@ import * as I from "../../karma/quant/indicators";
  *   npm run quant -- coin <mint>      one coin, spot and LP
  *   npm run quant -- top [n]          the sweep's universe only: top n=50 by 1h volume, rug reads, no LP
  *   npm run quant -- score            score every rug read whose hour is over + the calibration so far (sweep runs it first)
+ *   npm run quant -- held             900+ holders, within 60% of the ATH, held after a pullback (GMGN + Gecko charts);
+ *                                     scores the earlier lists 24h on for upside first
  *
  * SPOT (Pedro, 3 Oct: "my universe has changed, it's like 1 hour coins with at least 200k mcap and also the question
  *   is: will this rug in 1 hour?"; then: "my universe is at least 1 hour old, not less than"). Universe: launched >= 1h
@@ -649,6 +651,103 @@ async function board(n = 20) {
   return out;
 }
 
+// ---------- held after a pullback (Pedro, 9 Oct) ----------
+/** "Coins that have at least 900 holders, have lost max 60% of their ath value and still have maintained a value after a
+ *  pullback." A pullback = the 1h chart fell at least minPullback from its peak (last 4 days, the last 6h left out);
+ *  held = the last 6h never went below that dip's low and the price now is at least minBounce above it. Checked on GMGN
+ *  candles, then again on GeckoTerminal's (GMGN candles carry phantom pumps, 27 Sep): only a coin that holds on both is
+ *  "confirmed". minAgeH: fewer than ~12 hourly candles can't show a pullback and a hold after it. */
+const HOLD = { minHolders: 900, maxOffAth: 0.6, minPullback: 0.25, minBounce: 0.15, holdH: 6, minAgeH: 12 };
+
+function pullbackHold(cs: C[]) {
+  const n = cs.length;
+  if (n < 12) return null;
+  const pk = cs.slice(0, n - HOLD.holdH).reduce((b, c, i, a) => (c.h > a[b].h ? i : b), 0);
+  const seg = cs.slice(pk, n - HOLD.holdH), troughLow = Math.min(...seg.map((c) => c.l));
+  const last = cs.slice(-HOLD.holdH), lastLow = Math.min(...last.map((c) => c.l)), price = cs[n - 1].c;
+  const pullback = 1 - troughLow / cs[pk].h, bounce = price / troughLow - 1;
+  const vol = (a: C[]) => a.reduce((s, c) => s + c.v, 0);
+  return {
+    pullback: r3(pullback), bounce: r3(bounce), last6h_low_vs_dip: r3(lastLow / troughLow - 1), peak_hours_ago: n - 1 - pk,
+    // volume of the last 12h against the 12h before: a hold on dying volume is a coin nobody is trading
+    volume_12h_vs_prior_12h: n >= 24 ? r3(vol(cs.slice(-12)) / Math.max(1, vol(cs.slice(-24, -12)))) : null,
+    verdict: pullback < HOLD.minPullback ? "no pullback" : lastLow > troughLow && bounce >= HOLD.minBounce ? "held" : "not held",
+  };
+}
+
+async function heldCoins() {
+  await holdersScore().catch((e) => console.log(`holders score: ${(e as Error).message}`));
+  const found = new Map<string, Record<string, unknown>>();
+  const gate = ["--min-holder-count", String(HOLD.minHolders), "--min-marketcap", String(UNIVERSE.minMcap), "--min-created", `${HOLD.minAgeH}h`];
+  for (const iv of ["1h", "6h", "24h"] as const)
+    for (const order of [[], ["--order-by", "holder_count"], ["--order-by", "volume"]])
+      for (const t of await trending(iv, 100, [...gate, ...order]).catch(logged(`trending ${iv} ${order.join(" ")}`))) if (!found.has(t.address)) found.set(t.address, t);
+  const rows = [...found.values()].filter((t) => !num(t.is_honeypot));
+  const nearAth = rows.filter((t) => num(t.history_highest_market_cap) > 0 && num(t.market_cap) >= (1 - HOLD.maxOffAth) * num(t.history_highest_market_cap));
+  console.log(`discovery: ${found.size} coins with ${HOLD.minHolders}+ holders, $${UNIVERSE.minMcap / 1000}k+, ${HOLD.minAgeH}h+ old · ${nearAth.length} within ${HOLD.maxOffAth * 100}% of their ATH`);
+  const out: H[] = [];
+  for (const t of nearAth) {
+    const mint = String(t.address), sym = String(t.symbol), read_at = Math.floor(Date.now() / 1000);
+    const live = await dexPair(mint);
+    if (!live) { console.log(`skip ${sym}: no live pair`); continue; }
+    const fake = fakeMarket({ mcap: live.marketCap, liq: live.liquidity?.usd, buys1h: (live as any).txns?.h1?.buys, sells1h: (live as any).txns?.h1?.sells });
+    if (fake) { console.log(`skip ${sym}: ${fake}, not a market`); continue; }
+    const g = ((await kline(mint, "1h", read_at - 100 * 3600, read_at).catch(() => [])) as Candle[])
+      .map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
+    const gm = pullbackHold(g);
+    // Gecko only for the coins that pass on GMGN: it is the slow source (one call each, ~2.5s apart)
+    const gk = gm?.verdict === "held" ? pullbackHold(await geckoCandles(live.pairAddress, "hour", 1).catch(() => [])) : null;
+    const mcap = num(live.marketCap) || num(t.market_cap), ath = num(t.history_highest_market_cap);
+    const r = {
+      kind: "held", symbol: sym, mint, read_at, pair: live.pairAddress, price_usd: Number(live.priceUsd), mcap_usd: Math.round(mcap), ath_mcap_usd: Math.round(ath),
+      off_ath: r3(1 - mcap / ath), age_hours: +((read_at - num(t.creation_timestamp)) / 3600).toFixed(1), holders: num(t.holder_count), liquidity_usd: Math.round(num(live.liquidity?.usd)),
+      price_change: live.priceChange, volume_usd: live.volume ?? {}, top10: r3(num(t.top_10_holder_rate)), smart: num(t.smart_degen_count), kol: num(t.renowned_count),
+      gmgn_1h: gm, gecko_1h: gk, confirmed: gm?.verdict === "held" && gk?.verdict === "held",
+    };
+    out.push(r);
+    const v = (x: ReturnType<typeof pullbackHold>) => (x ? `${x.verdict} (pullback ${Math.round(num(x.pullback) * 100)}%, bounce ${Math.round(num(x.bounce) * 100)}%, vol 12h x${x.volume_12h_vs_prior_12h ?? "-"})` : "too few candles");
+    console.log(`${sym.padEnd(12)} $${Math.round(mcap / 1e3)}k, ${Math.round(num(r.off_ath) * 100)}% off ATH, ${r.holders} holders · GMGN ${v(gm)}${gm?.verdict === "held" ? ` · Gecko ${gk ? v(gk) : "no candles"}` : ""}`);
+  }
+  const ok = out.filter((r) => r.confirmed);
+  console.log(`\n${ok.length} confirmed on both chart sources: ${ok.map((r) => r.symbol).join(", ") || "none"}`);
+  const dir = path.join(process.cwd(), "data", "quant");
+  mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, `held-${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
+  writeFileSync(f, JSON.stringify(out, null, 1));
+  console.log(`saved ${f}`);
+}
+
+/** Did "held" mean anything? Every held-* read, 24h on: the high and low from the read price (Gecko 1h candles, ground
+ *  truth) and whether it hit +50% before it hit -35% (the bar the 2 Oct spot reads were scored on: 12% hit). Confirmed
+ *  holds against the rest of the same lists, coin-weighted. Kept in data/quant/held-scores.json. */
+const UPSIDE = { up: 0.5, down: 0.35, horizonH: 24 };
+async function holdersScore() {
+  const dir = path.join(process.cwd(), "data", "quant"), file = path.join(dir, "held-scores.json");
+  const done: Record<string, H> = (() => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; } })();
+  const now = Date.now() / 1000;
+  for (const f of readdirSync(dir).filter((f) => /^held-\d{4}-\d\d-\d\dT\d{4}\.json$/.test(f)))
+    for (const r of JSON.parse(readFileSync(path.join(dir, f), "utf8")) as H[]) {
+      const key = `${f}:${r.mint}`, t1 = r.read_at + UPSIDE.horizonH * 3600;
+      if (done[key]?.status === "ok" || num(done[key]?.tries) >= 3 || now < t1 + 600) continue;
+      const j = await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${r.pair}/ohlcv/hour?aggregate=1&limit=${UPSIDE.horizonH + 2}&before_timestamp=${Math.floor(t1 + 3600)}`);
+      const cs = (j?.data?.attributes?.ohlcv_list ?? []).map(([t, , h, l, c]) => ({ t, h, l, c })).filter((c) => c.t >= r.read_at - 3600 && c.t <= t1).sort((a, b) => a.t - b.t);
+      if (!cs.length) { done[key] = { status: "no_data", tries: num(done[key]?.tries) + 1 }; continue; }
+      const p0 = r.price_usd, up = cs.findIndex((c) => c.h >= (1 + UPSIDE.up) * p0), dn = cs.findIndex((c) => c.l <= (1 - UPSIDE.down) * p0);
+      done[key] = { status: "ok", mint: r.mint, symbol: r.symbol, confirmed: !!r.confirmed, max_ret: r3(Math.max(...cs.map((c) => c.h)) / p0 - 1), min_ret: r3(Math.min(...cs.map((c) => c.l)) / p0 - 1),
+        ret_24h: r3(cs[cs.length - 1].c / p0 - 1), up_first: up >= 0 && (dn < 0 || up < dn) };
+    }
+  writeFileSync(file, JSON.stringify(done, null, 1));
+  const S = Object.values(done).filter((x) => x.status === "ok");
+  if (!S.length) return console.log(`held track record: nothing ${UPSIDE.horizonH}h old yet`);
+  const side = (conf: boolean) => {
+    const L = S.filter((x) => x.confirmed === conf), per = new Map<string, number>();
+    for (const x of L) per.set(x.mint, (per.get(x.mint) ?? 0) + 1);
+    const W = L.reduce((a, x) => a + 1 / per.get(x.mint)!, 0), avg = (k: string) => L.reduce((a, x) => a + num(x[k]) / per.get(x.mint)!, 0) / (W || 1);
+    return `${per.size} coins: +${UPSIDE.up * 100}% before -${UPSIDE.down * 100}% ${Math.round(avg("up_first") * 100)}%, mean 24h ${Math.round(avg("ret_24h") * 100)}%`;
+  };
+  console.log(`held track record (${UPSIDE.horizonH}h on, Gecko): confirmed ${side(true)} · the rest ${side(false)}`);
+}
+
 // ---------- Karma callers ----------
 const KARMA_DIR = process.env.KARMA_DIR ?? path.join(process.env.HOME ?? "", "Desktop", "03_Code", "Karma");
 const PUMP_HEADERS = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36", Origin: "https://pump.fun", Referer: "https://pump.fun/" };
@@ -729,10 +828,11 @@ async function main() {
     if (lp) out.push(await lpRead(lp));
   } else if (cmd === "sweep") out = await sweep();
   else if (cmd === "score") return score();
+  else if (cmd === "held") return heldCoins();
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | top [n] | score | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
