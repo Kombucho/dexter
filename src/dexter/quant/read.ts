@@ -57,13 +57,13 @@ const CALIB_MIN_POS_COINS = 30;
  *  $230-535M on $1.4-2.1M of liquidity, 160-250x; the largest real coin read, MASK, sits at 62x). They scored as easy
  *  "held" reads and flattered every instrument. */
 const MAX_MCAP_TO_LIQ = 120;
-/** A ratcheted or printed market: thousands of buys an hour against a handful of sells, a mcap thousands of times its
- *  hourly volume (4 Oct: GOIF, UDR, WOTF, DOTF, ~3,300 buys vs ~60 sells), or a mcap far past its liquidity. Out of the
- *  universe: not read, not scored. */
+/** A ratcheted or printed market: thousands of buys an hour against a handful of sells (4 Oct: GOIF, UDR, WOTF, DOTF,
+ *  ~3,300 buys vs ~60 sells), or a mcap far past its liquidity. Out of the universe: not read, not scored. A quiet hour
+ *  is NOT a fake market (5 Oct: a "mcap 2000x its hourly volume" gate dropped STONK, MASK, ANSEM, USELESS, ZCAT, calm
+ *  coins, and tilted the universe toward volatile ones): that rule only keeps them out of the deep dives. */
 function fakeMarket(x: { mcap?: number; liq?: number; vol1h?: number; buys1h?: number; sells1h?: number }) {
   const mcap = num(x.mcap), liq = num(x.liq);
   if (num(x.buys1h) >= 500 && num(x.sells1h) < num(x.buys1h) * 0.05) return "farmed buys";
-  if (x.vol1h !== undefined && mcap > 2000 * Math.max(1, num(x.vol1h))) return "mcap 2000x its hourly volume";
   if (liq > 0 && mcap > MAX_MCAP_TO_LIQ * liq) return `mcap ${Math.round(mcap / liq)}x its liquidity`;
   return null;
 }
@@ -599,7 +599,8 @@ async function sweep(n = 50, withLp = true) {
   out.push(...(screens as never[]));
   // stage 2: deep dives for the top DEEP by 1h volume, plus every coin a Karma top caller called in the window
   // (fake markets never got this far: the gate drops them)
-  const deep = new Set(spot.slice(0, DEEP).map(([m]) => m));
+  const quiet = (f: { row: Record<string, unknown> }) => { const l = f.row._live as Pair | undefined; return num(l?.marketCap) > 2000 * Math.max(1, num(l?.volume?.h1)); };
+  const deep = new Set(spot.filter(([, f]) => !quiet(f)).slice(0, DEEP).map(([m]) => m));
   for (const [m] of spot) if (karmaCalls.has(m)) deep.add(m);
   const queue = spot.filter(([m]) => deep.has(m));
   console.log(`deep dive: ${queue.length} coins (top ${DEEP} by 1h volume + ${[...karmaCalls.keys()].filter((m) => deep.has(m)).length} Karma-called)`);
