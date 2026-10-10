@@ -729,7 +729,7 @@ async function holdersScore() {
   const dir = path.join(process.cwd(), "data", "quant"), file = path.join(dir, "held-scores.json");
   const done: Record<string, H> = (() => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; } })();
   const now = Date.now() / 1000;
-  for (const f of readdirSync(dir).filter((f) => /^held-\d{4}-\d\d-\d\dT\d{4}\.json$/.test(f)))
+  for (const f of readdirSync(dir).filter((f) => /^(held|base)-\d{4}-\d\d-\d\dT\d{4}\.json$/.test(f)))
     for (const r of JSON.parse(readFileSync(path.join(dir, f), "utf8")) as H[]) {
       const key = `${f}:${r.mint}`, t1 = r.read_at + UPSIDE.horizonH * 3600;
       if (done[key]?.status === "ok" || num(done[key]?.tries) >= 3 || now < t1 + 600) continue;
@@ -739,19 +739,99 @@ async function holdersScore() {
       const p0 = r.price_usd, c0 = cs[0].c / p0;
       if (c0 > 3 || c0 < 1 / 3) { done[key] = { status: "price_mismatch", tries: num(done[key]?.tries) + 1 }; continue; } // the other token's chart
       const up = cs.findIndex((c) => c.h >= (1 + UPSIDE.up) * p0), dn = cs.findIndex((c) => c.l <= (1 - UPSIDE.down) * p0);
-      done[key] = { status: "ok", mint: r.mint, symbol: r.symbol, confirmed: !!r.confirmed, max_ret: r3(Math.max(...cs.map((c) => c.h)) / p0 - 1), min_ret: r3(Math.min(...cs.map((c) => c.l)) / p0 - 1),
+      done[key] = { status: "ok", list: f.split("-")[0], mint: r.mint, symbol: r.symbol, confirmed: !!r.confirmed, p_pump: r.jev?.pump_24h?.noul ?? null, max_ret: r3(Math.max(...cs.map((c) => c.h)) / p0 - 1), min_ret: r3(Math.min(...cs.map((c) => c.l)) / p0 - 1),
         ret_24h: r3(cs[cs.length - 1].c / p0 - 1), up_first: up >= 0 && (dn < 0 || up < dn) };
     }
   writeFileSync(file, JSON.stringify(done, null, 1));
-  const S = Object.values(done).filter((x) => x.status === "ok");
-  if (!S.length) return console.log(`held track record: nothing ${UPSIDE.horizonH}h old yet`);
+  for (const list of ["held", "base"]) {
+  const S = Object.values(done).filter((x) => x.status === "ok" && (x.list ?? "held") === list);
+  if (!S.length) { console.log(`${list} track record: nothing ${UPSIDE.horizonH}h old yet`); continue; }
   const side = (conf: boolean) => {
     const L = S.filter((x) => x.confirmed === conf), per = new Map<string, number>();
     for (const x of L) per.set(x.mint, (per.get(x.mint) ?? 0) + 1);
     const W = L.reduce((a, x) => a + 1 / per.get(x.mint)!, 0), avg = (k: string) => L.reduce((a, x) => a + num(x[k]) / per.get(x.mint)!, 0) / (W || 1);
     return `${per.size} coins: +${UPSIDE.up * 100}% before -${UPSIDE.down * 100}% ${Math.round(avg("up_first") * 100)}%, mean 24h ${Math.round(avg("ret_24h") * 100)}%`;
   };
-  console.log(`held track record (${UPSIDE.horizonH}h on, Gecko): confirmed ${side(true)} · the rest ${side(false)}`);
+  console.log(`${list} track record (${UPSIDE.horizonH}h on, Gecko): confirmed ${side(true)} · the rest ${side(false)}`);
+  }
+}
+
+// ---------- stable, bottomed, ready to pump (Pedro, 10 Oct) ----------
+/** "What coins are stable, bottomed and have the best chance to pump in the next 24h?" On 1h candles (~4 days):
+ *  bottomed = fell at least minDrawdown from the window's peak, and that low is at least minBaseH old (nothing lower
+ *  since); stable = the last 12h trade inside a maxRange12h band; not yet gone = the price is at most maxFromLow above
+ *  the low; alive = at least minVol12hUsd traded in the last 12h (a flat dead coin is "stable" too). GMGN candles, then
+ *  Gecko's: "confirmed" = a base on both. Jev ranks the survivors on the held bar (+50% before -35% in 24h), and the
+ *  lists self-score 24h on in held-scores.json. Thresholds are my defaults, Pedro hasn't set them. */
+const BASE = { minHolders: 900, minAgeH: 24, minDrawdown: 0.5, minBaseH: 12, maxFromLow: 0.6, maxRange12h: 0.35, minVol12hUsd: 30_000 };
+
+function baseShape(cs: C[]) {
+  const n = cs.length;
+  if (n < 24) return null;
+  const pk = cs.reduce((b, c, i, a) => (c.h > a[b].h ? i : b), 0);
+  const after = cs.slice(pk), lo = after.reduce((b, c, i, a) => (c.l < a[b].l ? i : b), 0), low = after[lo].l;
+  const price = cs[n - 1].c, last12 = cs.slice(-12), prev12 = cs.slice(-24, -12);
+  const vol = (a: C[]) => a.reduce((s, c) => s + c.v, 0);
+  const x = {
+    drawdown: r3(1 - low / cs[pk].h), low_hours_ago: after.length - 1 - lo, peak_hours_ago: n - 1 - pk, above_low: r3(price / low - 1),
+    range_12h: r3(Math.max(...last12.map((c) => c.h)) / Math.min(...last12.map((c) => c.l)) - 1),
+    // higher lows: the last 6h low against the 6h before
+    last6h_low_vs_prior6h: r3(Math.min(...cs.slice(-6).map((c) => c.l)) / Math.min(...cs.slice(-12, -6).map((c) => c.l)) - 1),
+    volume_12h_usd: Math.round(vol(last12)), volume_12h_vs_prior_12h: r3(vol(last12) / Math.max(1, vol(prev12))),
+  };
+  const why = x.drawdown! < BASE.minDrawdown ? "no real fall" : x.low_hours_ago < BASE.minBaseH ? "still falling" : x.above_low! > BASE.maxFromLow ? "already off the low"
+    : x.range_12h! > BASE.maxRange12h ? "not stable" : x.volume_12h_usd < BASE.minVol12hUsd ? "dead volume" : null;
+  return { ...x, verdict: why ?? "base", why };
+}
+
+async function baseCoins() {
+  await holdersScore().catch((e) => console.log(`holders score: ${(e as Error).message}`));
+  const found = new Map<string, Record<string, unknown>>();
+  const gate = ["--min-holder-count", String(BASE.minHolders), "--min-marketcap", String(UNIVERSE.minMcap), "--min-created", `${BASE.minAgeH}h`];
+  for (const iv of ["1h", "6h", "24h"] as const)
+    for (const order of [[], ["--order-by", "holder_count"], ["--order-by", "volume"]])
+      for (const t of await trending(iv, 100, [...gate, ...order]).catch(logged(`trending ${iv} ${order.join(" ")}`))) if (!found.has(t.address)) found.set(t.address, t);
+  const rows = [...found.values()].filter((t) => !num(t.is_honeypot));
+  console.log(`discovery: ${rows.length} coins with ${BASE.minHolders}+ holders, $${UNIVERSE.minMcap / 1000}k+, ${BASE.minAgeH}h+ old`);
+  const out: H[] = [], why = new Map<string, number>();
+  for (const t of rows) {
+    const mint = String(t.address), sym = String(t.symbol), read_at = Math.floor(Date.now() / 1000);
+    const g = ((await kline(mint, "1h", read_at - 100 * 3600, read_at).catch(() => [])) as Candle[])
+      .map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
+    const gm = baseShape(g);
+    if (gm?.verdict !== "base") { why.set(gm?.why ?? "too few candles", (why.get(gm?.why ?? "too few candles") ?? 0) + 1); continue; }
+    const live = await dexPair(mint);
+    if (!live) { console.log(`skip ${sym}: no live pair`); continue; }
+    const fake = fakeMarket({ mcap: live.marketCap, liq: live.liquidity?.usd, buys1h: (live as any).txns?.h1?.buys, sells1h: (live as any).txns?.h1?.sells });
+    if (fake) { console.log(`skip ${sym}: ${fake}, not a market`); continue; }
+    const gk = baseShape(await geckoCandles(live.pairAddress, "hour", 1, mint).catch(() => []));
+    const mcap = num(live.marketCap) || num(t.market_cap), ath = num(t.history_highest_market_cap);
+    const r: H = {
+      kind: "base", symbol: sym, mint, read_at, pair: live.pairAddress, price_usd: Number(live.priceUsd), mcap_usd: Math.round(mcap), ath_mcap_usd: Math.round(ath),
+      off_ath: ath ? r3(1 - mcap / ath) : null, age_hours: +((read_at - num(t.creation_timestamp)) / 3600).toFixed(1), holders: num(t.holder_count), liquidity_usd: Math.round(num(live.liquidity?.usd)),
+      price_change: live.priceChange, volume_usd: live.volume ?? {}, txns: (live as any).txns ?? {}, top10: r3(num(t.top_10_holder_rate)), smart: num(t.smart_degen_count), kol: num(t.renowned_count),
+      gmgn_1h: gm, gecko_1h: gk, confirmed: gk?.verdict === "base", hourly_closes_last_24h: g.slice(-24).map((c) => +c.c.toPrecision(4)),
+    };
+    const j = await jevAsk("Dexter quant base", {
+      question: `Pedro wants coins that are stable, bottomed and have the best chance to pump in the next 24 hours. ${sym} ($${Math.round(mcap).toLocaleString("en-US")}, ${r.age_hours}h old) fell ${Math.round(num(gm.drawdown) * 100)}% from its 4-day peak, made its low ${gm.low_hours_ago}h ago and has held above it since, trading inside a ${Math.round(num(gm.range_12h) * 100)}% band for 12h. Will the price reach +${UPSIDE.up * 100}% above the price now (${live.priceUsd}) BEFORE it falls ${UPSIDE.down * 100}% below it, within ${UPSIDE.horizonH} hours? Base rate: on 2 Oct, 12% of established coins hit this bar in 24h; most bottoms keep bleeding. Judge whether this is a real base (volume holding or building, higher lows, holders not leaving, smart money present) or a slow bleed with a flat chart.`,
+      coin: r,
+    }, { pump_24h: { type: "noul", instructions: `Will the price reach +${UPSIDE.up * 100}% before -${UPSIDE.down * 100}% within ${UPSIDE.horizonH} hours?` } }).catch(() => null);
+    r.jev = j?.answers ?? null; r.cost = j?.usage?.cost ?? 0;
+    out.push(r);
+  }
+  out.sort((a, b) => num(b.jev?.pump_24h?.noul) - num(a.jev?.pump_24h?.noul));
+  console.log(`not a base: ${[...why].map(([k, v]) => `${v} ${k}`).join(", ")}`);
+  for (const r of out) {
+    const g = r.gmgn_1h;
+    console.log(`${r.symbol.padEnd(12)} P(pump) ${r.jev?.pump_24h?.noul ?? "?"} · $${Math.round(r.mcap_usd / 1e3)}k, ${r.holders} holders, smart ${r.smart} · fell ${Math.round(g.drawdown * 100)}%, low ${g.low_hours_ago}h ago, +${Math.round(g.above_low * 100)}% off it, 12h band ${Math.round(g.range_12h * 100)}%, lows ${g.last6h_low_vs_prior6h >= 0 ? "higher" : "lower"}, vol 12h $${Math.round(g.volume_12h_usd / 1e3)}k x${g.volume_12h_vs_prior_12h} · Gecko ${r.gecko_1h?.verdict ?? "no candles"}${r.gecko_1h?.why ? "" : ""}`);
+  }
+  const ok = out.filter((r) => r.confirmed);
+  console.log(`\n${ok.length} bases on both chart sources: ${ok.map((r) => r.symbol).join(", ") || "none"}`);
+  const dir = path.join(process.cwd(), "data", "quant");
+  mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, `base-${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
+  writeFileSync(f, JSON.stringify(out, null, 1));
+  console.log(`saved ${f} · Jev $${out.reduce((a, r) => a + num(r.cost), 0).toFixed(4)}`);
 }
 
 // ---------- Karma callers ----------
@@ -835,10 +915,11 @@ async function main() {
   } else if (cmd === "sweep") out = await sweep();
   else if (cmd === "score") return score();
   else if (cmd === "held") return heldCoins();
+  else if (cmd === "base") return baseCoins();
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
