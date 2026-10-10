@@ -74,8 +74,8 @@ const r3 = (x: number | null | undefined) => (typeof x === "number" ? +x.toFixed
 
 type C = { t: number; o: number; h: number; l: number; c: number; v: number };
 /** Gecko candles (kept for ad-hoc use; reads take GMGN's: Gecko's free tier is the bottleneck, 3 Oct). */
-const geckoCandles = async (pool: string, tf: "hour" | "minute", agg: number) =>
-  ((((await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pool}/ohlcv/${tf}?aggregate=${agg}&limit=100`))?.data?.attributes?.ohlcv_list) ?? [])
+const geckoCandles = async (pool: string, tf: "hour" | "minute", agg: number, mint: string) =>
+  ((((await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pool}/ohlcv/${tf}?aggregate=${agg}&limit=100&token=${mint}`))?.data?.attributes?.ohlcv_list) ?? [])
     .sort((a, b) => a[0] - b[0]).map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v })) as C[]);
 
 function chartRead(h1: C[], m15: C[]) {
@@ -455,12 +455,15 @@ async function score() {
     const t0 = x.read_at, t1 = t0 + DROP.horizonMin * 60;
     if (now < t1 + 120) continue; // the hour isn't over (plus Gecko's lag)
     const pairAddr = x.pair ?? (await dexPair(x.mint))?.pairAddress;
-    const j = pairAddr ? await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pairAddr}/ohlcv/minute?aggregate=1&limit=${DROP.horizonMin + 30}&before_timestamp=${Math.floor(t1 + 60)}`) : null;
+    const j = pairAddr ? await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pairAddr}/ohlcv/minute?aggregate=1&limit=${DROP.horizonMin + 30}&before_timestamp=${Math.floor(t1 + 60)}&token=${x.mint}`) : null;
     fetched++;
     const cs = (j?.data?.attributes?.ohlcv_list ?? []).map(([t, o, h, l, c]) => ({ t, o, h, l, c })).sort((a, b) => a.t - b.t);
     const before = cs.filter((c) => c.t <= t0), after = cs.filter((c) => c.t > t0 && c.t <= t1);
     const p0 = before.length ? before[before.length - 1].c : x.price_usd;
     if (!j || !p0) { done[key] = { file: x.f, mint: x.mint, symbol: x.symbol, status: "no_data", tries: num(done[key]?.tries) + 1 }; continue; }
+    // a pool where the coin is the QUOTE token: without &token= Gecko charts the other side (10 Oct: 25 reads, MASK, ZCAT,
+    // OWL, NINJACAT..., scored as calm "held" on the other token's moves). The read's own price catches any that slip by.
+    if (x.price_usd && (p0 / x.price_usd > 3 || p0 / x.price_usd < 1 / 3)) { done[key] = { file: x.f, mint: x.mint, symbol: x.symbol, status: "price_mismatch", tries: num(done[key]?.tries) + 1 }; continue; }
     const low = after.length ? Math.min(...after.map((c) => c.l)) : p0, high = after.length ? Math.max(...after.map((c) => c.h)) : p0;
     const at = (drop: number) => { const c = after.find((c) => c.l <= (1 - drop) * p0); return c ? Math.round((c.t - t0) / 60) : null; };
     done[key] = { file: x.f, mint: x.mint, symbol: x.symbol, status: "ok", read_at: t0, p0, rug: at(RUG.drop) !== null, minutes_to_rug: at(RUG.drop), minutes_to_drop: at(DROP.drop),
@@ -697,7 +700,7 @@ async function heldCoins() {
       .map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
     const gm = pullbackHold(g);
     // Gecko only for the coins that pass on GMGN: it is the slow source (one call each, ~2.5s apart)
-    const gk = gm?.verdict === "held" ? pullbackHold(await geckoCandles(live.pairAddress, "hour", 1).catch(() => [])) : null;
+    const gk = gm?.verdict === "held" ? pullbackHold(await geckoCandles(live.pairAddress, "hour", 1, mint).catch(() => [])) : null;
     const mcap = num(live.marketCap) || num(t.market_cap), ath = num(t.history_highest_market_cap);
     const r = {
       kind: "held", symbol: sym, mint, read_at, pair: live.pairAddress, price_usd: Number(live.priceUsd), mcap_usd: Math.round(mcap), ath_mcap_usd: Math.round(ath),
@@ -730,10 +733,12 @@ async function holdersScore() {
     for (const r of JSON.parse(readFileSync(path.join(dir, f), "utf8")) as H[]) {
       const key = `${f}:${r.mint}`, t1 = r.read_at + UPSIDE.horizonH * 3600;
       if (done[key]?.status === "ok" || num(done[key]?.tries) >= 3 || now < t1 + 600) continue;
-      const j = await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${r.pair}/ohlcv/hour?aggregate=1&limit=${UPSIDE.horizonH + 2}&before_timestamp=${Math.floor(t1 + 3600)}`);
+      const j = await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${r.pair}/ohlcv/hour?aggregate=1&limit=${UPSIDE.horizonH + 2}&before_timestamp=${Math.floor(t1 + 3600)}&token=${r.mint}`);
       const cs = (j?.data?.attributes?.ohlcv_list ?? []).map(([t, , h, l, c]) => ({ t, h, l, c })).filter((c) => c.t >= r.read_at - 3600 && c.t <= t1).sort((a, b) => a.t - b.t);
       if (!cs.length) { done[key] = { status: "no_data", tries: num(done[key]?.tries) + 1 }; continue; }
-      const p0 = r.price_usd, up = cs.findIndex((c) => c.h >= (1 + UPSIDE.up) * p0), dn = cs.findIndex((c) => c.l <= (1 - UPSIDE.down) * p0);
+      const p0 = r.price_usd, c0 = cs[0].c / p0;
+      if (c0 > 3 || c0 < 1 / 3) { done[key] = { status: "price_mismatch", tries: num(done[key]?.tries) + 1 }; continue; } // the other token's chart
+      const up = cs.findIndex((c) => c.h >= (1 + UPSIDE.up) * p0), dn = cs.findIndex((c) => c.l <= (1 - UPSIDE.down) * p0);
       done[key] = { status: "ok", mint: r.mint, symbol: r.symbol, confirmed: !!r.confirmed, max_ret: r3(Math.max(...cs.map((c) => c.h)) / p0 - 1), min_ret: r3(Math.min(...cs.map((c) => c.l)) / p0 - 1),
         ret_24h: r3(cs[cs.length - 1].c / p0 - 1), up_first: up >= 0 && (dn < 0 || up < dn) };
     }
