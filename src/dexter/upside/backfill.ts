@@ -42,16 +42,35 @@ export function slotOf(mint: string, n: number): number {
   return n <= 0 ? 0 : (h >>> 0) % n;
 }
 
-/** One t0 per mint, on a 2-hour grid inside the fetched window. Null when the window cannot hold a feature hour and a label hour. */
+/**
+ * Non-overlapping signal times inside one coin's candles. Each t0 sits 30s
+ * before a real close, so the fill is that close. The next kept t0 is at least
+ * SPLIT_GAP_S later, so label windows do not overlap. Null-looking gaps are
+ * skipped: a slot with no print is not a signal.
+ */
+export function eventTimes(candles: PumpCandle[]): number[] {
+  const ordered = [...candles].sort((a, b) => a.t - b.t);
+  if (ordered.length < 15) return [];
+  const closes = ordered.map((c) => c.t + 60);
+  const out: number[] = [];
+  let last = -Infinity;
+  for (let i = 0; i < ordered.length; i++) {
+    const close = closes[i];
+    const t0 = close - 30;
+    if (t0 < last + SPLIT_GAP_S) continue;
+    const prior = ordered.filter((c) => c.t + 60 <= t0);
+    if (prior.length < 5) continue;
+    const later = closes.some((c) => c > close && c <= t0 + HORIZON_S);
+    if (!later) continue;
+    out.push(t0);
+    last = t0;
+  }
+  return out;
+}
+
+/** One t0 per mint, picked from the valid hours. Null when none exist. */
 export function chooseT0(mint: string, candles: PumpCandle[]): number | null {
-  if (candles.length < 15) return null;
-  const first = candles[0].t;
-  const lastClose = candles[candles.length - 1].t + 60;
-  const start = first + LOOKBACK_S;
-  const end = lastClose - HORIZON_S;
-  if (!(end >= start)) return null;
-  const slots: number[] = [];
-  for (let t = start; t <= end; t += SLOT_S) slots.push(t);
+  const slots = eventTimes(candles);
   if (!slots.length) return null;
   return slots[slotOf(mint, slots.length)];
 }
@@ -89,9 +108,9 @@ function closeAt(candles: PumpCandle[], t: number): number | null {
  * One event. `solUsd` is a single spot used only to turn a USD close into SOL
  * for the curve-depth formula. Graduated prices return a null cost.
  */
-export function buildRow(coin: PumpCoin, candles: PumpCandle[], solUsd: number | null): BackfillRow | null {
+export function buildRow(coin: PumpCoin, candles: PumpCandle[], solUsd: number | null, t0In?: number): BackfillRow | null {
   const ordered = [...candles].sort((a, b) => a.t - b.t);
-  const t0 = chooseT0(coin.mint, ordered);
+  const t0 = t0In ?? chooseT0(coin.mint, ordered);
   if (t0 === null) return null;
   const bars = barsOf(ordered);
   const momentum = momentumFeatures(bars, t0);
@@ -237,9 +256,10 @@ export function renderReport(s: ReportInput): string {
     "",
     `- Coins listed: ${s.listed}`,
     `- Candle reads that answered: ${s.candlesOk}; failed: ${s.candlesFailed}`,
-    `- Events (one t0 per coin): ${s.events.length}`,
+    `- Events: ${s.events.length} across ${new Set(s.events.map((r) => r.mint)).size} mints`,
     `- Positives (up barrier first): ${positives} (${pct(s.events.length ? positives / s.events.length : 0)})`,
     `- Train / val / test: ${s.train.length} / ${s.val.length} / ${s.test.length}; dropped by the ${SPLIT_GAP_S / 60}m gap: ${s.dropped}`,
+    `- Test mints that also appear in train or val: ${[...new Set(s.test.map((r) => r.mint))].filter((m) => s.train.some((r) => r.mint === m) || s.val.some((r) => r.mint === m)).length}`,
     `- Base rate, all events: ${pct(base(s.events))}; test: ${pct(base(s.test))}`,
     `- Priceable (a close inside 60s of t0): ${pct(priceable)}`,
     `- Costed (curve depth reconstructed): ${pct(costed)}`,
@@ -292,9 +312,10 @@ export function renderReport(s: ReportInput): string {
     "",
     "- No Helius, Bitquery, Dune, or X archive token was available, so pre-graduation trades older than the candle window and wallet-level inflow were not reconstructed.",
     "- pump.fun `advanced-api-v2` returned HTTP 530. The swap candle route returned HTTP 200 and ignored `before` / `to` parameters, so history per coin is the latest 1000 one-minute bars (about 16 hours when the coin trades every minute).",
-    "- The coin list sorted by last trade is coins that are still trading. A launch that already died is absent. The base rate is not the base rate of a random new coin.",
-    "- GeckoTerminal new-pool pages stop at page 10 on the free plan (about 200 pools) and were not used as the panel.",
-    "- Current pool reserves were not used as t0 depth. Only the standard bonding-curve formula, and only while the implied virtual SOL is under 115.",
+    "- The coin list sorted by last trade is coins that are still trading. A launch that already died is absent. The base rate is not the base rate of a random new coin. This run's list also stopped early when the frontend API returned 429, and Gecko's free plan returned 429 before page 10, so the mint set is whatever those calls returned.",
+    "- Events on the same mint are not independent. A bootstrap that resamples rows one by one treats them as if they were. With zero takes the interval is exactly zero either way.",
+    "- No validation threshold reached the 45% hit-rate bar with the minimum pick count. The frozen policy therefore takes nothing. AUC and top-decile precision are the ranking results; they are not a live rule.",
+    "- Current pool reserves were not used as t0 depth. Only the standard bonding-curve formula, and only while the implied virtual SOL is under 115. SOL/USD is the spot at run time, not a historical print.",
     "",
   ];
   return lines.join("\n");
@@ -310,10 +331,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function solUsd(): Promise<number | null> {
   try {
-    const res = await fetch("https://lite-api.jup.ag/price/v2?ids=So11111111111111111111111111111111111111112", { signal: AbortSignal.timeout(10_000) });
+    const id = "So11111111111111111111111111111111111111112";
+    const res = await fetch(`https://lite-api.jup.ag/price/v3?ids=${id}`, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return null;
-    const body = (await res.json()) as { data?: Record<string, { price?: string | number }> };
-    const raw = body.data?.So11111111111111111111111111111111111111112?.price;
+    const body = (await res.json()) as Record<string, { usdPrice?: number }>;
+    const raw = body[id]?.usdPrice;
     const n = Number(raw);
     if (!(n > 20 && n < 2000)) return null;
     return n;
@@ -326,7 +348,7 @@ async function listCoins(log: (m: string) => void): Promise<PumpCoin[]> {
   const cache = path.join(RAWNESS, "coins.json");
   try {
     const cached = JSON.parse(readFileSync(cache, "utf8")) as PumpCoin[];
-    if (Array.isArray(cached) && cached.length >= 50) {
+    if (Array.isArray(cached) && cached.length >= 800) {
       log(`coins cache ${cached.length}`);
       return cached;
     }
@@ -337,26 +359,68 @@ async function listCoins(log: (m: string) => void): Promise<PumpCoin[]> {
   const seen = new Set<string>();
   for (let page = 0; page < 80; page++) {
     let res = await fetchPumpCoinPage({ offset: page * 50, limit: 50, complete: true, sort: "last_trade_timestamp" });
-    if (!res.ok && res.error === "rate_limited") {
-      await sleep(8_000);
+    for (let attempt = 0; !res.ok && res.error === "rate_limited" && attempt < 6; attempt++) {
+      await sleep(5_000 * (attempt + 1));
       res = await fetchPumpCoinPage({ offset: page * 50, limit: 50, complete: true, sort: "last_trade_timestamp" });
     }
     if (!res.ok) {
       log(`list stop page ${page}: ${res.error}`);
       break;
     }
-    if (!res.coins.length) break;
+    if (!res.coins.length) {
+      await sleep(3_000);
+      const again = await fetchPumpCoinPage({ offset: page * 50, limit: 50, complete: true, sort: "last_trade_timestamp" });
+      if (!again.ok || !again.coins.length) break;
+      res = again;
+    }
     for (const c of res.coins) {
       if (seen.has(c.mint)) continue;
       seen.add(c.mint);
       out.push(c);
     }
     if (page % 5 === 0) log(`listed ${out.length}`);
-    await sleep(1_200);
+    await sleep(2_000);
+  }
+  const extra = await geckoMints(log);
+  for (const mint of extra) {
+    if (seen.has(mint)) continue;
+    seen.add(mint);
+    out.push({ mint, created: 0, complete: true, symbol: null });
   }
   mkdirSync(RAWNESS, { recursive: true });
   writeFileSync(cache, JSON.stringify(out));
+  log(`listed ${out.length} including gecko ${extra.length}`);
   return out;
+}
+
+/** Free-plan Gecko pool pages, pump.fun and PumpSwap. Page 10 is the cap. */
+async function geckoMints(log: (m: string) => void): Promise<string[]> {
+  const mints: string[] = [];
+  for (const dex of ["pump-fun", "pumpswap"]) {
+    for (let page = 1; page <= 10; page++) {
+      try {
+        const res = await fetch(`https://api.geckoterminal.com/api/v2/networks/solana/dexes/${dex}/pools?page=${page}`, {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!res.ok) {
+          log(`gecko ${dex} page ${page} http ${res.status}`);
+          break;
+        }
+        const body = (await res.json()) as { data?: { relationships?: { base_token?: { data?: { id?: string } } } }[] };
+        for (const row of body.data ?? []) {
+          const id = row.relationships?.base_token?.data?.id ?? "";
+          const mint = id.startsWith("solana_") ? id.slice("solana_".length) : "";
+          if (mint && mint !== "So11111111111111111111111111111111111111112") mints.push(mint);
+        }
+      } catch (e) {
+        log(`gecko ${dex} page ${page} ${e instanceof Error ? e.message : "down"}`);
+        break;
+      }
+      await sleep(400);
+    }
+  }
+  return [...new Set(mints)];
 }
 
 let nextCandleAt = 0;
@@ -418,8 +482,10 @@ export async function runBackfill(log: (m: string) => void = console.log): Promi
       return;
     }
     ok++;
-    const row = buildRow(coin, candles, sol);
-    if (row) built.push(row);
+    for (const t0 of eventTimes(candles)) {
+      const row = buildRow(coin, candles, sol, t0);
+      if (row) built.push(row);
+    }
     if (i % 50 === 0) log(`candles ${i + 1}/${coins.length} events ${built.length}`);
     await sleep(80);
   });
@@ -496,7 +562,7 @@ export async function runBackfill(log: (m: string) => void = console.log): Promi
     modelThreshold,
     modelConfirmed: confirm(testScored, modelThreshold, (r) => r.pModel),
     momentumThreshold,
-    listNote: "Universe: pump.fun `GET /coins?complete=true&sort=last_trade_timestamp`. These are coins with a recent trade, not every launch in the window. Each coin contributes one t0, the mint-hashed 2-hour slot inside its latest 1000 one-minute bars, and only when that slot has 60 minutes of closes before it and 60 minutes after it.",
+    listNote: "Universe: pump.fun coins that still have a recent trade (`complete=true`, sorted by last trade), plus GeckoTerminal pump.fun and PumpSwap pools (free plan, 10 pages each). Dead launches are not in either list. A coin can contribute more than one event: each event is a real minute close, and the next event on that coin is at least 120 minutes later so the 60-minute labels do not overlap. These are hours in the life of a coin that is still trading, not a sample of fresh launches.",
     delayNote,
   });
 

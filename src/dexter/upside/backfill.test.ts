@@ -117,6 +117,6 @@ test("the written report names a missing Jev arm and a missing inflow baseline",
   });
   assert.match(text, /MISSING/);
   assert.match(text, /not reconstructed/);
-  assert.match(text, /Events \(one t0 per coin\): 2/);
+  assert.match(text, /Events: 2/);
   assert.match(text, /delay fixture/);
 });

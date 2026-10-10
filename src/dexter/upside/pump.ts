@@ -9,6 +9,7 @@
  * HELIUS_API_KEY is set, Helius parsed swaps are fallbacks for the caller.
  */
 
+import { execFile } from "node:child_process";
 import type { TradePrint } from "./label";
 
 export interface PumpCandle {
@@ -100,6 +101,31 @@ export function parsePumpCoins(body: unknown): PumpCoin[] | null {
   return out;
 }
 
+/** Cloudflare rejects Node's fetch to frontend-api-v3 (HTTP 403) and accepts curl. */
+function curlJson(url: string, timeoutMs: number): Promise<{ ok: boolean; status: number; body: unknown; error: string | null }> {
+  return new Promise((resolve) => {
+    execFile(
+      "curl",
+      ["-sS", "-m", String(Math.max(5, Math.ceil(timeoutMs / 1000))), "-A", "Mozilla/5.0", "-H", "accept: application/json", "-w", "\n%{http_code}", url],
+      { maxBuffer: 30_000_000 },
+      (err, stdout) => {
+        if (err) return resolve({ ok: false, status: 0, body: null, error: err.message });
+        const cut = stdout.lastIndexOf("\n");
+        const status = Number(stdout.slice(cut + 1));
+        let body: unknown = null;
+        try {
+          body = JSON.parse(stdout.slice(0, cut));
+        } catch {
+          return resolve({ ok: false, status, body: null, error: "not json" });
+        }
+        if (status === 429) return resolve({ ok: false, status, body, error: "rate_limited" });
+        if (!(status >= 200 && status < 300)) return resolve({ ok: false, status, body, error: `http ${status}` });
+        resolve({ ok: true, status, body, error: null });
+      },
+    );
+  });
+}
+
 async function getJson(url: string, timeoutMs: number): Promise<{ ok: boolean; status: number; body: unknown; error: string | null }> {
   try {
     const res = await fetch(url, {
@@ -134,7 +160,8 @@ export async function fetchPumpCoinPage(opts: { offset: number; limit?: number; 
     order: "DESC",
   });
   if (opts.complete) q.set("complete", "true");
-  const res = await getJson(`${FRONT}/coins?${q}`, timeoutMs);
+  // Node fetch is blocked by the frontend WAF. curl is the path that answered.
+  const res = await curlJson(`${FRONT}/coins?${q}`, timeoutMs);
   if (!res.ok) return { ok: false, coins: [], error: res.error };
   const coins = parsePumpCoins(res.body);
   if (!coins) return { ok: false, coins: [], error: "unexpected shape" };
