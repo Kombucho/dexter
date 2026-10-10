@@ -26,6 +26,9 @@ export interface CurveState {
   real_sol: number;
   complete: boolean;
   creator: string;
+  /** Virtual reserves, in SOL and token ui units. The buy-side depth at this instant. */
+  virtual_sol: number;
+  virtual_tokens: number;
 }
 
 const STATE_RPC = process.env.STATE_RPC_URL ?? "https://solana-rpc.publicnode.com";
@@ -68,7 +71,7 @@ export function decodeCurve(data: Buffer): CurveState | null {
   const real = realSol / 1e9;
   const custom = Math.abs(vSol / 1e9 - real - 30) > 0.5;
   const mcap = vTok > 0 ? standardMcapSol(real) : 0;
-  return { mcap_sol: mcap, mcap_sol_raw: raw, custom, real_sol: real, complete, creator };
+  return { mcap_sol: mcap, mcap_sol_raw: raw, custom, real_sol: real, complete, creator, virtual_sol: vSol / 1e9, virtual_tokens: vTok / 1e6 };
 }
 
 /** Curve states for up to any number of curve addresses, 100 per call, on the keyless state node. */

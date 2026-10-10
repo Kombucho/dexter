@@ -82,6 +82,59 @@ export function db(): DatabaseSync {
       t integer not null, mcap_usd real, peak_mcap_usd real,
       primary key (read_id, horizon_h)
     );
+
+    -- Shadow upside signals. One row per (mint, trigger): the first t0 wins. No orders are sent.
+    create table if not exists upside_signals (
+      id integer primary key autoincrement,
+      mint text not null,
+      trigger text not null,
+      t0 integer not null,
+      launch_t integer,
+      features text,
+      rules_score real,
+      dump_pctl real,
+      dump_gate integer,
+      p_jev real,
+      jev_cost_usd real,
+      latency_ms integer,
+      depth_sol real,
+      depth_tokens real,
+      depth_t integer,
+      real_sol real,
+      fill_price real,
+      fill_t integer,
+      cost_frac real,
+      priceable integer,
+      y integer,
+      outcome text,
+      time_to_hit_s integer,
+      mfe real,
+      mae real,
+      end_multiple real,
+      priced_from text,
+      path_json text,
+      resolved_t integer,
+      ca_json text,
+      rules_selected integer,
+      jev_selected integer,
+      rules_intent integer,
+      jev_intent integer,
+      note text,
+      unique (mint, trigger)
+    );
+
+    -- Frozen thresholds. Written by upside:train after validation + test confirmation. Shadow only.
+    create table if not exists upside_policy (
+      id integer primary key check (id = 1),
+      rules_threshold real,
+      jev_threshold real,
+      confirmed integer not null default 0,
+      target_hit real not null,
+      min_picks integer not null,
+      jev_calibrated integer not null default 0,
+      updated_t integer not null,
+      detail text
+    );
   `);
   _db = d;
   return d;

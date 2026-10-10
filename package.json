@@ -47,7 +47,12 @@
     "lp:exitlab": "tsx --no-warnings --env-file=.env.local src/dexter/lp/exitlab.ts",
     "lp:toplps": "tsx --no-warnings src/dexter/lp/smartlp.ts rank",
     "lp:loading": "tsx --no-warnings --env-file=.env.local src/dexter/lp/loading.ts",
-    "lab:export-loading": "uv run -q --with scikit-learn --with pandas python src/dexter/lab/export_loading.py"
+    "lab:export-loading": "uv run -q --with scikit-learn --with pandas python src/dexter/lab/export_loading.py",
+    "upside:collect": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/cli.ts collect",
+    "upside:grade": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/cli.ts grade",
+    "upside:train": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/cli.ts train",
+    "upside:eval": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/cli.ts eval",
+    "test": "tsx --test src/dexter/upside/*.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0",

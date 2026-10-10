@@ -128,6 +128,16 @@ function features(cs: C[], i: number, mint: string): Record<string, number | nul
   };
 }
 
+/** Dump-model score for a feature row. `imputed` is true when any model input was missing (median-filled). */
+export function dumpRead(f: Record<string, number | null>): { score: number; pctl: number; imputed: boolean } {
+  const imputed = DUMP.features.some((k) => {
+    const v = f[k];
+    return v === null || v === undefined || !Number.isFinite(v);
+  });
+  const { s, pctl } = rank(DUMP, f);
+  return { score: s, pctl, imputed };
+}
+
 /** Logistic score + its percentile among the training negatives, for either model. */
 function rank(m: { features: string[]; median: number[]; mu: number[]; sd: number[]; coef: number[]; intercept: number; neg_score_quantiles: number[] }, f: Record<string, number | null>) {
   let s = m.intercept;

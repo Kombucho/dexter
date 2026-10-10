@@ -10,7 +10,7 @@ export const RUBRIC_V1: Rubric = {
   parent: null,
   status: "live",
   created_at: "2026-09-25T00:00:00Z",
-  notes: "Seed rubric: chart setup + holder structure. Hand-written, ungraded.",
+  notes: "Seed rubric: chart setup + holder structure, plus upside_60m (trade-price +30% before -20% inside 60 minutes). Hand-written.",
   questions: {
     setup: {
       type: "choice",
@@ -44,11 +44,21 @@ export const RUBRIC_V1: Rubric = {
       instructions: "How strong and healthy is the trend in `chart`?",
       criteria: ["Collapsing: steep downtrend, no support", "Weak: drifting lower", "Flat: no trend", "Healthy: rising with pullbacks", "Strong: rising fast on rising volume"],
     },
+    upside_60m: {
+      type: "noul",
+      instructions:
+        "Will the trade price rise 30% from the signal price before it falls 20%, within 60 minutes? Use only the precomputed state. Same-minute prints of both barriers are a loss.",
+      criteria: {
+        true: "The first trade-price barrier hit inside 60 minutes is +30%",
+        false: "The first barrier is -20%, both print in one minute, neither prints, or there is no sellable trade",
+      },
+    },
   },
   targets: {
     setup: { kind: "direction", horizon_h: 168, up: ["accumulation", "breakout"], down: ["distribution", "dead_cat"] },
     dump_24h: { kind: "drawdown", horizon_h: 24, threshold: 0.3 },
     dump_7d: { kind: "drawdown", horizon_h: 168, threshold: 0.5 },
     pump_7d: { kind: "pump", horizon_h: 168, threshold: 1.0 },
+    upside_60m: { kind: "barrier", horizon_h: 1, up: 0.3, down: 0.2 },
   },
 };

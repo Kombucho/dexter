@@ -1,3 +1,4 @@
+import { captureUpside } from "./upside/pipeline";
 import { devBuyPct, pumpPortal } from "./feeds/pumpportal";
 import { dexPrices, latestAttention } from "./feeds/dexscreener";
 import { follow } from "./stages/follow";
@@ -76,11 +77,13 @@ async function hunt() {
           log(`skip ${next.mint} [${next.trigger}]: dead (${live.why})`);
           continue;
         }
-        readTimes.push(now());
+        const sigT = now();
+        readTimes.push(sigT);
         const t0 = Date.now();
         try {
           const r = await loadingRead(next.mint, next.trigger);
           printRead(r, `${next.trigger}, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+          captureUpside(next.mint, next.trigger, sigT);
         } catch (e) {
           log(`read failed ${next.mint}: ${(e as Error).message}`);
         }

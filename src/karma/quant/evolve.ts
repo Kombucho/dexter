@@ -43,9 +43,13 @@ const KEY_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
 // ── Data prep ─────────────────────────────────────────────────────────────────────────────────────
 
-/** Horizons a rubric's targets are graded at. */
+/**
+ * Horizons the hourly outcome cron must have filled before a row can train the challenger.
+ * Barrier targets (the 60-minute upside question) are graded by Dexter's trade-price harness,
+ * not by those hourly candles, so they do not add a horizon here.
+ */
 export function rubricHorizons(r: Rubric): number[] {
-  return [...new Set(Object.values(r.targets).map((t) => t.horizon_h))];
+  return [...new Set(Object.values(r.targets).filter((t) => t.kind !== "barrier").map((t) => t.horizon_h))];
 }
 
 /** Rows usable for evolving: features stored, and an outcome at every horizon the rubric grades. */
@@ -131,9 +135,9 @@ const SYSTEM = `You improve the rubric that a small judgment model ("Jev", TypeS
 Jev reads a JSON state and answers typed questions: "noul" returns a calibrated probability (0..1) that the instruction is true; "choice" picks one option from criteria (with probabilities); "score" picks a point on an ordered list. Jev does not do arithmetic, only judgment against the literal wording, so thresholds should be stated plainly and criteria must refer to state fields by name. Irrelevant context lowers its accuracy. One judgment per question.
 Each graded question has a target that code scores against realised prices (Brier score; skill = 1 - brier/brier_of_base_rate). Your goal: a revised rubric whose graded questions have higher Brier skill out of sample. Prefer instructions that point Jev at the fields that actually separated the misses from the hits; do not overfit single rows.
 Reply with ONE JSON object and nothing else: {"notes": string (what you changed and why, <= 800 chars), "questions": {...}, "targets": {...}}.
-Question shapes: {"type":"noul","instructions":string,"criteria"?:{"true":string,"false":string}} | {"type":"choice","instructions":string,"criteria":{option_key:string,...}} | {"type":"score","instructions":string,"criteria":[string,...]}.
-Target shapes: {"kind":"drawdown","horizon_h":24|168,"threshold":number} (noul: low within horizon <= price*(1-threshold)) | {"kind":"pump","horizon_h":24|168,"threshold":number} (noul: high >= price*(1+threshold)) | {"kind":"direction","horizon_h":24|168,"up":[option keys],"down":[option keys]} (choice).
-Rules: keys lowercase snake_case; at most ${MAX_QUESTIONS} questions; you may add, remove or reword questions, but EVERY current target (same kind, horizon_h and threshold) must still exist on some question so the versions stay comparable; the question keys may change.
+Question shapes: {"type":"noul","instructions":string,"criteria"?:{"true":string,"false":string}} | {"type":"choice","instructions":string,"criteria":{option_key:string,...}} | {"type":"score","instructions":string,"criteria":[string,...]} (score needs more than two anchors, so 3..10).
+Target shapes: {"kind":"drawdown","horizon_h":24|168,"threshold":number} (noul: low within horizon <= price*(1-threshold)) | {"kind":"pump","horizon_h":24|168,"threshold":number} (noul: high >= price*(1+threshold)) | {"kind":"direction","horizon_h":24|168,"up":[option keys],"down":[option keys]} (choice) | {"kind":"barrier","horizon_h":1,"up":number,"down":number} (noul: trade price rises by up before it falls by down inside the hour; not a wick).
+Rules: keys lowercase snake_case; at most ${MAX_QUESTIONS} questions; one question mark per instruction (one judgment); you may add, remove or reword questions, but EVERY current target (same kind, horizon, and threshold or barrier up/down) must still exist on some question so the versions stay comparable; the question keys may change. Do not ask Jev to compute a number.
 Be terse: instructions <= 350 characters, each criterion <= 180 characters, the whole JSON under ~2500 tokens. Jev is small; long criteria dilute it.`;
 
 export interface EvolvePrompt {
@@ -204,6 +208,8 @@ export function validateRubricBody(body: unknown, champion: Rubric): { ok: true;
     }
     if (!str(q.instructions, 800)) errors.push(`${k}: instructions missing or > 800 chars`);
     const instructions = String(q.instructions ?? "").trim();
+    const marks = instructions.split("?").length - 1;
+    if (marks > 1) errors.push(`${k}: one judgment per question (found ${marks} question marks)`);
     if (q.type === "noul") {
       const c = q.criteria as Record<string, unknown> | undefined;
       if (c !== undefined && (!c || !str(c.true, 400) || !str(c.false, 400))) errors.push(`${k}: noul criteria must be {true,false} strings`);
@@ -219,7 +225,7 @@ export function validateRubricBody(body: unknown, champion: Rubric): { ok: true;
       questions[k] = { type: "choice", instructions, criteria: Object.fromEntries(opts.map(([ok, ov]) => [ok, String(ov)])) };
     } else if (q.type === "score") {
       const c = q.criteria;
-      if (!Array.isArray(c) || c.length < 2 || c.length > 10 || !c.every((x) => str(x, 400))) errors.push(`${k}: score criteria must be 2..10 strings`);
+      if (!Array.isArray(c) || c.length < 3 || c.length > 10 || !c.every((x) => str(x, 400))) errors.push(`${k}: score criteria must be 3..10 strings (more than two anchors)`);
       questions[k] = { type: "score", instructions, criteria: Array.isArray(c) ? c.map(String) : [] };
     } else errors.push(`${k}: unknown type ${String(q.type)}`);
   }
@@ -233,7 +239,7 @@ export function validateRubricBody(body: unknown, champion: Rubric): { ok: true;
       continue;
     }
     const h = Number(t?.horizon_h);
-    if (!(HORIZONS_H as readonly number[]).includes(h)) errors.push(`target ${k}: horizon_h must be one of ${HORIZONS_H.join("/")}`);
+    if (t?.kind !== "barrier" && !(HORIZONS_H as readonly number[]).includes(h)) errors.push(`target ${k}: horizon_h must be one of ${HORIZONS_H.join("/")}`);
     if (t?.kind === "drawdown" || t?.kind === "pump") {
       const th = Number(t.threshold);
       if (q.type !== "noul") errors.push(`target ${k}: ${t.kind} needs a noul question`);
@@ -250,6 +256,14 @@ export function validateRubricBody(body: unknown, champion: Rubric): { ok: true;
         if (up.some((o) => down.includes(o))) errors.push(`target ${k}: up and down overlap`);
       }
       targets[k] = { kind: "direction", horizon_h: h, up, down };
+    } else if (t?.kind === "barrier") {
+      const upN = Number(t.up);
+      const downN = Number(t.down);
+      if (q.type !== "noul") errors.push(`target ${k}: barrier needs a noul question`);
+      if (h !== 1) errors.push(`target ${k}: barrier horizon_h must be 1`);
+      if (!(upN > 0 && upN < 5)) errors.push(`target ${k}: barrier up out of range`);
+      if (!(downN > 0 && downN < 1)) errors.push(`target ${k}: barrier down out of range`);
+      targets[k] = { kind: "barrier", horizon_h: 1, up: upN, down: downN };
     } else errors.push(`target ${k}: unknown kind ${String(t?.kind)}`);
   }
 
@@ -317,6 +331,8 @@ export function compareOnHoldout(
   const bySig = new Map(Object.entries(challenger.targets).map(([q, t]) => [targetSignature(t), q]));
   const per: QuestionComparison[] = [];
   for (const [cq, ct] of Object.entries(champion.targets)) {
+    // The upside barrier is scored on trade prices by Dexter, not on these hourly outcomes.
+    if (ct.kind === "barrier") continue;
     const sig = targetSignature(ct);
     const xq = bySig.get(sig);
     if (!xq) continue;

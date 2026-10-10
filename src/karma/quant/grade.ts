@@ -57,6 +57,7 @@ export function eventFor(target: QuantTarget, o: QuantOutcome | undefined): 0 | 
   if (!o) return null;
   if (target.kind === "drawdown") return o.max_drawdown === null ? null : o.max_drawdown >= target.threshold ? 1 : 0;
   if (target.kind === "pump") return o.max_runup === null ? null : o.max_runup >= target.threshold ? 1 : 0;
+  if (target.kind === "barrier") return o.barrier_hit === 0 || o.barrier_hit === 1 ? o.barrier_hit : null;
   return o.ret === null || o.ret === 0 ? null : o.ret > 0 ? 1 : 0;
 }
 
@@ -122,7 +123,9 @@ export function toStored(g: Grade): QuantGrade {
 
 /** A target's identity for comparing questions across rubric versions (keys may be renamed). */
 export function targetSignature(t: QuantTarget): string {
-  return t.kind === "direction" ? `direction@${t.horizon_h}` : `${t.kind}@${t.horizon_h}>=${t.threshold}`;
+  if (t.kind === "direction") return `direction@${t.horizon_h}`;
+  if (t.kind === "barrier") return `barrier@${t.horizon_h}+${t.up}/-${t.down}`;
+  return `${t.kind}@${t.horizon_h}>=${t.threshold}`;
 }
 
 /** Mean Brier skill over grades that have one. Null if none do. */

@@ -91,7 +91,8 @@ export interface Rubric {
 export type QuantTarget =
   | { kind: "drawdown"; horizon_h: number; threshold: number } // noul: low within horizon ≤ price × (1 - threshold)
   | { kind: "pump"; horizon_h: number; threshold: number } // noul: high within horizon ≥ price × (1 + threshold)
-  | { kind: "direction"; horizon_h: number; up: string[]; down: string[] }; // choice: which options mean up/down
+  | { kind: "direction"; horizon_h: number; up: string[]; down: string[] } // choice: which options mean up/down
+  | { kind: "barrier"; horizon_h: number; up: number; down: number }; // noul: +up before -down on trade prices, not wicks
 
 export interface JevAnswer {
   type: "noul" | "choice" | "score";
@@ -131,4 +132,9 @@ export interface QuantOutcome {
    * live pair/liquidity — scored as a total loss (max_drawdown 1, ret -1, max_runup 0).
    */
   status?: "ok" | "dex_price" | "partial" | "dead";
+  /**
+   * Honest first-hit label for a barrier target (trade prices, same-minute both = loss).
+   * Hourly-candle outcomes leave this unset, so a barrier question is not graded off wick highs.
+   */
+  barrier_hit?: 0 | 1;
 }
