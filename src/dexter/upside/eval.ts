@@ -65,6 +65,21 @@ export interface EvalReport {
   priceableShare: number | null;
 }
 
+/** Top tenth by score. Precision over the slice base rate. Null scores are left out. */
+export function topDecile(scores: (number | null)[], ys: (0 | 1)[]): { n: number; precision: number | null; baseRate: number; lift: number | null } {
+  const pairs: { s: number; y: 0 | 1 }[] = [];
+  scores.forEach((s, i) => {
+    if (s === null || !Number.isFinite(s)) return;
+    pairs.push({ s, y: ys[i] });
+  });
+  if (!pairs.length) return { n: 0, precision: null, baseRate: 0, lift: null };
+  const baseRate = pairs.filter((p) => p.y === 1).length / pairs.length;
+  const k = Math.max(1, Math.ceil(pairs.length / 10));
+  const top = [...pairs].sort((a, b) => b.s - a.s || 0).slice(0, k);
+  const precision = top.filter((p) => p.y === 1).length / top.length;
+  return { n: top.length, precision, baseRate, lift: baseRate > 0 ? precision / baseRate : null };
+}
+
 const HOLD: PolicyOutcome = { take: false, p: null, ret: null, cost: null, latencyMs: null };
 
 export function mulberry32(seed: number): () => number {

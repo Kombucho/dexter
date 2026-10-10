@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evaluate, median, pnlOf, type EvalCandidate, type PolicyOutcome } from "./eval";
+import { evaluate, median, pnlOf, topDecile, type EvalCandidate, type PolicyOutcome } from "./eval";
+import { formatAssembly } from "./pipeline";
 import { assembleEval, type SignalView } from "./report";
 import type { UpsideLabel } from "./label";
 
@@ -81,7 +82,41 @@ test("an uncalibrated Jev probability does not take", () => {
   assert.equal(asm.nVal, 6);
   assert.equal(asm.nTest, 6);
   assert.equal(asm.jevCalibrated, false);
+  assert.equal(asm.jevStatus, "uncalibrated");
   assert.equal(asm.report.policies.jev.takes, 0);
   assert.equal(asm.report.policies.hold.takes, 0);
   assert.equal(median([1.3, 0.9]), 1.1);
+  assert.equal(topDecile([0.1, 0.2, 0.9, 0.8, 0.7, 0.05, 0.04, 0.03, 0.02, 0.01], [0, 0, 1, 1, 0, 0, 0, 0, 0, 0]).precision, 1);
+});
+
+test("a set with no Jev answers reports the arm as missing", () => {
+  const label: UpsideLabel = { y: 0, outcome: "down", time_to_hit_s: 10, mfe: 0, mae: -0.2, end_multiple: 0.8, entry: 1, priced_from: "trades" };
+  const views: SignalView[] = [];
+  for (let i = 0; i < 30; i++) {
+    views.push({
+      mint: `m${String(i).padStart(2, "0")}`,
+      trigger: "read",
+      t0: 2_000 + i,
+      launchT: 2_000 + i,
+      rulesScore: i >= 24 ? 0.9 : 0.1,
+      dumpGate: true,
+      pJev: null,
+      y: i >= 24 ? 1 : 0,
+      endMultiple: 1,
+      costFrac: 0.01,
+      priceable: true,
+      latencyMs: 5,
+      label,
+      trades: [{ t: 2_000 + i, price: 1 }],
+      depth: { sol: 40, tokens: 1e9 },
+    });
+  }
+  const asm = assembleEval(views, { targetHit: 0.5, minPicks: 3, bootstrap: 20, seed: 1 });
+  assert.equal(asm.jevStatus, "missing");
+  assert.equal(asm.report.primary, "rules");
+  assert.equal(asm.report.vs.jev, undefined);
+  assert.ok(asm.report.vs.hold);
+  const text = formatAssembly(asm);
+  assert.match(text, /MISSING/);
+  assert.doesNotMatch(text, /jev\s+per-candidate/);
 });

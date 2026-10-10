@@ -52,6 +52,7 @@
     "upside:grade": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/cli.ts grade",
     "upside:train": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/cli.ts train",
     "upside:eval": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/cli.ts eval",
+    "upside:backfill": "tsx --no-warnings --env-file-if-exists=.env.local src/dexter/upside/backfill.ts",
     "test": "tsx --test src/dexter/upside/*.test.ts"
   },
   "dependencies": {

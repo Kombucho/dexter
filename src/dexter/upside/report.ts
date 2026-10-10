@@ -36,12 +36,16 @@ export interface PolicyFreeze {
   testHitRate: number | null;
 }
 
+export type JevStatus = "missing" | "uncalibrated" | "ready";
+
 export interface Assembly {
   nTest: number;
   nVal: number;
   nTrain: number;
   rules: PolicyFreeze;
   jev: PolicyFreeze;
+  /** missing: no probability on any row. uncalibrated: answers exist and the gate failed. ready: the gate passed. */
+  jevStatus: JevStatus;
   jevCalibrated: boolean;
   report: EvalReport;
   sweep: SweepPoint[];
@@ -84,7 +88,9 @@ export function assembleEval(input: SignalView[], opts: { targetHit: number; min
     .filter((r): r is SignalView & { y: 0 | 1; pJev: number } => resolved(r) && r.pJev !== null)
     .map((r) => ({ p: r.pJev, y: r.y }));
   const calibrated = calibrationAllowsGate(calibrationStats(calPairs));
-  const jevGate = gateJevAction(calibrated);
+  const answered = rows.some((r) => r.pJev !== null && Number.isFinite(r.pJev));
+  const jevStatus: JevStatus = !answered ? "missing" : calibrated ? "ready" : "uncalibrated";
+  const jevGate = gateJevAction(jevStatus === "ready");
   const test = split.test.filter(resolved).sort((a, b) => a.t0 - b.t0);
   const val = split.val.filter(resolved).sort((a, b) => a.t0 - b.t0);
 
@@ -121,8 +127,11 @@ export function assembleEval(input: SignalView[], opts: { targetHit: number; min
     hold: { take: false, p: null, ret: null, cost: null, latencyMs: null },
   }));
   const priceableShare = test.length ? test.filter((r) => r.priceable).length / test.length : 0;
-  const primary = opts.primary ?? "jev";
-  const report = evaluate(candidates, { primary, bootstrap: opts.bootstrap, seed: opts.seed, priceableShare });
+  const requested = opts.primary ?? "jev";
+  // A missing Jev arm is not a policy that took nothing. Score rules against hold instead.
+  const primary = jevStatus === "missing" && requested === "jev" ? "rules" : requested;
+  const baselines = jevStatus === "missing" ? (["hold"] as PolicyName[]) : undefined;
+  const report = evaluate(candidates, { primary, baselines, bootstrap: opts.bootstrap, seed: opts.seed, priceableShare });
   const sweepSelected = primary === "rules" ? rulesWalk : jevWalk;
   const sweep = sweepDelays(
     test.map((r, i) => ({ t0: r.t0, trades: r.trades, depth: r.depth, selected: sweepSelected[i].selected })),
@@ -132,7 +141,8 @@ export function assembleEval(input: SignalView[], opts: { targetHit: number; min
     nVal: split.val.length,
     nTrain: split.train.length,
     rules: { threshold: rulesF.threshold, choice: rulesF.choice, confirmed: rulesF.confirmed, testPicks: rulesF.testPicks, testHitRate: rulesF.testHitRate },
-    jev: { threshold: jevF.threshold, choice: jevF.choice, confirmed: jevF.confirmed, testPicks: jevF.testPicks, testHitRate: jevF.testHitRate },
+    jev: { threshold: jevF.threshold, choice: jevF.choice, confirmed: jevStatus === "missing" ? false : jevF.confirmed, testPicks: jevF.testPicks, testHitRate: jevF.testHitRate },
+    jevStatus,
     jevCalibrated: calibrated,
     report,
     sweep,

@@ -5,15 +5,17 @@
  * (https://github.com/hypebiscus/hypebiscus-quickdraw), MIT License.
  * This file is a reimplementation for Dexter: no source from that repository is copied.
  *
- * Dexter does not ingest an X firehose. Pass a SocialSource (a JSONL file via
- * DEXTER_X_POSTS_JSONL, or your own). Pump.fun callouts are positions, not post
- * text, so they are not classified here. Mention velocity and the organic/shill
- * split are computed in code from the per-post judgments.
+ * X posts come from the API v2 collector when X_BEARER_TOKEN is set
+ * (see x.ts). DEXTER_X_POSTS_JSONL is the fallback and the cache the collector
+ * appends to. Pump.fun callouts are positions, not post text, so they are not
+ * classified here. Mention velocity and the organic/shill split are computed
+ * in code from the per-post judgments.
  */
 
 import { readFileSync } from "node:fs";
 import { checkQuestion, checkState } from "./hygiene";
 import type { RubricQuestion } from "../../karma/quant/types";
+import { collectCaPosts } from "./x";
 
 export type AddressRole = "token_promo" | "token_neutral" | "wallet" | "scam_prompt" | "unclear";
 
@@ -180,8 +182,23 @@ export function jsonlSocialSource(file: string): SocialSource {
   };
 }
 
+/**
+ * API search when a bearer token is set, otherwise the JSONL file, and the
+ * file as well when the API returns nothing. Null only when both are unset.
+ */
 export function socialSourceFromEnv(): SocialSource | null {
   const file = process.env.DEXTER_X_POSTS_JSONL;
-  if (!file) return null;
-  return jsonlSocialSource(file);
+  const token = process.env.X_BEARER_TOKEN;
+  if (!file && !token) return null;
+  return {
+    async posts(mint, t0) {
+      const fromFile = file ? await jsonlSocialSource(file).posts(mint, t0) : [];
+      if (!token) return fromFile;
+      const api = await collectCaPosts(mint, t0).catch(() => null);
+      const fromApi = api?.posts ?? [];
+      if (!fromApi.length) return fromFile;
+      const seen = new Set(fromApi.map((p) => p.id));
+      return [...fromApi, ...fromFile.filter((p) => !seen.has(p.id))];
+    },
+  };
 }

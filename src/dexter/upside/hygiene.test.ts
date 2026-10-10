@@ -7,7 +7,7 @@ import type { QuantOutcome } from "../../karma/quant/types";
 import { aggregateCa, caQuestionErrors, heuristicJudgment, jsonlSocialSource } from "./ca";
 import { isBot, momentumFeatures, flowFeatures, BOT_MAX_GAP_S, BOT_MIN_TRADES } from "./features";
 import { calibrationAllowsGate, calibrationStats, checkQuestion, checkRubric, checkState, gateJevAction } from "./hygiene";
-import { parseJupiter } from "./jupiter";
+import { parseJupiter, parseRugCheck, susSubstitutes } from "./jupiter";
 import { tradePriceUsd } from "./sources";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,6 +51,17 @@ test("jupiter audit, honeypot, bots, and momentum ignore anything after t0", () 
   assert.equal(audit.mint_disabled, false);
   assert.equal(audit.freeze_disabled, true);
   assert.equal(parseJupiter({ nope: true }, "Mint").error, "unexpected shape");
+  const live = parseJupiter([{ id: "Mint", organicScore: 10, audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true, topHoldersPercentage: 72, devMints: 3, devBalancePercentage: 4 } }], "Mint");
+  assert.equal(live.is_sus, null);
+  assert.equal(live.top_holders_pct, 72);
+  assert.equal(live.dev_mints, 3);
+  const rug = parseRugCheck({ score: 101, score_normalised: 7, risks: [{ name: "Mutable metadata", level: "warn" }] });
+  assert.equal(rug?.rugcheck_score_normalised, 7);
+  assert.equal(rug?.rugcheck_risks, 1);
+  const sub = susSubstitutes({ ...live, rugcheck_score: 101, rugcheck_score_normalised: 7, rugcheck_risks: 1 });
+  assert.equal(sub.is_sus, null);
+  assert.ok(sub.sources.includes("jupiter_audit"));
+  assert.ok(sub.sources.includes("rugcheck_summary"));
 
   const t0 = 3_000_000;
   const bars = [];

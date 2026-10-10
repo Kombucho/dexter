@@ -13,7 +13,7 @@ import { aggregateCa, classifyPost, socialSourceFromEnv, type CaJudgment } from 
 import { quoteFill } from "./fill";
 import { flowFeatures, momentumFeatures, rulesScore, type FlowTrade } from "./features";
 import { calibrationAllowsGate, calibrationStats, checkQuestion, checkState, gateJevAction } from "./hygiene";
-import { fetchJupiterAudit } from "./jupiter";
+import { fetchTokenSafety } from "./jupiter";
 import { labelMinuteSeries, labelTrades, labelUnsellable, type PricedFrom, type TradePrint, type UpsideLabel } from "./label";
 import { assembleEval, type Assembly, type SignalView } from "./report";
 import { fetchBarsBefore, fetchPath } from "./sources";
@@ -167,11 +167,12 @@ export async function enrichPending(log: (m: string) => void = console.log): Pro
     const early = await fetchPath(row.mint, t0 - 3600, t0);
     if (!early.ok) note.push(early.error ?? "flow unavailable");
     const flowTrades: FlowTrade[] = early.flow.filter((t) => t.t <= t0);
-    const jup = await fetchJupiterAudit(row.mint);
+    const jup = await fetchTokenSafety(row.mint);
     if (jup.error) note.push(`jupiter: ${jup.error}`);
+    if (jup.is_sus === null) note.push("jupiter isSus absent; using mint/freeze, top holders, rugcheck");
     const social = socialSourceFromEnv();
     let ca: ReturnType<typeof aggregateCa> | null = null;
-    if (!social) note.push("no X source (set DEXTER_X_POSTS_JSONL)");
+    if (!social) note.push("no X source (set X_BEARER_TOKEN or DEXTER_X_POSTS_JSONL)");
     else {
       const posts = await social.posts(row.mint, t0);
       if (posts.length > 8) note.push(`ca posts capped at 8 of ${posts.length}`);
@@ -201,6 +202,8 @@ export async function enrichPending(log: (m: string) => void = console.log): Pro
       isSus: jup.is_sus,
       mintDisabled: jup.mint_disabled,
       freezeDisabled: jup.freeze_disabled,
+      topHoldersPct: jup.top_holders_pct,
+      rugcheckNorm: jup.rugcheck_score_normalised,
       dump,
     });
     const features = { momentum, flow, jupiter: jup, ca, dump, rules };
@@ -311,7 +314,8 @@ export async function gradePending(log: (m: string) => void = console.log): Prom
       label = labelTrades(path.trades, quote.fill_t, quote.fill_price, row.t0 + 3600 - quote.fill_t);
       if (!label && path.bars.length) label = labelMinuteSeries(path.bars.map((b) => ({ t: b.t + 60, price: b.c })), quote.fill_t, quote.fill_price, "minute_close", row.t0 + 3600 - quote.fill_t);
       // The fill itself printed and nothing after it moved. That is a flat hour, not a missing coin.
-      if (!label) label = { y: 0, outcome: "flat", time_to_hit_s: null, mfe: 0, mae: 0, end_multiple: 1, entry: quote.fill_price, priced_from: path.trades.length ? "trades" : "minute_close" };
+      if (!label) label = { y: 0, outcome: "flat", time_to_hit_s: null, mfe: 0, mae: 0, end_multiple: 1, entry: quote.fill_price, priced_from: path.source === "pump" ? "minute_close" : path.trades.length ? "trades" : "minute_close" };
+      if (path.source === "pump" && label.priced_from === "trades") label = { ...label, priced_from: "minute_close" };
     } else if (path.bars.length) {
       const entryBar = path.bars.find((b) => b.t > row.t0);
       if (entryBar) label = labelMinuteSeries(path.bars.map((b) => ({ t: b.t + 60, price: b.c })), row.t0, entryBar.c, "minute_close");
@@ -372,6 +376,7 @@ export function trainPolicy(log: (m: string) => void = console.log): Assembly {
     rules: asm.rules,
     jev: asm.jev,
     jevCalibrated: asm.jevCalibrated,
+    jevStatus: asm.jevStatus,
     verdict: asm.report.verdict,
   });
   db()
@@ -383,7 +388,7 @@ export function trainPolicy(log: (m: string) => void = console.log): Assembly {
          jev_calibrated = excluded.jev_calibrated, updated_t = excluded.updated_t, detail = excluded.detail`,
     )
     .run(rulesThreshold, jevThreshold, confirmed, o.targetHit, o.minPicks, asm.jevCalibrated ? 1 : 0, now(), detail);
-  log(`upside train confirmed=${confirmed} rules ${rulesThreshold ?? "-"} jev ${jevThreshold ?? "-"} verdict ${asm.report.verdict}`);
+  log(`upside train confirmed=${confirmed} rules ${rulesThreshold ?? "-"} jev ${asm.jevStatus === "missing" ? "MISSING" : jevThreshold ?? "-"} verdict ${asm.report.verdict}`);
   return asm;
 }
 
@@ -397,12 +402,15 @@ export function formatAssembly(asm: Assembly): string {
   const freeze = (name: string, f: Assembly["rules"]) =>
     `${name} threshold ${f.threshold ?? "-"} val-hit ${f.choice ? (f.choice.hitRate * 100).toFixed(1) + "%" : "-"} test-hit ${f.testHitRate === null ? "-" : (f.testHitRate * 100).toFixed(1) + "%"} picks ${f.testPicks} confirmed ${f.confirmed}`;
   const delays = asm.sweep.map((s) => `  ${s.delay_s}s priceable ${(s.priceable_share * 100).toFixed(0)}% costed ${(s.costed_share * 100).toFixed(0)}% per-candidate ${s.per_candidate_mean.toFixed(4)} takes ${s.takes}`).join("\n");
+  const jevLine = asm.jevStatus === "missing"
+    ? "jev   MISSING — no Jev answers on this set; the arm is not scored and is not a baseline"
+    : line("jev");
   return [
-    `upside ${r.primary} ${r.verdict}  test ${asm.nTest} (train ${asm.nTrain} / val ${asm.nVal})  priceable ${(asm.priceableShare * 100).toFixed(1)}%  jev-calibrated ${asm.jevCalibrated}`,
+    `upside ${r.primary} ${r.verdict}  test ${asm.nTest} (train ${asm.nTrain} / val ${asm.nVal})  priceable ${(asm.priceableShare * 100).toFixed(1)}%  jev ${asm.jevStatus}`,
     freeze("rules", asm.rules),
-    freeze("jev", asm.jev),
+    asm.jevStatus === "missing" ? "jev   MISSING — threshold not fit" : freeze("jev", asm.jev),
     line("rules"),
-    line("jev"),
+    jevLine,
     line("hold"),
     `CI vs baselines: ${cis || "-"}`,
     `delay sweep (primary selected, before the fill):\n${delays}`,

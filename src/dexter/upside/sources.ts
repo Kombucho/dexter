@@ -1,22 +1,25 @@
 /**
- * Price and flow reads for the upside path. GeckoTerminal minute candles and trades
- * when they answer; a miss is reported and left unresolved rather than filled in.
- * pump.fun's API is not called (it geo-blocks this host).
+ * Price and flow reads for the upside path. pump.fun one-minute closes first
+ * (they cover the curve, before a DEX pool exists). GeckoTerminal next. Helius
+ * parsed swaps only when HELIUS_API_KEY is set and the other two missed.
+ * A transport error is left unresolved. Nothing here throws.
  */
 
 import { get as gecko } from "../feeds/gecko";
 import type { FlowTrade, MinuteBar } from "./features";
 import type { TradePrint } from "./label";
+import { fetchHeliusSwaps, fetchPumpCandles, type PumpCandle } from "./pump";
 
 export interface PathResult {
   ok: boolean;
-  /** True when the source answered and the coin has no pool. A transport error is not a rug. */
+  /** True when a source answered and the coin has no pool and no candles. A transport error is not a rug. */
   rugged: boolean;
   trades: TradePrint[];
   flow: FlowTrade[];
-  /** Minute closes at or before `to`, for the label fallback. Close is a last trade, not a wick. */
+  /** Minute closes. Close is a last trade, not a wick. */
   bars: MinuteBar[];
   error: string | null;
+  source: "pump" | "gecko" | "helius" | "none";
 }
 
 interface GeckoTrade {
@@ -47,6 +50,20 @@ async function topPool(mint: string): Promise<{ pool: string } | null | "down"> 
   return pool ? { pool } : null;
 }
 
+function fromPump(candles: PumpCandle[], from: number, to: number, closedBefore = false): MinuteBar[] {
+  return candles
+    .filter((c) => {
+      const close = c.t + 60;
+      return (closedBefore ? close <= to && close > from : close > from && close <= to) && c.c > 0 && c.o > 0;
+    })
+    .map((c) => ({ t: c.t, o: c.o, c: c.c, v: c.v }));
+}
+
+/** The minute close, stamped at the end of the minute. High and low are not used. */
+function closesAsPrints(bars: MinuteBar[]): TradePrint[] {
+  return bars.filter((b) => b.c > 0).map((b) => ({ t: b.t + 60, price: b.c, size: b.v > 0 ? b.v : undefined }));
+}
+
 function parseBars(list: number[][] | undefined): MinuteBar[] {
   return (list ?? [])
     .map(([t, o, , , c, v]) => ({ t, o, c, v }))
@@ -56,9 +73,14 @@ function parseBars(list: number[][] | undefined): MinuteBar[] {
 
 /** Minute bars that closed at or before t0, for features. */
 export async function fetchBarsBefore(mint: string, t0: number): Promise<{ ok: boolean; bars: MinuteBar[]; error: string | null }> {
+  const pump = await fetchPumpCandles(mint);
+  if (pump.ok) {
+    const bars = fromPump(pump.candles, t0 - 3600 * 6, t0, true).slice(-80);
+    if (bars.length) return { ok: true, bars, error: null };
+  }
   const pool = await topPool(mint);
-  if (pool === "down") return { ok: false, bars: [], error: "gecko unreachable" };
-  if (!pool) return { ok: true, bars: [], error: null };
+  if (pool === "down") return { ok: false, bars: [], error: pump.error ? `pump: ${pump.error}; gecko unreachable` : "gecko unreachable" };
+  if (!pool) return { ok: true, bars: [], error: pump.ok ? null : pump.error };
   const j = await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(
     `/pools/${pool.pool}/ohlcv/minute?aggregate=1&limit=80&before_timestamp=${t0}&token=${mint}`,
   );
@@ -67,17 +89,30 @@ export async function fetchBarsBefore(mint: string, t0: number): Promise<{ ok: b
   return { ok: true, bars, error: null };
 }
 
-/** Trades and minute closes on (from, to]. `rugged` only when Gecko has no pool. */
+/** Trades and minute closes on (from, to]. A transport error is not a rug. */
 export async function fetchPath(mint: string, from: number, to: number): Promise<PathResult> {
-  const empty: PathResult = { ok: false, rugged: false, trades: [], flow: [], bars: [], error: null };
+  const empty: PathResult = { ok: false, rugged: false, trades: [], flow: [], bars: [], error: null, source: "none" };
+  const pump = await fetchPumpCandles(mint);
+  if (pump.ok) {
+    const bars = fromPump(pump.candles, from, to);
+    if (bars.length) return { ok: true, rugged: false, trades: closesAsPrints(bars), flow: [], bars, error: null, source: "pump" };
+  }
   const pool = await topPool(mint);
+  if (pool === "down" && !pump.ok) return { ...empty, error: `pump: ${pump.error ?? "down"}; gecko unreachable` };
   if (pool === "down") return { ...empty, error: "gecko unreachable" };
-  if (!pool) return { ok: true, rugged: true, trades: [], flow: [], bars: [], error: null };
+  if (!pool) {
+    const helius = await fetchHeliusSwaps(mint);
+    const trades = helius.trades.filter((t) => t.t > from && t.t <= to);
+    if (trades.length) return { ok: true, rugged: false, trades, flow: [], bars: [], error: null, source: "helius" };
+    // Both public sources answered and neither had this coin. That is an empty hour, not a transport failure.
+    if (pump.ok || helius.ok) return { ok: true, rugged: false, trades: [], flow: [], bars: [], error: null, source: "none" };
+    return { ...empty, error: [pump.error, helius.error].filter(Boolean).join("; ") || "no path" };
+  }
   const [candles, trades] = await Promise.all([
     gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pool.pool}/ohlcv/minute?aggregate=1&limit=80&before_timestamp=${to + 60}&token=${mint}`),
     gecko<{ data?: GeckoTrade[] }>(`/pools/${pool.pool}/trades`),
   ]);
-  if (!candles && !trades) return { ...empty, error: "gecko path unreachable" };
+  if (!candles && !trades) return { ...empty, error: "gecko path unreachable", source: "none" };
   const bars = parseBars(candles?.data?.attributes?.ohlcv_list).filter((b) => b.t > from && b.t <= to);
   const hintAt = (t: number) => {
     const prev = bars.filter((b) => b.t + 60 <= t).at(-1);
@@ -98,5 +133,5 @@ export async function fetchPath(mint: string, from: number, to: number): Promise
     if (price) prints.push({ t, price, size: sol > 0 ? sol : undefined });
   }
   prints.sort((a, b) => a.t - b.t);
-  return { ok: true, rugged: false, trades: prints, flow, bars, error: candles ? null : "candles missing" };
+  return { ok: true, rugged: false, trades: prints, flow, bars, error: candles ? null : "candles missing", source: "gecko" };
 }

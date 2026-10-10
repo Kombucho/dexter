@@ -226,6 +226,10 @@ export interface RulesInput {
   isSus: boolean | null;
   mintDisabled: boolean | null;
   freezeDisabled: boolean | null;
+  /** Jupiter top-holder percent. Used because audit.isSus is often absent. Not a substitute name for isSus. */
+  topHoldersPct?: number | null;
+  /** RugCheck score_normalised. Higher is worse. */
+  rugcheckNorm?: number | null;
   dump: { score: number; pctl: number; imputed: boolean } | null;
 }
 
@@ -245,7 +249,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 export function rulesScore(f: RulesInput): RulesRead {
   let score = 0;
   let present = 0;
-  const total = 11;
+  const total = 13;
   const add = (ok: boolean, term: number) => {
     if (!ok) return;
     present++;
@@ -262,6 +266,9 @@ export function rulesScore(f: RulesInput): RulesRead {
   add(f.isSus !== null, f.isSus ? -1 : 0);
   add(f.mintDisabled !== null, f.mintDisabled === false ? -0.6 : 0);
   add(f.freezeDisabled !== null, f.freezeDisabled === false ? -0.8 : 0);
+  // Holder concentration and RugCheck are scored on their own. A missing isSus is not filled in from them.
+  add(f.topHoldersPct !== null && f.topHoldersPct !== undefined && Number.isFinite(f.topHoldersPct), f.topHoldersPct != null && f.topHoldersPct >= 50 ? -0.5 : 0);
+  add(f.rugcheckNorm !== null && f.rugcheckNorm !== undefined && Number.isFinite(f.rugcheckNorm), f.rugcheckNorm != null ? -0.01 * clamp(f.rugcheckNorm, 0, 100) : 0);
   const dumpKnown = !!f.dump && !f.dump.imputed;
   add(dumpKnown, dumpKnown && f.dump ? -0.005 * f.dump.pctl : 0);
   const gate = !f.dump || f.dump.imputed ? null : f.dump.pctl < DUMP_GATE_MAX_PCTL;

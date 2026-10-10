@@ -25,6 +25,31 @@ export interface ScoredPick {
   gate?: boolean | null;
 }
 
+/**
+ * Chronological split on signal time. Rows that share a t0 stay in one slice.
+ * `gapS` drops anything whose t0 is still inside `gapS` of the previous slice,
+ * so a 60-minute label and a 60-minute feature lookback do not cross the cut.
+ */
+export function splitChronological<T extends { t0: number; mint: string }>(rows: T[], gapS = 0): { train: T[]; val: T[]; test: T[]; dropped: number } {
+  const times = [...new Set(rows.map((r) => r.t0))].sort((a, b) => a - b);
+  const gap = Math.max(gapS, 1e-9);
+  const nTrain = Math.floor(times.length * 0.6);
+  const nVal = Math.floor(times.length * 0.2);
+  const trainT = times.slice(0, nTrain);
+  const trainMax = trainT.length ? trainT[trainT.length - 1] : -Infinity;
+  const afterTrain = times.filter((t) => t >= trainMax + gap);
+  const valT = afterTrain.slice(0, nVal);
+  const valMax = valT.length ? valT[valT.length - 1] : trainMax;
+  const testT = times.filter((t) => t >= valMax + gap && !trainT.includes(t) && !valT.includes(t));
+  const trainSet = new Set(trainT);
+  const valSet = new Set(valT);
+  const testSet = new Set(testT);
+  const train = rows.filter((r) => trainSet.has(r.t0));
+  const val = rows.filter((r) => valSet.has(r.t0));
+  const test = rows.filter((r) => testSet.has(r.t0));
+  return { train, val, test, dropped: rows.length - train.length - val.length - test.length };
+}
+
 export function splitByLaunch<T extends SplitRow>(rows: T[]): { train: T[]; val: T[]; test: T[] } {
   const launch = new Map<string, number>();
   for (const r of rows) {
