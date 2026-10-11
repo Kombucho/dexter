@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { simulate, type ExitMode } from "./lpsim";
 
 /**
@@ -148,7 +149,7 @@ export type Policy = {
   /** Later days only. This is the adoption test, not the headline. */
   odds: { coin_if_bought: Card | null; lp_if_held_24h: Card | null; lp_if_stop_tp_24h: Card | null };
   daily: { coin: { day: string; ret: number }[]; lp_hold: { day: string; ret: number }[]; lp_stop_tp: { day: string; ret: number }[] };
-  counts: { coin_reads: number; lp_reads: number; real_positions: number };
+  counts: { coin_reads: number; lp_reads: number; real_positions: number; harvest_positions: number };
   replay?: { hold_matches_stored: number; hold_compared: number; mean_abs_err: number | null };
 };
 
@@ -170,7 +171,7 @@ function judge(id: string, sleeve: Sleeve, trades: Trade[], allDays: string[], t
   const adopted = !simFees && oos.ok && trainOk;
   const why = simFees
     ? `sim fees are not a claim. ${oos.ok && trainOk ? "Unscaled, this would have cleared the bound; the haircut rule is the one that can be adopted." : `out of sample: ${oos.why}`}`
-    : adopted ? oos.why : !oos.ok ? `out of sample: ${oos.why}` : "in sample the same bound failed, so the out-of-sample green patch is not adopted";
+    : adopted ? oos.why : !oos.ok ? `out of sample: ${oos.why}` : `in sample: ${beatsBaseline(train).why}`;
   return { id, sleeve, train, test, gated_test, adopted, why };
 }
 
@@ -222,6 +223,48 @@ function fakeMarket(m: SpotMeta): boolean {
 /** Wallets in top_lps.json were ranked on 2026-09-28. Days before that are how they were picked. */
 const WALLET_RANK_DAY = "2026-09-28";
 
+type HarvestRow = { opened?: number; pool?: string; dep_sol?: number; pnl_sol?: number; dep_token_share?: number };
+
+/** SOL-only harvest: drop dust under 0.05 SOL, take the median inside each pool, and keep days with at least 5 pools. */
+export function harvestBook(rows: HarvestRow[]): Trade[] {
+  const by = new Map<string, Map<string, number[]>>();
+  for (const r of rows) {
+    const dep = num(r.dep_sol);
+    const pnl = typeof r.pnl_sol === "number" ? r.pnl_sol : Number(r.pnl_sol);
+    if ((r.dep_token_share ?? 0) > 0 || !(dep >= 0.05) || !Number.isFinite(pnl) || !r.pool || !r.opened) continue;
+    const day = new Date(r.opened * 1000).toISOString().slice(0, 10);
+    const pools = by.get(day) ?? new Map<string, number[]>();
+    const xs = pools.get(r.pool) ?? [];
+    xs.push(pnl / dep);
+    pools.set(r.pool, xs);
+    by.set(day, pools);
+  }
+  const out: Trade[] = [];
+  for (const [day, pools] of by) {
+    if (pools.size < 5) continue;
+    for (const [pool, xs] of pools) {
+      const s = [...xs].sort((a, b) => a - b);
+      out.push({ day, id: pool, ret: s[s.length >> 1] });
+    }
+  }
+  return out;
+}
+
+function loadHarvest(file: string): { trades: Trade[]; n: number } {
+  if (!existsSync(file)) return { trades: [], n: 0 };
+  let text = "";
+  try {
+    const buf = readFileSync(file);
+    text = (file.endsWith(".gz") ? gunzipSync(buf) : buf).toString("utf8");
+  } catch { return { trades: [], n: 0 }; }
+  const rows: HarvestRow[] = [];
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    try { rows.push(JSON.parse(line) as HarvestRow); } catch { /* skip a bad line */ }
+  }
+  return { trades: harvestBook(rows), n: rows.length };
+}
+
 function loadReal(file: string): Trade[] {
   if (!existsSync(file)) return [];
   let parsed: { positions?: Record<string, unknown>[] } = {};
@@ -238,7 +281,7 @@ function loadReal(file: string): Trade[] {
   return out;
 }
 
-export function evaluate(quantDir: string, candleDir: string, realFile = path.join(process.cwd(), "data", "quant", "lp-real.json")): Policy {
+export function evaluate(quantDir: string, candleDir: string, realFile = path.join(process.cwd(), "data", "quant", "lp-real.json"), harvestFile = path.join(process.cwd(), "data", "lp", "positions_sol_only.jsonl.gz")): Policy {
   const spots = new Map<string, SpotMeta>();
   for (const f of readdirSync(quantDir).filter((f) => /^\d{4}-\d\d-\d\dT\d{4}\.json$/.test(f)).sort()) {
     let rows: Record<string, unknown>[] = [];
@@ -343,8 +386,14 @@ export function evaluate(quantDir: string, candleDir: string, realFile = path.jo
   const realTrain = realDays.filter((d) => d < WALLET_RANK_DAY);
   const realTest = realDays.filter((d) => d >= WALLET_RANK_DAY);
   if (real.length && realTrain.length && realTest.length) rules.push(judge("lp:real-sol-below-ranked-wallets", "lp", real, realDays, realTrain, realTest));
-  const copyRule = rules.find((r) => r.id === "lp:real-sol-below-ranked-wallets") ?? null;
-  const copyTrail = dailyBook(real, realDays).slice(-7);
+  const harvest = loadHarvest(harvestFile);
+  const harvestDays = [...new Set(harvest.trades.map((t) => t.day))].sort();
+  const harvestSplit = splitDays(harvestDays);
+  if (harvest.trades.length && harvestSplit.test.length) rules.push(judge("lp:harvest-sol-only", "lp", harvest.trades, harvestDays, harvestSplit.train, harvestSplit.test));
+  const copyRule = rules.find((r) => r.id === "lp:harvest-sol-only") ?? rules.find((r) => r.id === "lp:real-sol-below-ranked-wallets") ?? null;
+  const copySource = copyRule?.id === "lp:harvest-sol-only" ? harvest.trades : real;
+  const copyDays = copyRule?.id === "lp:harvest-sol-only" ? harvestDays : realDays;
+  const copyTrail = dailyBook(copySource, copyDays).slice(-7);
   const copyWeekLoss = copyTrail.length >= 5 && copyTrail.reduce((a, b) => a + b, 0) < 0;
 
   const adoptedCoin = rules.find((r) => r.sleeve === "coin" && r.adopted) ?? null;
@@ -405,7 +454,7 @@ export function evaluate(quantDir: string, candleDir: string, realFile = path.jo
       lp_hold: lpDays.map((day, i) => ({ day, ret: +holdDaily[i].toFixed(4) })),
       lp_stop_tp: lpDays.map((day, i) => ({ day, ret: +exitDaily[i].toFixed(4) })),
     },
-    counts: { coin_reads: coinTrades.all.length, lp_reads: lpTrades.raw_hold.length, real_positions: real.length },
+    counts: { coin_reads: coinTrades.all.length, lp_reads: lpTrades.raw_hold.length, real_positions: real.length, harvest_positions: harvest.n },
     replay: { hold_matches_stored: matched, hold_compared: compared, mean_abs_err: compared ? absErr / compared : null },
   };
 }
@@ -419,7 +468,7 @@ export function formatPolicy(p: Policy): string {
     `BEFORE same book, stop at 75% or take profit above the open: ${formatCard(p.before.lp_stop_tp_24h)}`,
     `BEFORE hold, fees scaled to ${p.fee_haircut}x (real claims are about a tenth of the sim): ${formatCard(p.before.lp_hold_24h_haircut)}`,
     `AFTER LP (${p.after.label}): ${formatCard(p.after.lp)}`,
-    `copy-LP ${p.copy_lp?.answer ?? "no"} (${p.counts?.real_positions ?? 0} closed SOL-below positions of the ranked wallets): ${p.copy_lp?.why ?? "no file"}`,
+    `copy-LP ${p.copy_lp?.answer ?? "no"} (${p.counts?.harvest_positions ?? 0} harvest rows, ${p.counts?.real_positions ?? 0} ranked-wallet rows): ${p.copy_lp?.why ?? "no file"}`,
     `out of sample, if you bought anyway: ${p.odds.coin_if_bought ? formatCard(p.odds.coin_if_bought) : "no 24h paths"}`,
     `out of sample, if you held SOL-below to 24h anyway: ${p.odds.lp_if_held_24h ? formatCard(p.odds.lp_if_held_24h) : "no LP paths"}`,
     `out of sample, stop or take-profit: ${p.odds.lp_if_stop_tp_24h ? formatCard(p.odds.lp_if_stop_tp_24h) : "n/a"}`,
@@ -451,7 +500,7 @@ export function loadPolicy(): Policy {
     after: { label: "sit in SOL", coin: preservationCard([]), lp: preservationCard([]) },
     odds: { coin_if_bought: null, lp_if_held_24h: null, lp_if_stop_tp_24h: null },
     daily: { coin: [], lp_hold: [], lp_stop_tp: [] },
-    counts: { coin_reads: 0, lp_reads: 0, real_positions: 0 },
+    counts: { coin_reads: 0, lp_reads: 0, real_positions: 0, harvest_positions: 0 },
   };
 }
 
@@ -465,8 +514,8 @@ export function answerLines(p: Policy = loadPolicy()): string[] {
   ];
 }
 
-export function runPreserve(quantDir = process.env.QUANT_DIR ?? path.join(process.cwd(), "data", "quant"), candleDir = process.env.LP_CANDLE_DIR ?? "/tmp/lp-candles", realFile = process.env.LP_REAL ?? path.join(process.cwd(), "data", "quant", "lp-real.json")) {
-  const policy = evaluate(quantDir, candleDir, realFile);
+export function runPreserve(quantDir = process.env.QUANT_DIR ?? path.join(process.cwd(), "data", "quant"), candleDir = process.env.LP_CANDLE_DIR ?? "/tmp/lp-candles", realFile = process.env.LP_REAL ?? path.join(process.cwd(), "data", "quant", "lp-real.json"), harvestFile = process.env.LP_HARVEST ?? path.join(process.cwd(), "data", "lp", "positions_sol_only.jsonl.gz")) {
+  const policy = evaluate(quantDir, candleDir, realFile, harvestFile);
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "policy.json"), JSON.stringify(policy, null, 1));

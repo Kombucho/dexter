@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyGate, beatsBaseline, preservationCard, regimeOpen, retireAfterCalls } from "./preserve";
+import { applyGate, beatsBaseline, harvestBook, preservationCard, regimeOpen, retireAfterCalls } from "./preserve";
 
 test("sitting in SOL has no drawdown and does not count as a positive day", () => {
   const c = preservationCard([0, 0, 0, 0, 0]);
@@ -33,6 +33,19 @@ test("a positive average whose interval includes a loss is not adopted", () => {
   assert.ok((c.mean_per_deployed_day ?? 0) > 0);
   assert.ok(c.mean_ci90 && c.mean_ci90[0] <= 0);
   assert.equal(beatsBaseline(c).ok, false);
+});
+
+test("the harvest book keeps the median of a pool and drops a day with fewer than 5 pools", () => {
+  const rows = [];
+  for (let p = 0; p < 5; p++) rows.push({ opened: 1_700_000_000, pool: `p${p}`, dep_sol: 1, pnl_sol: 0.01, dep_token_share: 0 });
+  rows.push({ opened: 1_700_000_000, pool: "p0", dep_sol: 1, pnl_sol: 0.05, dep_token_share: 0 });
+  rows.push({ opened: 1_700_086_400, pool: "only", dep_sol: 1, pnl_sol: -0.5, dep_token_share: 0 });
+  rows.push({ opened: 1_700_000_000, pool: "dust", dep_sol: 0.01, pnl_sol: 10, dep_token_share: 0 });
+  const trades = harvestBook(rows);
+  assert.equal(new Set(trades.map((t) => t.day)).size, 1);
+  const p0 = trades.find((t) => t.id === "p0");
+  assert.equal(p0 && +p0.ret.toFixed(4), 0.05);
+  assert.equal(trades.some((t) => t.id === "dust"), false);
 });
 
 test("a rule retires only after 20 scored calls that do not beat SOL", () => {
