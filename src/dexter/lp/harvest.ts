@@ -101,7 +101,9 @@ async function main() {
 const REFRESH_H = Number(process.env.REFRESH_H ?? 6);
 async function refresh() {
   const t0 = Date.now();
-  const since = Math.floor(Date.now() / 1000) - 2 * 86400;
+  // SINCE=<unix> widens the window (11 Oct: PR #3 asked for every SOL-only position after the 28 Sep harvest cutoff)
+  const since = Number(process.env.SINCE ?? Math.floor(Date.now() / 1000) - 2 * 86400);
+  const daysBack = Math.ceil((Date.now() / 1000 - since) / 86400) + 1;
   const owners = new Set(existsSync(DONE) ? readFileSync(DONE, "utf8").split("\n").filter(Boolean) : []);
   const seen = new Set<string>();
   if (existsSync(OUT)) for (const l of readFileSync(OUT, "utf8").split("\n")) { const m = l.match(/"position":"(\w+)"/); if (m) seen.add(m[1]); }
@@ -121,7 +123,7 @@ async function refresh() {
   let n = 0;
   for (const o of owners) {
     try {
-      const pf = (await portfolio(o, 2, true)).filter((x) => x.tokenYMint === WSOL && x.lastClosedAt >= since);
+      const pf = (await portfolio(o, daysBack, true)).filter((x) => x.tokenYMint === WSOL && x.lastClosedAt >= since);
       const lines: string[] = [];
       for (const pp of pf) {
         const ps = await positionsPnl(pp.poolAddress, o, "closed", true).catch(() => []);
