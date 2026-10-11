@@ -50,11 +50,18 @@ export function valueAt(p0: number, p: number, side: "below" | "above") {
   return (1 - LP.ENTRY_COST) * B.reduce((a, { b, w }) => a + (p >= b ? (w / p0) * b : (w / p0) * p), 0);
 }
 
-export function simulate(path: Bar[], p0: number, tvlUsd: number, feePct: number) {
+/** hold = mark at the horizon. stop75 = exit when SOL-below value is 75% of entry. tp = exit when a candle trades above p0. stop_tp checks the stop first. */
+export type ExitMode = "hold" | "stop75" | "tp" | "stop_tp";
+
+export function simulate(path: Bar[], p0: number, tvlUsd: number, feePct: number, exit: ExitMode = "hold") {
   const fee = feePct / 100;
   const res = (side: "below" | "above") => {
     const { lo, hi } = bins(p0, side);
     let fees = 0, inRange = 0;
+    let exitPx = path[path.length - 1].c;
+    let why: "hold" | "stop" | "tp" = "hold";
+    const stopOn = side === "below" && (exit === "stop75" || exit === "stop_tp");
+    const tpOn = side === "below" && (exit === "tp" || exit === "stop_tp");
     for (const k of path) {
       if (k.h >= lo && k.l <= hi) {
         // the share of the candle's travel inside the range: a candle mostly outside earns less
@@ -63,10 +70,12 @@ export function simulate(path: Bar[], p0: number, tvlUsd: number, feePct: number
         fees += (fee * k.v * frac) / Math.max(tvlUsd, 1);
         inRange += frac;
       }
+      // stop uses the close. Take-profit uses the high, and loses to the stop on the same candle.
+      if (stopOn && valueAt(p0, k.c, side) <= 0.75) { exitPx = k.c; why = "stop"; break; }
+      if (tpOn && k.h > p0) { exitPx = k.c; why = "tp"; break; }
     }
-    const end = path[path.length - 1].c;
-    const pos = valueAt(p0, end, side);
-    return { pnl: +(pos + fees - 1).toFixed(4), position: +(pos - 1).toFixed(4), fees: +fees.toFixed(4), in_range_share: +(inRange / path.length).toFixed(2) };
+    const pos = valueAt(p0, exitPx, side);
+    return { pnl: +(pos + fees - 1).toFixed(4), position: +(pos - 1).toFixed(4), fees: +fees.toFixed(4), in_range_share: +(inRange / path.length).toFixed(2), exit: why };
   };
   const end = path[path.length - 1].c;
   return { sol_below: res("below"), token_above: res("above"), hold: +((1 - LP.ENTRY_COST) * (end / p0) - 1).toFixed(4), end_ratio: +(end / p0).toFixed(3), low_ratio: +(Math.min(...path.map((k) => k.l)) / p0).toFixed(3), high_ratio: +(Math.max(...path.map((k) => k.h)) / p0).toFixed(3) };

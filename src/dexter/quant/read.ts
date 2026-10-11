@@ -911,8 +911,11 @@ async function lookout() {
     return lookoutFromSweep(a.filter((r) => r.kind === "screen"), a);
   }
   if (!L.length) return console.log("lookout: empty (a full sweep fills it, or npm run quant -- lookout add <mint> [why])");
+  const { loadPolicy, answerLines } = await import("./preserve");
+  const policy = loadPolicy();
+  for (const line of answerLines(policy)) console.log(line);
   const bt = await bundleTokens(L.map((l) => l.mint)).catch(() => new Map());
-  console.log(`lookout: ${L.length} coins · LP = SOL-only below the price; coin = worth buying now. Your final check decides.\n`);
+  console.log(`\nlookout: ${L.length} coins. The book above is the yes/no. The filters below are the old screen, kept as a dossier. A filter yes is logged as a skip until the book adopts it.\n`);
   const yes: string[] = [];
   for (const l of L) {
     const now = Math.floor(Date.now() / 1000), live = await dexPair(l.mint);
@@ -937,15 +940,19 @@ async function lookout() {
     const swing6 = cs.length >= 6 ? Math.max(...cs.slice(-6).map((c) => c.h)) / Math.min(...cs.slice(-6).map((c) => c.l)) - 1 : 9;
     const lpNo = [!stable ? sh.state : null, !bundlesOut ? "bundles not out" : null, cashout > 50 ? "dev cashing out" : null, !pool ? "no SOL Meteora pool" : pool.tvl < LOOK.lpMinTvlUsd ? `pool TVL $${Math.round(pool.tvl / 1e3)}k` : null, swing6 > LOOK.lpMaxSwing6h ? `6h swing ${Math.round(swing6 * 100)}%` : null].filter(Boolean) as string[];
     const since = l.added_price ? Number(live.priceUsd) / l.added_price - 1 : null;
-    console.log(`${tag.padEnd(22)} LP ${lpNo.length ? "no " : "YES"} · coin ${coinNo.length ? "no " : "YES"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · drop risk ${p === null ? "-" : Math.round(p * 100) + "%"}`);
+    const bookCoin = policy.coin.answer === "yes" && !coinNo.length;
+    const bookLp = policy.lp.answer === "yes" && !lpNo.length;
+    console.log(`${tag.padEnd(22)} LP ${bookLp ? "YES" : "no "} · coin ${bookCoin ? "YES" : "no "} · filters ${lpNo.length ? "LP no" : "LP would-yes"} / ${coinNo.length ? "coin no" : "coin would-yes"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · drop risk ${p === null ? "-" : Math.round(p * 100) + "%"}`);
     const reasons = [...new Set([...coinNo, ...lpNo.filter((r) => !coinNo.some((c) => c.startsWith(r.split(" (")[0].slice(0, 12))))])];
     if (pool && !lpNo.length) console.log(`${"".padEnd(22)} pool ${pool.address} (${pool.name}, TVL $${Math.round(pool.tvl / 1e3)}k, fee ${pool.pool_config.base_fee_pct}%)`);
     if (reasons.length) console.log(`${"".padEnd(22)} why not: ${reasons.join("; ")}`);
     console.log(`${"".padEnd(22)} ${l.mint} · on the list since ${new Date(l.added_at * 1000).toISOString().slice(5, 16)}: ${l.reason}`);
-    if (!coinNo.length) { yes.push(`${tag} coin`); await logCall(l.mint, "buy", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
-    if (!lpNo.length) { yes.push(`${tag} LP`); await logCall(l.mint, "sol_below", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
+    if (!coinNo.length && bookCoin) { yes.push(`${tag} coin`); await logCall(l.mint, "buy", "weak", "claude", "rule:legacy-lookout").catch(() => null); }
+    else if (!coinNo.length) await logCall(l.mint, "skip", "weak", "claude", "rule:legacy-lookout shadow: filters would buy, book says sit in SOL").catch(() => null);
+    if (!lpNo.length && bookLp) { yes.push(`${tag} LP`); await logCall(l.mint, "sol_below", "weak", "claude", "rule:legacy-sol-below").catch(() => null); }
+    else if (!lpNo.length) await logCall(l.mint, "skip", "weak", "claude", "rule:legacy-sol-below shadow: filters would LP, book says sit in SOL").catch(() => null);
   }
-  console.log(`\n${yes.length ? `yes: ${yes.join(", ")} (logged to the calls ledger, scored at 6h / 24h / 72h)` : "no yes today: nothing on the list has dumped, found a floor and lost its bundles yet"}`);
+  console.log(`\n${yes.length ? `yes: ${yes.join(", ")} (logged, scored at 6h / 24h / 72h)` : "no yes today. The book sits in SOL unless a rule has cleared the bound and the week is not a loss."}`);
 }
 
 // ---------- walk-forward backtest (11 Oct) ----------
@@ -1263,6 +1270,8 @@ async function main() {
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
     const lp = await bestPool(arg);
     if (lp) out.push(await lpRead(lp));
+    const { answerLines } = await import("./preserve");
+    for (const line of answerLines()) console.log(line);
     await logCall(arg, "asked", "-", "pedro", "coin read").catch(() => null); // every coin Pedro asks about, followed for 72h
   } else if (cmd === "sweep") out = await sweep();
   else if (cmd === "score") return score();
@@ -1273,12 +1282,13 @@ async function main() {
   else if (cmd === "backtest") return walkForward();
   else if (cmd === "lookout") return lookout();
   else if (cmd === "training") { const { buildTraining } = await import("./training"); return buildTraining(); }
+  else if (cmd === "preserve") { const { runPreserve } = await import("./preserve"); return runPreserve(); }
   else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
   else if (cmd === "lpsim") { const { lpBacktest, lpReport } = await import("./lpsim"); return lpReport((await lpBacktest()) as never); }
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | training | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | training | preserve | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);

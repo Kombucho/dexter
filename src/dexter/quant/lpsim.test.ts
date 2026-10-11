@@ -24,6 +24,17 @@ test("token-above sells into the rise: capped gain at the top, plain holding bel
   assert.equal(+valueAt(1, 0.5, "above").toFixed(4), +((1 - LP.ENTRY_COST) * 0.5).toFixed(4)); // fell: just holding
 });
 
+test("a stop at 75% exits before the later crash, and a take-profit above the open loses to that stop on the same candle", () => {
+  const crash = simulate([{ t: 1, h: 1, l: 0.2, c: 0.2, v: 0 }], 1, 10_000, 1, "stop75");
+  assert.equal(crash.sol_below.exit, "stop");
+  assert.ok(crash.sol_below.position <= -0.25);
+  const both = simulate([{ t: 1, h: 1.2, l: 0.2, c: 0.2, v: 0 }], 1, 10_000, 1, "stop_tp");
+  assert.equal(both.sol_below.exit, "stop");
+  const tp = simulate([{ t: 1, h: 1.05, l: 0.99, c: 1.02, v: 0 }, { t: 2, h: 0.2, l: 0.2, c: 0.2, v: 0 }], 1, 10_000, 1, "tp");
+  assert.equal(tp.sol_below.exit, "tp");
+  assert.equal(tp.sol_below.position, 0);
+});
+
 test("fees only while the price trades inside the range", () => {
   const s = simulate([bar(3, 1e6), bar(3, 1e6)], 1, 10_000, 1); // gapped far above both ranges? token-above range ends at 2
   assert.equal(s.sol_below.fees, 0);
