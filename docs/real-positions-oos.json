@@ -1,0 +1,284 @@
+{
+ "meta": {
+  "n": 142677,
+  "rows": 383435
+ },
+ "days": [
+  "2024-04-28",
+  "2026-09-28",
+  539
+ ],
+ "later": [
+  {
+   "name": "h1",
+   "n_days": 216,
+   "card": {
+    "days": 216,
+    "deployed_days": 216,
+    "positive_day_share": 0.8055555555555556,
+    "max_drawdown": -0.047334897272309995,
+    "worst_decile": -0.0014021613477400124,
+    "mean_per_deployed_day": 0.0006481635771601845,
+    "positive_deployed_share": 0.8055555555555556,
+    "compounded": 0.14780847420821175
+   },
+   "mean_ci90": [
+    0.00022317754857661788,
+    0.0011553283480830972
+   ],
+   "cost_take": 0.001973304498183281,
+   "cost_sit": 0.0013059317432212781,
+   "passes": false,
+   "why": "cost versus sitting is inside the noise"
+  },
+  {
+   "name": "h1_narrow",
+   "n_days": 170,
+   "card": {
+    "days": 170,
+    "deployed_days": 168,
+    "positive_day_share": 0.6705882352941176,
+    "max_drawdown": -0.08242830523549693,
+    "worst_decile": -0.004697629691286303,
+    "mean_per_deployed_day": 0.0005118040017494538,
+    "positive_deployed_share": 0.6785714285714286,
+    "compounded": 0.08431847268999837
+   },
+   "mean_ci90": [
+    -0.0004638549250613476,
+    0.0014670942571440562
+   ],
+   "cost_take": 0.00477009012045166,
+   "cost_sit": 0.0020958128183500148,
+   "passes": false,
+   "why": "90% interval of the mean includes a loss or zero"
+  },
+  {
+   "name": "h1_wide",
+   "n_days": 192,
+   "card": {
+    "days": 192,
+    "deployed_days": 187,
+    "positive_day_share": 0.8020833333333334,
+    "max_drawdown": -0.07539473724856605,
+    "worst_decile": -2.238576607801946e-06,
+    "mean_per_deployed_day": 0.00028119231803241403,
+    "positive_deployed_share": 0.8235294117647058,
+    "compounded": 0.051776599651447874
+   },
+   "mean_ci90": [
+    -0.00030534277563477435,
+    0.00080962705029986
+   ],
+   "cost_take": 0.0022198592685763944,
+   "cost_sit": 0.0010138226909424503,
+   "passes": false,
+   "why": "90% interval of the mean includes a loss or zero"
+  },
+  {
+   "name": "longer",
+   "n_days": 216,
+   "card": {
+    "days": 216,
+    "deployed_days": 216,
+    "positive_day_share": 0.8611111111111112,
+    "max_drawdown": -0.03090082447567144,
+    "worst_decile": -0.002038482136656671,
+    "mean_per_deployed_day": 0.005277368860505151,
+    "positive_deployed_share": 0.8611111111111112,
+    "compounded": 2.0689614903450444
+   },
+   "mean_ci90": [
+    0.003902212112586414,
+    0.006814854305512242
+   ],
+   "cost_take": 0.0023309203071468364,
+   "cost_sit": 0.006054342296220762,
+   "passes": true,
+   "why": "clears the bar"
+  },
+  {
+   "name": "past_24h",
+   "n_days": 215,
+   "card": {
+    "days": 215,
+    "deployed_days": 215,
+    "positive_day_share": 0.8558139534883721,
+    "max_drawdown": -0.0566097114274291,
+    "worst_decile": -0.002665465997865089,
+    "mean_per_deployed_day": 0.024228772555827754,
+    "positive_deployed_share": 0.8558139534883721,
+    "compounded": 145.33732492331572
+   },
+   "mean_ci90": [
+    0.019700369294619196,
+    0.028715458203297333
+   ],
+   "cost_take": 0.0058332436967863015,
+   "cost_sit": 0.026173187121423185,
+   "passes": true,
+   "why": "clears the bar"
+  }
+ ],
+ "earlier": [
+  {
+   "name": "h1",
+   "n_days": 216,
+   "card": {
+    "days": 216,
+    "deployed_days": 214,
+    "positive_day_share": 0.7777777777777778,
+    "max_drawdown": -0.03689486715354895,
+    "worst_decile": -0.0005741880731923947,
+    "mean_per_deployed_day": 0.0014953420576652512,
+    "positive_deployed_share": 0.7850467289719626,
+    "compounded": 0.3499073222683391
+   },
+   "mean_ci90": [
+    0.00030405180730449095,
+    0.003519718000646228
+   ],
+   "cost_take": 0.0011788579673102646,
+   "cost_sit": 0.0018744489536421432,
+   "passes": false,
+   "why": "cost versus sitting is inside the noise"
+  },
+  {
+   "name": "h1_narrow",
+   "n_days": 105,
+   "card": {
+    "days": 105,
+    "deployed_days": 103,
+    "positive_day_share": 0.5523809523809524,
+    "max_drawdown": -0.05903481915522146,
+    "worst_decile": -0.0033172313536705346,
+    "mean_per_deployed_day": 5.970658089838267e-05,
+    "positive_deployed_share": 0.5631067961165048,
+    "compounded": 0.0037521517307779195
+   },
+   "mean_ci90": [
+    -0.0009893802772044894,
+    0.0012436805128439384
+   ],
+   "cost_take": 0.00391549964422402,
+   "cost_sit": 0.001363735860765468,
+   "passes": false,
+   "why": "90% interval of the mean includes a loss or zero"
+  },
+  {
+   "name": "h1_wide",
+   "n_days": 68,
+   "card": {
+    "days": 68,
+    "deployed_days": 66,
+    "positive_day_share": 0.7941176470588235,
+    "max_drawdown": -0.012688612482244066,
+    "worst_decile": -1.735011534450989e-07,
+    "mean_per_deployed_day": 0.00429997462567649,
+    "positive_deployed_share": 0.8181818181818182,
+    "compounded": 0.29944388775984954
+   },
+   "mean_ci90": [
+    -0.0001022128653904714,
+    0.010376388587018911
+   ],
+   "cost_take": 0.0005636323988436798,
+   "cost_sit": 0.004361382250026057,
+   "passes": false,
+   "why": "90% interval of the mean includes a loss or zero"
+  },
+  {
+   "name": "longer",
+   "n_days": 279,
+   "card": {
+    "days": 279,
+    "deployed_days": 278,
+    "positive_day_share": 0.8745519713261649,
+    "max_drawdown": -0.05474972078675999,
+    "worst_decile": -0.0011299819486441434,
+    "mean_per_deployed_day": 0.00520022751190691,
+    "positive_deployed_share": 0.8776978417266187,
+    "compounded": 3.0914929947089362
+   },
+   "mean_ci90": [
+    0.0037248529491378524,
+    0.006855988120749239
+   ],
+   "cost_take": 0.002474688897337995,
+   "cost_sit": 0.006006485002733171,
+   "passes": true,
+   "why": "clears the bar"
+  },
+  {
+   "name": "past_24h",
+   "n_days": 285,
+   "card": {
+    "days": 285,
+    "deployed_days": 283,
+    "positive_day_share": 0.775438596491228,
+    "max_drawdown": -0.8083616009617408,
+    "worst_decile": -0.05358013790333304,
+    "mean_per_deployed_day": 0.03357231791975628,
+    "positive_deployed_share": 0.7809187279151943,
+    "compounded": 462.5472882916564
+   },
+   "mean_ci90": [
+    0.018226611837221518,
+    0.050842414218536164
+   ],
+   "cost_take": 0.05711677903198291,
+   "cost_sit": 0.05237564905027862,
+   "passes": false,
+   "why": "drawdown past 10%"
+  }
+ ],
+ "selector_counts": {
+  "longer": 434,
+  "h1_wide": 45
+ },
+ "selector_later": {
+  "name": "selector, later scored days",
+  "n_days": 192,
+  "card": {
+   "days": 192,
+   "deployed_days": 192,
+   "positive_day_share": 0.859375,
+   "max_drawdown": -0.03090082447567155,
+   "worst_decile": -0.002038482136656671,
+   "mean_per_deployed_day": 0.00506055641680424,
+   "positive_deployed_share": 0.859375,
+   "compounded": 1.614588496368453
+  },
+  "mean_ci90": [
+   0.003968696586126355,
+   0.0062081774470882055
+  ],
+  "cost_take": 0.002162602608154257,
+  "cost_sit": 0.005781423952855659,
+  "passes": true,
+  "why": "clears the bar"
+ },
+ "selector_earlier": {
+  "name": "selector, earlier scored days",
+  "n_days": 287,
+  "card": {
+   "days": 287,
+   "deployed_days": 248,
+   "positive_day_share": 0.7526132404181185,
+   "max_drawdown": -0.05474972078675999,
+   "worst_decile": -0.0011299819486441434,
+   "mean_per_deployed_day": 0.0029896439665230436,
+   "positive_deployed_share": 0.8709677419354839,
+   "compounded": 1.0707043189540233
+  },
+  "mean_ci90": [
+   0.00198029374273089,
+   0.004076839771201075
+  ],
+  "cost_take": 0.0023826730552486027,
+  "cost_sit": 0.0033776100789192722,
+  "passes": false,
+  "why": "cost versus sitting is inside the noise"
+ },
+ "proposed": []
+}

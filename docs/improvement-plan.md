@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### 2026-10-11, real closed positions
+
+Status. Done: the age card, Jev off the vote, the walk-forward on the candle sim, the five queued tests, and the selector. All of them sit in SOL. Running, on the data agent's machine, not here: harvest-window hourly fees and volume, SOL-only positions closed after 2026-09-28, the rest of the 1-minute candles, and the forward TVL log. Next, when those files land: the capture multiple, and whether a consistent wallet was actually in the pool at a read.
+
+The 383,435 closed SOL-only positions (`a4b5b97`) are scored in `docs/real-positions-oos.md`. A 1-hour close is a hold of 0.5h to 1.5h. On the later 216 days that book is +0.06% per pool-weighted day, the 90% interval is +0.02% to +0.12%, and the cost versus sitting is inside the noise. Narrow (≤40 bins) and wide (≥80 bins) 1-hour closes do not clear the interval. Holds of 6–24h and holds past 24h look greener on the later days, and the selector sits on 6–24h for 434 of 479 scored days because that train record clears the numeric bar. The hold is known at the close, not at the open, a position still open on 2026-09-28 is missing, and the earlier path of holds past 24h drew down 81%. Nothing is proposed.
+
 ### 2026-10-11, strategy selector
 
 The menu is in `src/dexter/quant/selector.ts`. For each read the capital choice is sit in SOL, 1h SOL-below Bid-Ask, 1h SOL-below Spot, or a 6h Bid-Ask offered only when the coin is at least 48h old and the prior 6h return is inside ±20%. Watch and avoid deploy nothing, so a tie with SOL stays in SOL. An arm is eligible only from earlier days, and only if the mean is above 0, the 90% interval is above 0, drawdown is inside 10%, the worst decile is inside 5%, and at least half the days are positive.
