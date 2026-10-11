@@ -127,10 +127,10 @@ def fmt_pct(x: float) -> str:
     return f"{x * 100:+.2f}%"
 
 
-def bin_book(p0: float):
+def bin_book(p0: float, shape: str = "bid_ask"):
     lo, hi = p0 * (1 - BELOW), p0
     edges = [lo * (hi / lo) ** (i / BINS) for i in range(BINS + 1)]
-    raw = [(BINS - i) for i in range(BINS)]
+    raw = [(BINS - i) if shape == "bid_ask" else 1.0 for i in range(BINS)]
     tw = float(sum(raw))
     centers = []
     weights = []
@@ -160,9 +160,9 @@ def fee_parts(edges, weights, candle, fee: float, tvl: float) -> tuple[float, fl
     return active, old
 
 
-def simulate(path: list[dict], p0: float, tvl: float, fee_pct: float, horizon_s: int, t0: int, mode: str):
+def simulate(path: list[dict], p0: float, tvl: float, fee_pct: float, horizon_s: int, t0: int, mode: str, shape: str = "bid_ask"):
     fee = fee_pct / 100.0
-    lo, hi, edges, bins = bin_book(p0)
+    lo, hi, edges, bins = bin_book(p0, shape)
     weights = [w for _, w in bins]
     window = [k for k in path if t0 <= k["t"] < t0 + horizon_s]
     if len(window) < 6 or window[-1]["t"] < t0 + horizon_s - 900:

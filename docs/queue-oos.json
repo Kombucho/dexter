@@ -1,0 +1,470 @@
+{
+ "presence": {
+  "reads": 228,
+  "first_read": "2026-10-02 12:12 UTC",
+  "last_harvest_close": "2026-09-28 15:13 UTC",
+  "positions_opened_before_first_read": 383435,
+  "positions_still_open_at_first_read": 0,
+  "passes": false,
+  "why": "no harvested position was still open at the first LP read, so presence is zero on every read"
+ },
+ "fee_burst": {
+  "name": "fee burst \u2192 1h hold",
+  "n": 228,
+  "scored": 139,
+  "yes_share": 0.0,
+  "days": [
+   "2026-10-04",
+   "2026-10-05",
+   "2026-10-06",
+   "2026-10-09",
+   "2026-10-10"
+  ],
+  "daily": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "card": {
+   "days": 5,
+   "deployed_days": 0,
+   "positive_day_share": 0.0,
+   "max_drawdown": 0.0,
+   "worst_decile": 0.0,
+   "mean_per_deployed_day": 0.0,
+   "positive_deployed_share": 0.0,
+   "compounded": 0.0
+  },
+  "mean_ci90": [
+   0.0,
+   0.0
+  ],
+  "cost_take": 2.0574236342895494e-05,
+  "cost_sit": 2.0574236342895494e-05,
+  "passes": false,
+  "why": "deployed on 0 days"
+ },
+ "fee_burst_corr": {
+  "later_reads": 77,
+  "vol10_vs_next_hour_fees": 0.008763346872509256,
+  "fee24_vs_next_hour_fees": 0.46768791003684335
+ },
+ "shapes_later": [
+  {
+   "name": "no LP",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 0,
+    "positive_day_share": 0.0,
+    "max_drawdown": 0.0,
+    "worst_decile": 0.0,
+    "mean_per_deployed_day": 0.0,
+    "positive_deployed_share": 0.0,
+    "compounded": 0.0
+   },
+   "mean_ci90": [
+    0.0,
+    0.0
+   ],
+   "cost_take": 0.0,
+   "cost_sit": 0.0,
+   "cost_gap_ci90": [
+    0.0,
+    0.0
+   ],
+   "passes": false,
+   "why": "sitting out is the default"
+  },
+  {
+   "name": "Bid-Ask 1h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    2.9e-05,
+    -0.000109,
+    -0.0009
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "max_drawdown": -0.0010089690727561607,
+    "worst_decile": -0.0009004495206285595,
+    "mean_per_deployed_day": -0.00032666241326869506,
+    "positive_deployed_share": 0.3333333333333333,
+    "compounded": -0.0009799187758141592
+   },
+   "mean_ci90": [
+    -0.0006365054659438002,
+    -1.6819360593589872e-05
+   ],
+   "cost_take": 0.0010495847709068582,
+   "cost_sit": 2.319917703359096e-05,
+   "cost_gap_ci90": [
+    -0.0019108037581112437,
+    -0.0001419674296352909
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "Spot 1h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.000222,
+    -0.000977,
+    -0.003525
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.004718736637839838,
+    "worst_decile": -0.003524753512718489,
+    "mean_per_deployed_day": -0.0015743922287935247,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.004718736637839838
+   },
+   "mean_ci90": [
+    -0.0026753542428941787,
+    -0.00047343021469287025
+   ],
+   "cost_take": 0.0049782106012937095,
+   "cost_sit": 8.50113049710454e-05,
+   "cost_gap_ci90": [
+    -0.00804021075886068,
+    -0.0017461878337846504
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  }
+ ],
+ "shapes_earlier": [
+  {
+   "name": "Bid-Ask 1h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.002042,
+    -0.00159,
+    -0.000244,
+    -0.000975
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.004842653124149776,
+    "worst_decile": -0.0020418666236813638,
+    "mean_per_deployed_day": -0.001212639653545965,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.004842653124149776
+   },
+   "mean_ci90": [
+    -0.0017029569008027226,
+    -0.0006093524986629938
+   ],
+   "cost_take": 0.0036768509043089517,
+   "cost_sit": 1.2977314557018956e-05,
+   "cost_gap_ci90": [
+    -0.0051311035566911495,
+    -0.0018397923203507583
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "Spot 1h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.008773,
+    -0.006704,
+    -0.002039,
+    -0.005707
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.023033454807277254,
+    "worst_decile": -0.00877346246988116,
+    "mean_per_deployed_day": -0.005805788687670613,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.023033454807277254
+   },
+   "mean_ci90": [
+    -0.00748951032873699,
+    -0.0038726265246090187
+   ],
+   "cost_take": 0.017552928590908224,
+   "cost_sit": 4.5187509298794184e-05,
+   "cost_gap_ci90": [
+    -0.022578355526508533,
+    -0.01169684234099631
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  }
+ ],
+ "funder": [
+  {
+   "name": "h6 age only, coins with a funder cluster field",
+   "n": 87,
+   "scored": 59,
+   "yes_share": 0.06779661016949153,
+   "days": [
+    "2026-10-04",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.0413,
+    0.0,
+    -0.1052,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 5,
+    "deployed_days": 2,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.14215524000000002,
+    "worst_decile": -0.1052,
+    "mean_per_deployed_day": -0.07325,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.14215524000000002
+   },
+   "mean_ci90": [
+    -0.1052,
+    -0.041299999999999996
+   ],
+   "cost_take": 0.21230944444444444,
+   "cost_sit": 0.12308944444444445,
+   "passes": false,
+   "why": "deployed on 2 days"
+  },
+  {
+   "name": "h6 age + shared-funder supply",
+   "n": 87,
+   "scored": 59,
+   "yes_share": 0.05084745762711865,
+   "days": [
+    "2026-10-04",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.0413,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 5,
+    "deployed_days": 1,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.0413,
+    "worst_decile": -0.041299999999999996,
+    "mean_per_deployed_day": -0.041299999999999996,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.0413
+   },
+   "mean_ci90": [
+    -0.041299999999999996,
+    -0.041299999999999996
+   ],
+   "cost_take": 0.14918944444444446,
+   "cost_sit": 0.12308944444444445,
+   "passes": false,
+   "why": "deployed on 1 days"
+  },
+  {
+   "name": "h24 age only, coins with a funder cluster field",
+   "n": 87,
+   "scored": 59,
+   "yes_share": 0.01694915254237288,
+   "days": [
+    "2026-10-04",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0,
+    -0.002,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 5,
+    "deployed_days": 1,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.0020000000000000018,
+    "worst_decile": -0.002,
+    "mean_per_deployed_day": -0.002,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.0020000000000000018
+   },
+   "mean_ci90": [
+    -0.002,
+    -0.002
+   ],
+   "cost_take": 0.2716044444444444,
+   "cost_sit": 0.2704044444444444,
+   "passes": false,
+   "why": "deployed on 1 days"
+  },
+  {
+   "name": "h24 age + shared-funder supply",
+   "n": 87,
+   "scored": 59,
+   "yes_share": 0.01694915254237288,
+   "days": [
+    "2026-10-04",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0,
+    0.0,
+    -0.1294,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 5,
+    "deployed_days": 1,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.12939999999999996,
+    "worst_decile": -0.12940000000000002,
+    "mean_per_deployed_day": -0.12940000000000002,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.12939999999999996
+   },
+   "mean_ci90": [
+    -0.12940000000000002,
+    -0.12940000000000002
+   ],
+   "cost_take": 0.3480444444444444,
+   "cost_sit": 0.2704044444444444,
+   "passes": false,
+   "why": "deployed on 1 days"
+  }
+ ],
+ "meta": [
+  {
+   "name": "h6 meta-label age>=72 then top10+flow",
+   "n": 142,
+   "scored": 114,
+   "yes_share": 0.07017543859649122,
+   "days": [
+    "2026-10-04",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0033,
+    -0.01225,
+    0.0,
+    0.0,
+    0.0022
+   ],
+   "card": {
+    "days": 5,
+    "deployed_days": 3,
+    "positive_day_share": 0.4,
+    "max_drawdown": -0.012249999999999983,
+    "worst_decile": -0.01225,
+    "mean_per_deployed_day": -0.00225,
+    "positive_deployed_share": 0.6666666666666666,
+    "compounded": -0.006810203934999981
+   },
+   "mean_ci90": [
+    -0.0074333333333333335,
+    0.0029333333333333334
+   ],
+   "cost_take": 0.13634224891774893,
+   "cost_sit": 0.12916724891774892,
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "h24 meta-label age>=72 then top10+flow",
+   "n": 141,
+   "scored": 113,
+   "yes_share": 0.061946902654867256,
+   "days": [
+    "2026-10-04",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0086,
+    -0.040063,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 5,
+    "deployed_days": 2,
+    "positive_day_share": 0.2,
+    "max_drawdown": -0.0400625,
+    "worst_decile": -0.0400625,
+    "mean_per_deployed_day": -0.015731250000000002,
+    "positive_deployed_share": 0.5,
+    "compounded": -0.031807037500000024
+   },
+   "mean_ci90": [
+    -0.0400625,
+    0.0086
+   ],
+   "cost_take": 0.28967223484848487,
+   "cost_sit": 0.2665172348484849,
+   "passes": false,
+   "why": "deployed on 2 days"
+  }
+ ],
+ "proposed": []
+}

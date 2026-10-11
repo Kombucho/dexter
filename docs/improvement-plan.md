@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### 2026-10-11, the five queued tests
+
+Nothing proposed. The default stays sit in SOL. Detail is in `docs/queue-oos.md`.
+
+- **Consistent LP wallets.** The harvest's last close is 2026-09-28 15:13 UTC. The first LP read is 2026-10-02 12:12 UTC. All 383,435 positions were already closed, so presence at the read is zero on every pool. The live open-portfolio call is who is in the pool now, and it was not used to explain those reads. This waits on the post-28-Sep harvest already running: a position open across the read is the flag.
+- **Fee burst.** Prior 10-minute volume and 24h fee/TVL, fit only on earlier days, deciding a 1h Bid-Ask hold. The fit sat out on all 5 scored days. On the later reads, 24h fee/TVL correlates +0.47 with the next hour's active-bin fees, and the 10-minute volume correlates +0.01. The fee ranks the fee. It does not pay for the inventory, so the book does not beat sitting.
+- **Spot versus Bid-Ask, 1h, active-bin fees.** Later days: Bid-Ask −0.03%/day (90% −0.06% to −0.00%), Spot −0.16%/day (90% −0.27% to −0.05%). Earlier days are red for both, and Spot is the larger loss.
+- **Shared-funder supply.** The MELT half this snapshot stores, summed on the earliest spot read that has holder groups (106 coins), added to age. At 6h and at 24h the add-on does not beat age and does not beat sitting. Jito bundle ids are not on the reads, so that half was not fit. The pre-migration tape is not something to stand up for this sample.
+- **Meta-label.** Primary is age at least 72h. Secondary is top-10 and 1h net flow, fit only on earlier coins the primary would have taken. 6h mean −0.22%/day, interval crosses zero, cost above sitting. 24h mean −1.57%/day on two deployed days.
+
 ### 2026-10-11, walk-forward before any default change
 
 Nothing proposed. The printed decision stays sit in SOL. Detail is in `docs/walkforward-oos.md`.
