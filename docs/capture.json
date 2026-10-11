@@ -1,0 +1,68 @@
+{
+ "positions": 378683,
+ "pools": 1781,
+ "min_deposit_sol": 0.05,
+ "capture_multiple": null,
+ "capture_multiple_why": "historical pool TVL is not in this file and is not on the Meteora data API; today's TVL is not a denominator",
+ "adopted": false,
+ "by_hold": {
+  "<6h": {
+   "positions": 291555,
+   "pools": 1603,
+   "median_fee_per_deposit": 0.00023410056100716108,
+   "median_pnl_per_deposit": 5.2605764766428654e-05,
+   "pool_median_fee_per_deposit": 0.002622189656755173,
+   "pool_median_pnl_per_deposit": 0.0002810699602147187
+  },
+  "6-24h": {
+   "positions": 58743,
+   "pools": 923,
+   "median_fee_per_deposit": 0.010493940151076927,
+   "median_pnl_per_deposit": 0.0041546768500106655,
+   "pool_median_fee_per_deposit": 0.02801165992013318,
+   "pool_median_pnl_per_deposit": 0.005982738396369131
+  },
+  ">24h": {
+   "positions": 28385,
+   "pools": 867,
+   "median_fee_per_deposit": 0.02257386323936748,
+   "median_pnl_per_deposit": 0.007895564582171846,
+   "pool_median_fee_per_deposit": 0.05798798922822896,
+   "pool_median_pnl_per_deposit": 0.008044451798326734
+  }
+ },
+ "later_40pct_by_open_time": {
+  "positions": 151475,
+  "pools": 838,
+  "median_fee_per_deposit": 0.0008323490714642068,
+  "median_pnl_per_deposit": 0.0002035772064324675,
+  "pool_median_fee_per_deposit": 0.002413813025362482,
+  "pool_median_pnl_per_deposit": 0.00022735499491852385
+ },
+ "by_width": {
+  "under_40_bins": {
+   "positions": 54632,
+   "pools": 958,
+   "median_fee_per_deposit": 0.0013271474069206032,
+   "median_pnl_per_deposit": 0.00012181282270462577,
+   "pool_median_fee_per_deposit": 0.009060298791902548,
+   "pool_median_pnl_per_deposit": 0.00037736219335532487
+  },
+  "40_to_80_bins": {
+   "positions": 185435,
+   "pools": 1523,
+   "median_fee_per_deposit": 0.0006936517465812227,
+   "median_pnl_per_deposit": 0.00017516024448340024,
+   "pool_median_fee_per_deposit": 0.010060794148785085,
+   "pool_median_pnl_per_deposit": 0.0011099768581353758
+  },
+  "over_80_bins": {
+   "positions": 138616,
+   "pools": 1066,
+   "median_fee_per_deposit": 0.0007464254596907722,
+   "median_pnl_per_deposit": 0.0003179848156035141,
+   "pool_median_fee_per_deposit": 0.005286385718764536,
+   "pool_median_pnl_per_deposit": 0.0007658860243822383
+  }
+ }
+}
