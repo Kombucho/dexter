@@ -1,0 +1,604 @@
+[
+ {
+  "kind": "spot",
+  "dossier": {
+   "symbol": "HIGGS",
+   "mint": "DoVAVzViX8Bjy3r15nwikSaSbzE6dV4ovd28aWpJpump",
+   "read_at": 1791183602,
+   "pair": "BFrSZakeqNzVtM3EFhroo4eRhagmmWN8BRntiQKFH6Ru",
+   "pair_source": "dexscreener",
+   "mcap_usd": 1269153,
+   "liquidity_usd": 137718.04,
+   "price_usd": 0.001298,
+   "price_change": {
+    "m5": 1.86,
+    "h1": -22.43,
+    "h6": -12.7,
+    "h24": 2497
+   },
+   "age_hours": 18.56,
+   "age_days": 0.77,
+   "ath_mcap": 5887730.978324526,
+   "holders": 9617,
+   "money_all_trades": {
+    "1m": {
+     "buy_usd": 1159,
+     "sell_usd": 340,
+     "buys": 10,
+     "sells": 9,
+     "avg_trade_usd": 78.9
+    },
+    "5m": {
+     "buy_usd": 3688,
+     "sell_usd": 3290,
+     "buys": 36,
+     "sells": 61,
+     "avg_trade_usd": 71.9
+    },
+    "1h": {
+     "buy_usd": 128980,
+     "sell_usd": 156950,
+     "buys": 1254,
+     "sells": 1187,
+     "avg_trade_usd": 117.1
+    },
+    "6h": {
+     "buy_usd": 946859,
+     "sell_usd": 963634,
+     "buys": 9168,
+     "sells": 7561,
+     "avg_trade_usd": 114.2
+    },
+    "24h": {
+     "buy_usd": 12077250,
+     "sell_usd": 12258937,
+     "buys": 110107,
+     "sells": 97255,
+     "avg_trade_usd": 117.4
+    }
+   },
+   "dev": {
+    "status": "creator_hold",
+    "balance": 9284300.113788832,
+    "launches": 3,
+    "tokens_sharing_its_x_account": 220,
+    "x_renames": 0,
+    "funded_minutes_before_launch": 2447
+   },
+   "main_pool": {
+    "migrated": true,
+    "migrated_minutes_ago": 1104,
+    "exchange": "pump_amm",
+    "address": "BFrSZakeqNzVtM3EFhroo4eRhagmmWN8BRntiQKFH6Ru",
+    "liquidity_usd": 136347,
+    "locked_ratio": 0,
+    "base_reserve": 53599321.816027,
+    "quote_reserve_usd": 68179,
+    "supply": 977294748.819877
+   },
+   "holders_structure": {
+    "gmgn_top10_rate": 0.1416,
+    "gmgn_rat_trader_pct": 0,
+    "gmgn_bundler_pct": 0,
+    "gmgn_entrapment_pct": 0.1459,
+    "gmgn_bot_degen_rate": 0.5358,
+    "gmgn_fresh_wallet_rate": 0.1364,
+    "gmgn_sniper_hold_rate": 0.0094799711,
+    "gmgn_dev_team_hold_rate": 0.0094799711,
+    "gmgn_creator_hold_rate": 0.0095,
+    "gmgn_creator_launches": 5,
+    "gmgn_holders": 9617,
+    "gmgn_smart_wallets": 154,
+    "gmgn_kol_wallets": 9,
+    "gmgn_sniper_wallets": 0,
+    "gmgn_rat_trader_wallets": 7,
+    "gmgn_whale_wallets": 6,
+    "gmgn_bundler_wallets": 1000,
+    "gmgn_dexscreener_boost_fee": 0,
+    "gmgn_cto": false,
+    "gmgn_twitter_renames": 0
+   },
+   "gmgn_rug_flags": null,
+   "gmgn_security": {
+    "renounced_mint": true,
+    "renounced_freeze_account": true,
+    "burn_status": "burn",
+    "burn_ratio": "1",
+    "can_not_sell": 0,
+    "buy_tax": "0",
+    "sell_tax": "0",
+    "honeypot": 0,
+    "blacklist": 0,
+    "flags": []
+   },
+   "exit_impact": {
+    "pool_supply_pct": 5.49,
+    "pool_quote_usd": 68859,
+    "pool_kind": "pump_amm",
+    "groups": [
+     {
+      "group": "top1",
+      "wallets": 1,
+      "supply_pct": 3.54,
+      "bag_usd": 44923,
+      "bag_vs_pool_quote": 0.65,
+      "price_left_pct": 36.6,
+      "usd_out": 27187
+     },
+     {
+      "group": "top10",
+      "wallets": 10,
+      "supply_pct": 14.16,
+      "bag_usd": 179679,
+      "bag_vs_pool_quote": 2.61,
+      "price_left_pct": 7.7,
+      "usd_out": 49781
+     },
+     {
+      "group": "top100",
+      "wallets": 96,
+      "supply_pct": 47.34,
+      "bag_usd": 600523,
+      "bag_vs_pool_quote": 8.72,
+      "price_left_pct": 1.1,
+      "usd_out": 61776
+     },
+     {
+      "group": "dev",
+      "wallets": 1,
+      "supply_pct": 0.95,
+      "bag_usd": 12041,
+      "bag_vs_pool_quote": 0.17,
+      "price_left_pct": 72.4,
+      "usd_out": 10249
+     },
+     {
+      "group": "bundlers",
+      "wallets": 38,
+      "supply_pct": 19.34,
+      "bag_usd": 245289,
+      "bag_vs_pool_quote": 3.56,
+      "price_left_pct": 4.8,
+      "usd_out": 53766
+     },
+     {
+      "group": "snipers",
+      "wallets": 1,
+      "supply_pct": 0.95,
+      "bag_usd": 12041,
+      "bag_vs_pool_quote": 0.17,
+      "price_left_pct": 72.4,
+      "usd_out": 10249
+     },
+     {
+      "group": "rat_traders",
+      "wallets": 0,
+      "supply_pct": 0,
+      "bag_usd": 0,
+      "bag_vs_pool_quote": 0,
+      "price_left_pct": 100,
+      "usd_out": 0
+     },
+     {
+      "group": "fresh_wallets",
+      "wallets": 15,
+      "supply_pct": 6.29,
+      "bag_usd": 79847,
+      "bag_vs_pool_quote": 1.16,
+      "price_left_pct": 21.4,
+      "usd_out": 36973
+     },
+     {
+      "group": "one_hand_funded_by_B48kNV",
+      "wallets": 2,
+      "supply_pct": 1.2,
+      "bag_usd": 15163,
+      "bag_vs_pool_quote": 0.22,
+      "price_left_pct": 67.2,
+      "usd_out": 12427
+     },
+     {
+      "group": "one_hand_funded_by_Fhq567",
+      "wallets": 2,
+      "supply_pct": 0.7,
+      "bag_usd": 8872,
+      "bag_vs_pool_quote": 0.13,
+      "price_left_pct": 78.5,
+      "usd_out": 7859
+     }
+    ],
+    "funding_clusters_2plus": 2,
+    "funded_via_exchanges_and_services": [
+     {
+      "funder": "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9",
+      "kind": "exchange",
+      "label": "Binance",
+      "group": "Binance",
+      "wallets": 3,
+      "supply_pct": 1.91,
+      "bag_usd": 24179,
+      "bag_vs_pool_quote": 0.35,
+      "price_left_pct": 54.8,
+      "usd_out": 17896
+     }
+    ],
+    "top100_sold_out": 0,
+    "top100_selling_last_15m": 6
+   },
+   "gmgn_signals_3h": null,
+   "kol_and_smart_money_trades": {
+    "kol": {
+     "tape_window_min": 11,
+     "wallets": 0,
+     "buy_usd": 0,
+     "sell_usd": 0
+    },
+    "smart_money": {
+     "tape_window_min": 2,
+     "wallets": 0,
+     "buy_usd": 0,
+     "sell_usd": 0
+    }
+   },
+   "pump_social": {
+    "window_h": 2,
+    "callouts": 0,
+    "callouts_last_15m": 0,
+    "callouts_last_1h": 0,
+    "callers_with_x": 0,
+    "verified": 0,
+    "still_holding_pct": null,
+    "median_call_mcap": null,
+    "median_bought_usd": 0,
+    "likes": 0,
+    "views": 0,
+    "big_callers_holding": 0,
+    "big_callers_exited": 0,
+    "big_callers": []
+   },
+   "called_by_karma_top_callers": null,
+   "chart": {
+    "m1": {
+     "candles": 100,
+     "rsi14": 44.03,
+     "macd_cross": "none",
+     "bb_pos": 0.654,
+     "drawdown_from_window_high": 0.332,
+     "range_pos": 0.218,
+     "higher_lows": false,
+     "volume_z_last6": -2.236,
+     "obv_slope_24": -0.339,
+     "vwap_dist_24": 0.02
+    },
+    "m5": {
+     "candles": 100,
+     "rsi14": 48.148,
+     "macd_cross": "none",
+     "bb_pos": 0.262,
+     "drawdown_from_window_high": 0.457,
+     "range_pos": 0.368,
+     "higher_lows": false,
+     "volume_z_last6": -0.75,
+     "obv_slope_24": 0.475,
+     "vwap_dist_24": -0.121
+    },
+    "last_15m": [
+     {
+      "ret_pct": -2,
+      "usd": 1052
+     },
+     {
+      "ret_pct": 2.3,
+      "usd": 540
+     },
+     {
+      "ret_pct": -0.4,
+      "usd": 1335
+     },
+     {
+      "ret_pct": 1.7,
+      "usd": 526
+     },
+     {
+      "ret_pct": -1.7,
+      "usd": 683
+     },
+     {
+      "ret_pct": -0.7,
+      "usd": 1181
+     },
+     {
+      "ret_pct": 1.9,
+      "usd": 1453
+     },
+     {
+      "ret_pct": 0,
+      "usd": 67
+     },
+     {
+      "ret_pct": -2.4,
+      "usd": 2037
+     },
+     {
+      "ret_pct": -0.1,
+      "usd": 1191
+     },
+     {
+      "ret_pct": -0.2,
+      "usd": 118
+     },
+     {
+      "ret_pct": -0.4,
+      "usd": 921
+     },
+     {
+      "ret_pct": 2,
+      "usd": 1867
+     },
+     {
+      "ret_pct": 0.4,
+      "usd": 560
+     },
+     {
+      "ret_pct": -0.1,
+      "usd": 53
+     }
+    ],
+    "gmgn_1m_last_100m": {
+     "candles": 100,
+     "rsi14": 44.03,
+     "macd_cross": "none",
+     "bb_pos": 0.654,
+     "drawdown_from_window_high": 0.332,
+     "range_pos": 0.218,
+     "higher_lows": false,
+     "volume_z_last6": -2.236,
+     "obv_slope_24": -0.339,
+     "vwap_dist_24": 0.02,
+     "minutes": 100,
+     "x_from_window_open": 1.1,
+     "max_x_from_window_open": 1.6
+    },
+    "h1_4d": {
+     "candles": 20,
+     "rsi14": 55.615,
+     "macd_cross": null,
+     "bb_pos": 0.379,
+     "drawdown_from_window_high": 0.785,
+     "range_pos": 0.215,
+     "higher_lows": null,
+     "volume_z_last6": null,
+     "obv_slope_24": null,
+     "vwap_dist_24": null
+    },
+    "hourly_volume_last_12h_usd": [
+     458604,
+     338795,
+     281266,
+     143152,
+     372757,
+     230986,
+     189088,
+     110258,
+     95522,
+     391443,
+     183754,
+     61
+    ]
+   },
+   "big_money_500usd": {
+    "buy_usd": 166275,
+    "sell_usd": 164565,
+    "ratio": 1.01,
+    "buyers": 89,
+    "sellers": 121,
+    "trades": 300,
+    "window_h": 3.3
+   },
+   "cohorts_smart_and_bundlers": {
+    "smart": {
+     "wallets": 0,
+     "holding_pct": 0,
+     "exited": 0,
+     "bought_usd": 0,
+     "sold_usd": 0,
+     "sold_last_15m": 0,
+     "source": "top100_holders"
+    },
+    "bundlers": {
+     "wallets": 38,
+     "holding_pct": 19.336,
+     "exited": 0,
+     "bought_usd": 445672,
+     "sold_usd": 144473,
+     "sold_last_15m": 2,
+     "source": "top100_holders"
+    },
+    "kols": {
+     "wallets": 0,
+     "holding_pct": 0,
+     "exited": 0,
+     "bought_usd": 0,
+     "sold_usd": 0,
+     "sold_last_15m": 0,
+     "source": "top100_holders"
+    }
+   }
+  },
+  "jev": {
+   "drop_1h": {
+    "type": "noul",
+    "noul": 0.35
+   },
+   "rug_1h": {
+    "type": "noul",
+    "noul": 0.12
+   }
+  },
+  "p_drop_calibrated": null,
+  "cost": 0.000214326
+ },
+ {
+  "kind": "lp",
+  "dossier": {
+   "pool": "HIGGS-SOL",
+   "address": "B8whnH5cSuvK9m9SR6UmkHyakD79ZirJwB79dJX1yUz8",
+   "token": "HIGGS",
+   "mint": "DoVAVzViX8Bjy3r15nwikSaSbzE6dV4ovd28aWpJpump",
+   "mcap_usd": 1269470.4325927435,
+   "tvl_usd": 36779,
+   "base_fee_pct": 5,
+   "bin_step": 100,
+   "dynamic_fee_pct": 0.0010108,
+   "pool_age_h": 18.3,
+   "fee_tvl_pct": {
+    "30m": 1.403480996033297,
+    "1h": 2.4493917002777303,
+    "2h": 5.702145716612495,
+    "4h": 9.757212280345572,
+    "12h": 44.02085324766913,
+    "24h": 251.15962155953625
+   },
+   "volume_usd": {
+    "30m": 9482.105035673036,
+    "1h": 17496.305582336507,
+    "2h": 39856.84057288396,
+    "4h": 69511.32632573631,
+    "12h": 310298.7086867576,
+    "24h": 1617905.8970574944
+   },
+   "fees_usd": {
+    "30m": 516.1824825836841,
+    "1h": 900.8551538942492,
+    "2h": 2097.1767629015535,
+    "4h": 3588.578735443952,
+    "12h": 16190.31064834938,
+    "24h": 92373.3184473445
+   },
+   "age_hours": 18.56,
+   "age_days": 0.77,
+   "ath_mcap": 5887730.978324526,
+   "holders": 9617,
+   "money_all_trades": {
+    "1m": {
+     "buy_usd": 1159,
+     "sell_usd": 340,
+     "buys": 10,
+     "sells": 9,
+     "avg_trade_usd": 78.9
+    },
+    "5m": {
+     "buy_usd": 3688,
+     "sell_usd": 3290,
+     "buys": 36,
+     "sells": 61,
+     "avg_trade_usd": 71.9
+    },
+    "1h": {
+     "buy_usd": 128980,
+     "sell_usd": 156950,
+     "buys": 1254,
+     "sells": 1187,
+     "avg_trade_usd": 117.1
+    },
+    "6h": {
+     "buy_usd": 946859,
+     "sell_usd": 963634,
+     "buys": 9168,
+     "sells": 7561,
+     "avg_trade_usd": 114.2
+    },
+    "24h": {
+     "buy_usd": 12077250,
+     "sell_usd": 12258937,
+     "buys": 110107,
+     "sells": 97255,
+     "avg_trade_usd": 117.4
+    }
+   },
+   "dev": {
+    "status": "creator_hold",
+    "balance": 9284300.113788832,
+    "launches": 3,
+    "tokens_sharing_its_x_account": 220,
+    "x_renames": 0,
+    "funded_minutes_before_launch": 2447
+   },
+   "main_pool": {
+    "migrated": true,
+    "migrated_minutes_ago": 1104,
+    "exchange": "pump_amm",
+    "address": "BFrSZakeqNzVtM3EFhroo4eRhagmmWN8BRntiQKFH6Ru",
+    "liquidity_usd": 136347,
+    "locked_ratio": 0,
+    "base_reserve": 53599321.816027,
+    "quote_reserve_usd": 68179,
+    "supply": 977294748.819877
+   },
+   "holders_structure": {
+    "gmgn_top10_rate": 0.1416,
+    "gmgn_rat_trader_pct": 0,
+    "gmgn_bundler_pct": 0,
+    "gmgn_entrapment_pct": 0.1459,
+    "gmgn_bot_degen_rate": 0.5358,
+    "gmgn_fresh_wallet_rate": 0.1364,
+    "gmgn_sniper_hold_rate": 0.0094799711,
+    "gmgn_dev_team_hold_rate": 0.0094799711,
+    "gmgn_creator_hold_rate": 0.0095,
+    "gmgn_creator_launches": 5,
+    "gmgn_holders": 9617,
+    "gmgn_smart_wallets": 154,
+    "gmgn_kol_wallets": 9,
+    "gmgn_sniper_wallets": 0,
+    "gmgn_rat_trader_wallets": 7,
+    "gmgn_whale_wallets": 6,
+    "gmgn_bundler_wallets": 1000,
+    "gmgn_dexscreener_boost_fee": 0,
+    "gmgn_cto": false,
+    "gmgn_twitter_renames": 0
+   },
+   "chart_1h_4d": {
+    "rsi14": 55.382,
+    "ema20_vs_ema50": null,
+    "macd_cross": null,
+    "bb_pos": 0.373,
+    "drawdown_from_4d_high": 0.775,
+    "range_pos_4d": 0.195,
+    "higher_lows": null,
+    "volume_z_6h": null,
+    "obv_slope_24h": null,
+    "vwap_dist_24h": null,
+    "atr_pct": 0.631,
+    "recent_swing_lows": [
+     0.000006069
+    ]
+   },
+   "last_6h_5m": {
+    "range_x": 2.42,
+    "volume_first_vs_last_2h_usd": [
+     57635,
+     37771
+    ]
+   }
+  },
+  "jev": {
+   "fees_beat_loss_6h": {
+    "type": "noul",
+    "noul": 0.45
+   },
+   "setup": {
+    "type": "choice",
+    "choice": "spot_wide",
+    "probabilities": {
+     "spot_wide": 0.4,
+     "skip": 0.21,
+     "token_side_above": 0.04,
+     "curve_tight": 0.05,
+     "bid_ask_sol_below": 0.3
+    },
+    "confidence": 0.24
+   }
+  },
+  "cost": 0.000099204
+ }
+]

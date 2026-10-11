@@ -1,0 +1,170 @@
+{
+ "at": "2026-10-11T17:57:51.504Z",
+ "reads": 581,
+ "coins": 213,
+ "drop_rate": 0.156,
+ "rug_rate": 0.047,
+ "dropped_coins": 49,
+ "sweeps_with_drops": 18,
+ "biggest_sweep_drops": 7,
+ "jev": {
+  "reads": 134,
+  "auc_drop": 0.73,
+  "brier": 0.19,
+  "brier_base": 0.225,
+  "rug_number_auc_drop": 0.65
+ },
+ "instruments": [
+  {
+   "input": "screen.launch_forensics.dev_bundled_7d",
+   "auc": 0.92,
+   "reads": 49,
+   "dropped_coins": 7
+  },
+  {
+   "input": "screen.launch_forensics.dev_launches_7d",
+   "auc": 0.86,
+   "reads": 49,
+   "dropped_coins": 7
+  },
+  {
+   "input": "screen.age_hours",
+   "auc": 0.16,
+   "reads": 537,
+   "dropped_coins": 42
+  },
+  {
+   "input": "money_all_trades.1m.sells",
+   "auc": 0.83,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "chart.gmgn_1m_last_100m.max_x_from_window_open",
+   "auc": 0.83,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "screen.txns_1h.buys",
+   "auc": 0.83,
+   "reads": 537,
+   "dropped_coins": 42
+  },
+  {
+   "input": "money_all_trades.5m.sells",
+   "auc": 0.82,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "money_all_trades.1h.sells",
+   "auc": 0.82,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "gmgn_rug_flags.hot_level",
+   "auc": 0.82,
+   "reads": 175,
+   "dropped_coins": 25
+  },
+  {
+   "input": "screen.txns_1h.sells",
+   "auc": 0.81,
+   "reads": 537,
+   "dropped_coins": 42
+  },
+  {
+   "input": "money_all_trades.5m.buys",
+   "auc": 0.8,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "money_all_trades.1h.buys",
+   "auc": 0.8,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "chart.gmgn_1m_last_100m.x_from_window_open",
+   "auc": 0.8,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "screen.txns_5m.buys",
+   "auc": 0.8,
+   "reads": 537,
+   "dropped_coins": 42
+  },
+  {
+   "input": "screen.txns_5m.sells",
+   "auc": 0.8,
+   "reads": 537,
+   "dropped_coins": 42
+  },
+  {
+   "input": "age_hours",
+   "auc": 0.21,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "age_days",
+   "auc": 0.21,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "main_pool.migrated_minutes_ago",
+   "auc": 0.21,
+   "reads": 193,
+   "dropped_coins": 31
+  },
+  {
+   "input": "price_change.h6",
+   "auc": 0.77,
+   "reads": 197,
+   "dropped_coins": 31
+  },
+  {
+   "input": "money_all_trades.1m.buys",
+   "auc": 0.77,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "holders_structure.gmgn_smart_wallets",
+   "auc": 0.23,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "chart.h1_4d.candles",
+   "auc": 0.23,
+   "reads": 198,
+   "dropped_coins": 31
+  },
+  {
+   "input": "screen.volume_usd.h6",
+   "auc": 0.77,
+   "reads": 537,
+   "dropped_coins": 42
+  },
+  {
+   "input": "screen.volume_usd.h1",
+   "auc": 0.77,
+   "reads": 537,
+   "dropped_coins": 42
+  },
+  {
+   "input": "money_all_trades.24h.avg_trade_usd",
+   "auc": 0.24,
+   "reads": 198,
+   "dropped_coins": 31
+  }
+ ],
+ "calib": null
+}

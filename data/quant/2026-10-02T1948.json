@@ -1,0 +1,285 @@
+[
+ {
+  "kind": "spot",
+  "dossier": {
+   "symbol": "STONK",
+   "mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+   "mcap_usd": 179095861,
+   "liquidity_usd": 2170305.75,
+   "price_change": {
+    "m5": -2.15,
+    "h1": -5.16,
+    "h6": -12.92,
+    "h24": -8.02
+   },
+   "age_days": 71.03,
+   "ath_mcap": 337504922.83151877,
+   "holders": 105100,
+   "money_all_trades": {
+    "5m": {
+     "buy_usd": 217167,
+     "sell_usd": 349864,
+     "buys": 597,
+     "sells": 281
+    },
+    "1h": {
+     "buy_usd": 710717,
+     "sell_usd": 1169497,
+     "buys": 2641,
+     "sells": 1508
+    },
+    "6h": {
+     "buy_usd": 2493475,
+     "sell_usd": 3479694,
+     "buys": 9759,
+     "sells": 7171
+    },
+    "24h": {
+     "buy_usd": 7016577,
+     "sell_usd": 7819177,
+     "buys": 28515,
+     "sells": 24440
+    }
+   },
+   "holders_structure": {
+    "gmgn_top10_rate": 0.1787,
+    "gmgn_rat_trader_pct": 0,
+    "gmgn_bundler_pct": 0.0087,
+    "gmgn_entrapment_pct": 0.5986,
+    "gmgn_bot_degen_rate": 0.2774,
+    "gmgn_fresh_wallet_rate": 0.0269,
+    "gmgn_sniper_hold_rate": 0,
+    "gmgn_dev_team_hold_rate": 0,
+    "gmgn_creator_hold_rate": 0,
+    "gmgn_creator_launches": 19044,
+    "gmgn_holders": 105100,
+    "gmgn_smart_wallets": 1000,
+    "gmgn_kol_wallets": 154,
+    "gmgn_sniper_wallets": 20,
+    "gmgn_rat_trader_wallets": 29,
+    "gmgn_whale_wallets": 1000,
+    "gmgn_bundler_wallets": 1000,
+    "gmgn_dexscreener_boost_fee": 0,
+    "gmgn_cto": true,
+    "gmgn_twitter_renames": 4
+   },
+   "chart": {
+    "candles_1h": 100,
+    "h1": {
+     "rsi14": 33.753,
+     "ema20_vs_ema50": -0.011,
+     "macd_cross": "none",
+     "bb_pos": -0.233,
+     "drawdown_from_4d_high": 0.293,
+     "range_pos_4d": 0.023,
+     "higher_lows": true,
+     "volume_z_6h": 0.584,
+     "obv_slope_24h": -0.112,
+     "vwap_dist_24h": -0.101,
+     "atr_pct": 0.042,
+     "recent_swing_lows": [
+      0.2346,
+      0.223,
+      0.2444,
+      0.2456
+     ]
+    },
+    "m15": {
+     "rsi14": 19.435,
+     "bb_pos": -0.101,
+     "macd_cross": "none"
+    },
+    "hourly_volume_last_12h_usd": [
+     74255,
+     33863,
+     36646,
+     163603,
+     148375,
+     300913,
+     489543,
+     610760,
+     323057,
+     261912,
+     422806,
+     744571
+    ]
+   },
+   "big_money_500usd_6h": null,
+   "cohorts_smart_and_bundlers": {
+    "smart": {
+     "wallets": 51,
+     "holding_pct": 0,
+     "exited": 39,
+     "bought_usd": 63383,
+     "sold_usd": 103216,
+     "sold_last_15m": 0
+    },
+    "bundlers": {
+     "wallets": 100,
+     "holding_pct": 38.721,
+     "exited": 0,
+     "bought_usd": 37602014,
+     "sold_usd": 22004428,
+     "sold_last_15m": 2
+    },
+    "kols": null
+   }
+  },
+  "jev": {
+   "up50": {
+    "type": "noul",
+    "noul": 0.28
+   },
+   "double24h": {
+    "type": "noul",
+    "noul": 0.06
+   },
+   "verdict": {
+    "type": "choice",
+    "choice": "avoid",
+    "probabilities": {
+     "avoid": 0.74,
+     "wait_pullback": 0.24,
+     "buy_now": 0.02
+    },
+    "confidence": 0.62
+   }
+  },
+  "cost": 0.000075138
+ },
+ {
+  "kind": "lp",
+  "dossier": {
+   "pool": "STONK-SOL",
+   "address": "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX",
+   "token": "STONK",
+   "mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+   "mcap_usd": 178748858.6944844,
+   "tvl_usd": 2202787,
+   "base_fee_pct": 0.2,
+   "bin_step": 20,
+   "dynamic_fee_pct": 0.0008003999999999999,
+   "pool_age_h": 1233,
+   "fee_tvl_pct": {
+    "30m": 0.0711629808135896,
+    "1h": 0.08763627497098742,
+    "2h": 0.12076007721485132,
+    "4h": 0.17688341258088436,
+    "12h": 0.31968259041820646,
+    "24h": 0.5694092947151215
+   },
+   "volume_usd": {
+    "30m": 711843.5465254541,
+    "1h": 906948.5766812656,
+    "2h": 1306615.8192407975,
+    "4h": 1986038.907530286,
+    "12h": 3706561.620049722,
+    "24h": 6707611.244769369
+   },
+   "fees_usd": {
+    "30m": 1567.568551906003,
+    "1h": 1930.440055772272,
+    "2h": 2660.0867080541416,
+    "4h": 3896.363976685177,
+    "12h": 7041.925023406703,
+    "24h": 12542.871214129198
+   },
+   "age_days": 71.03,
+   "ath_mcap": 337504922.83151877,
+   "holders": 105100,
+   "money_all_trades": {
+    "5m": {
+     "buy_usd": 217167,
+     "sell_usd": 349864,
+     "buys": 597,
+     "sells": 281
+    },
+    "1h": {
+     "buy_usd": 710717,
+     "sell_usd": 1169497,
+     "buys": 2641,
+     "sells": 1508
+    },
+    "6h": {
+     "buy_usd": 2493475,
+     "sell_usd": 3479694,
+     "buys": 9759,
+     "sells": 7171
+    },
+    "24h": {
+     "buy_usd": 7016577,
+     "sell_usd": 7819177,
+     "buys": 28515,
+     "sells": 24440
+    }
+   },
+   "holders_structure": {
+    "gmgn_top10_rate": 0.1787,
+    "gmgn_rat_trader_pct": 0,
+    "gmgn_bundler_pct": 0.0087,
+    "gmgn_entrapment_pct": 0.5986,
+    "gmgn_bot_degen_rate": 0.2774,
+    "gmgn_fresh_wallet_rate": 0.0269,
+    "gmgn_sniper_hold_rate": 0,
+    "gmgn_dev_team_hold_rate": 0,
+    "gmgn_creator_hold_rate": 0,
+    "gmgn_creator_launches": 19044,
+    "gmgn_holders": 105100,
+    "gmgn_smart_wallets": 1000,
+    "gmgn_kol_wallets": 154,
+    "gmgn_sniper_wallets": 20,
+    "gmgn_rat_trader_wallets": 29,
+    "gmgn_whale_wallets": 1000,
+    "gmgn_bundler_wallets": 1000,
+    "gmgn_dexscreener_boost_fee": 0,
+    "gmgn_cto": true,
+    "gmgn_twitter_renames": 4
+   },
+   "chart_1h_4d": {
+    "rsi14": 34.553,
+    "ema20_vs_ema50": -0.015,
+    "macd_cross": "none",
+    "bb_pos": -0.253,
+    "drawdown_from_4d_high": 0.282,
+    "range_pos_4d": 0.039,
+    "higher_lows": false,
+    "volume_z_6h": 0.609,
+    "obv_slope_24h": -0.125,
+    "vwap_dist_24h": -0.085,
+    "atr_pct": 0.035,
+    "recent_swing_lows": [
+     0.001893,
+     0.002058,
+     0.002022,
+     0.001986
+    ]
+   },
+   "last_6h_5m": {
+    "range_x": 1.13,
+    "volume_first_vs_last_2h_usd": [
+     932598,
+     1312444
+    ]
+   }
+  },
+  "jev": {
+   "fees_beat_loss_6h": {
+    "type": "noul",
+    "noul": 0.38
+   },
+   "setup": {
+    "type": "choice",
+    "choice": "bid_ask_sol_below",
+    "probabilities": {
+     "curve_tight": 0.01,
+     "token_side_above": 0.01,
+     "skip": 0.39,
+     "spot_wide": 0.13,
+     "bid_ask_sol_below": 0.46
+    },
+    "confidence": 0.32
+   }
+  },
+  "cost": 0.00008736
+ }
+]

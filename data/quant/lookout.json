@@ -1,0 +1,134 @@
+[
+ {
+  "mint": "33jENUQnjoitkMFpvNJcSHyLAHFWJuHwT6E3E8CNpump",
+  "symbol": "DOPE",
+  "added_price": 0.0003846,
+  "reason": "10-11T17:29 sweep: drop model 63%, Jev 0.38, avoid call; 10-11T18:08 sweep: drop model 60%, avoid call",
+  "at_add": {
+   "insiders_hold_pct": 0,
+   "flagged_hold_pct": 0.1,
+   "serial_bundlers_hold_pct": 4.4
+  },
+  "added_at": 1791739793
+ },
+ {
+  "mint": "DzMwArmdzPqcqgvyqAmTxy79XdA9NwK9mMteqWLJpump",
+  "symbol": "Normie",
+  "added_price": 0.0006929,
+  "reason": "10-11T17:29 sweep: drop model 32%, avoid call; 10-11T18:08 sweep: drop model 41%, Jev 0.38, avoid call",
+  "at_add": {
+   "insiders_hold_pct": 0,
+   "flagged_hold_pct": 0.8,
+   "serial_bundlers_hold_pct": 0.79
+  },
+  "added_at": 1791739793
+ },
+ {
+  "mint": "DoVAVzViX8Bjy3r15nwikSaSbzE6dV4ovd28aWpJpump",
+  "symbol": "HIGGS",
+  "added_price": 0.001167,
+  "reason": "10-11T17:29 sweep: avoid call; 10-11T18:08 sweep: avoid call",
+  "at_add": {
+   "insiders_hold_pct": 1.3,
+   "flagged_hold_pct": 1.5,
+   "serial_bundlers_hold_pct": 0
+  },
+  "added_at": 1791739793
+ },
+ {
+  "mint": "apiANKWvjcSFhavFEXvuE5wX8n312sVFtRpLQpX1api",
+  "symbol": "API",
+  "added_price": 0.0004695,
+  "reason": "10-11T17:29 sweep: Jev 0.38",
+  "at_add": {
+   "insiders_hold_pct": 3.6,
+   "flagged_hold_pct": 4.6,
+   "serial_bundlers_hold_pct": 0
+  },
+  "added_at": 1791739793
+ },
+ {
+  "mint": "BBZ3sgY66QVsxcXXBVpuQfDzH2b5Ub8qmfKNQJjBpump",
+  "symbol": "Incognito",
+  "added_price": 0.0002962,
+  "reason": "10-11T17:29 sweep: Jev 0.35, avoid call",
+  "at_add": {
+   "insiders_hold_pct": 0.6,
+   "flagged_hold_pct": 3.5,
+   "serial_bundlers_hold_pct": 1.62
+  },
+  "added_at": 1791739793
+ },
+ {
+  "mint": "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+  "symbol": "MASK",
+  "added_price": 0.02308,
+  "reason": "10-11T17:29 sweep: avoid call; 10-11T18:08 sweep: avoid call",
+  "at_add": {
+   "insiders_hold_pct": 39.1,
+   "flagged_hold_pct": 39.1,
+   "serial_bundlers_hold_pct": 2.96
+  },
+  "added_at": 1791739793
+ },
+ {
+  "mint": "nxPqZ4F7ux8Vph5NFu25rEP6Kx9Gr1U6Fmj36Rjpump",
+  "symbol": "Dacity",
+  "added_price": 0.0003159,
+  "reason": "10-11T17:29 sweep: drop model 31%, avoid call; 10-11T18:08 sweep: avoid call",
+  "at_add": {
+   "insiders_hold_pct": 0,
+   "flagged_hold_pct": 0.3,
+   "serial_bundlers_hold_pct": null
+  },
+  "added_at": 1791739793
+ },
+ {
+  "mint": "FiLRrZ7Bt2HHGfs83RFJdGmp3mLceycq3zkDN6Apump",
+  "symbol": "DOPE",
+  "added_price": 0.0006885,
+  "reason": "10-11T18:08 sweep: drop model 61%, Jev 0.49",
+  "at_add": {
+   "insiders_hold_pct": 0,
+   "flagged_hold_pct": 0,
+   "serial_bundlers_hold_pct": 4.35
+  },
+  "added_at": 1791742088
+ },
+ {
+  "mint": "6ntEWhrnmBngysNPmwcF3dk5oANHSbfsdovDHqudpump",
+  "symbol": "TESLASI",
+  "added_price": 0.0009469,
+  "reason": "10-11T18:08 sweep: drop model 82%, Jev 0.45",
+  "at_add": {
+   "insiders_hold_pct": null,
+   "flagged_hold_pct": null,
+   "serial_bundlers_hold_pct": 13.58
+  },
+  "added_at": 1791742088
+ },
+ {
+  "mint": "FqSJDT8LnTAuigkPjcs4tDcpJUPxMNL1h15Nfsm4pump",
+  "symbol": "NVIDIA",
+  "added_price": 0.001549,
+  "reason": "10-11T18:08 sweep: drop model 78%",
+  "at_add": {
+   "insiders_hold_pct": 13.4,
+   "flagged_hold_pct": 13.4,
+   "serial_bundlers_hold_pct": 0
+  },
+  "added_at": 1791742088
+ },
+ {
+  "mint": "85Mo19cmRzg89Vz1niSw7jRZtrtfvCrkEwFSW1CBaQcg",
+  "symbol": "SECRETFROG",
+  "added_price": 0.001182,
+  "reason": "10-11T18:08 sweep: Jev 0.4",
+  "at_add": {
+   "insiders_hold_pct": 0,
+   "flagged_hold_pct": 52.1,
+   "serial_bundlers_hold_pct": 0
+  },
+  "added_at": 1791742088
+ }
+]

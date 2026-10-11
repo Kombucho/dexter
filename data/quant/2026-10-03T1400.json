@@ -1,0 +1,663 @@
+[
+ {
+  "kind": "spot",
+  "dossier": {
+   "symbol": "SOCKET",
+   "mint": "XLBLxbY1Mr7aadnqAbmqSBXLEyUdjvUXtXCnz8Mpump",
+   "read_at": 1791036015,
+   "pair": "BA2YYZ4YUKsMCMDGpqrV5FQiotGnyKrc571pFhc66Gje",
+   "pair_source": "dexscreener",
+   "mcap_usd": 1101155,
+   "liquidity_usd": 112936.83,
+   "price_usd": 0.001128,
+   "price_change": {
+    "m5": -6.76,
+    "h1": 43.57,
+    "h6": 59.39,
+    "h24": 51.22
+   },
+   "age_hours": 26.01,
+   "age_days": 1.08,
+   "ath_mcap": 1455823.619149017,
+   "holders": 2813,
+   "money_all_trades": {
+    "1m": {
+     "buy_usd": 1507,
+     "sell_usd": 1603,
+     "buys": 20,
+     "sells": 15,
+     "avg_trade_usd": 88.8
+    },
+    "5m": {
+     "buy_usd": 9074,
+     "sell_usd": 13848,
+     "buys": 143,
+     "sells": 93,
+     "avg_trade_usd": 97.1
+    },
+    "1h": {
+     "buy_usd": 143787,
+     "sell_usd": 140006,
+     "buys": 1101,
+     "sells": 1142,
+     "avg_trade_usd": 126.5
+    },
+    "6h": {
+     "buy_usd": 262965,
+     "sell_usd": 255580,
+     "buys": 2510,
+     "sells": 2703,
+     "avg_trade_usd": 99.5
+    },
+    "24h": {
+     "buy_usd": 1572740,
+     "sell_usd": 1588317,
+     "buys": 15375,
+     "sells": 15825,
+     "avg_trade_usd": 101.3
+    }
+   },
+   "dev": {
+    "status": "creator_close",
+    "balance": 0,
+    "launches": 1,
+    "tokens_sharing_its_x_account": 70,
+    "x_renames": 0,
+    "funded_minutes_before_launch": 98
+   },
+   "main_pool": {
+    "migrated": true,
+    "migrated_minutes_ago": 1557,
+    "exchange": "meteora_dlmm",
+    "address": "DbnGdLNMHJJhqqS3PZtE9qkFf8Te2UFEijJHmhvzu8Sa",
+    "liquidity_usd": 126008,
+    "locked_ratio": 0.017717548589675614,
+    "base_reserve": 3422774.799835,
+    "quote_reserve_usd": 63009,
+    "supply": 975872463.722283
+   },
+   "holders_structure": {
+    "gmgn_top10_rate": 0.1625,
+    "gmgn_rat_trader_pct": 0,
+    "gmgn_bundler_pct": 0.0018,
+    "gmgn_entrapment_pct": 0.0656,
+    "gmgn_bot_degen_rate": 0.5096,
+    "gmgn_fresh_wallet_rate": 0.1547,
+    "gmgn_sniper_hold_rate": 0,
+    "gmgn_dev_team_hold_rate": 0,
+    "gmgn_creator_hold_rate": 0,
+    "gmgn_creator_launches": 1,
+    "gmgn_holders": 2813,
+    "gmgn_smart_wallets": 98,
+    "gmgn_kol_wallets": 4,
+    "gmgn_sniper_wallets": 0,
+    "gmgn_rat_trader_wallets": 2,
+    "gmgn_whale_wallets": 0,
+    "gmgn_bundler_wallets": 1000,
+    "gmgn_dexscreener_boost_fee": 0,
+    "gmgn_cto": true,
+    "gmgn_twitter_renames": 0
+   },
+   "gmgn_rug_flags": null,
+   "gmgn_security": {
+    "renounced_mint": true,
+    "renounced_freeze_account": true,
+    "burn_status": "burn",
+    "burn_ratio": "1",
+    "can_not_sell": 0,
+    "buy_tax": "0",
+    "sell_tax": "0",
+    "honeypot": 0,
+    "blacklist": 0,
+    "flags": []
+   },
+   "exit_impact": {
+    "pool_supply_pct": 0.35,
+    "pool_quote_usd": 63009,
+    "pool_kind": "meteora_dlmm",
+    "groups": [
+     {
+      "group": "top1",
+      "wallets": 1,
+      "supply_pct": 2.11,
+      "bag_usd": 23174,
+      "bag_vs_pool_quote": 0.37,
+      "price_left_pct": 53.5,
+      "usd_out": 16943
+     },
+     {
+      "group": "top10",
+      "wallets": 10,
+      "supply_pct": 16.92,
+      "bag_usd": 186227,
+      "bag_vs_pool_quote": 2.96,
+      "price_left_pct": 6.4,
+      "usd_out": 47080
+     },
+     {
+      "group": "top100",
+      "wallets": 98,
+      "supply_pct": 60.41,
+      "bag_usd": 664995,
+      "bag_vs_pool_quote": 10.55,
+      "price_left_pct": 0.7,
+      "usd_out": 57556
+     },
+     {
+      "group": "dev",
+      "wallets": 0,
+      "supply_pct": 0,
+      "bag_usd": 0,
+      "bag_vs_pool_quote": 0,
+      "price_left_pct": 100,
+      "usd_out": 0
+     },
+     {
+      "group": "bundlers",
+      "wallets": 19,
+      "supply_pct": 14.07,
+      "bag_usd": 154840,
+      "bag_vs_pool_quote": 2.46,
+      "price_left_pct": 8.4,
+      "usd_out": 44785
+     },
+     {
+      "group": "snipers",
+      "wallets": 0,
+      "supply_pct": 0,
+      "bag_usd": 0,
+      "bag_vs_pool_quote": 0,
+      "price_left_pct": 100,
+      "usd_out": 0
+     },
+     {
+      "group": "rat_traders",
+      "wallets": 0,
+      "supply_pct": 0,
+      "bag_usd": 0,
+      "bag_vs_pool_quote": 0,
+      "price_left_pct": 100,
+      "usd_out": 0
+     },
+     {
+      "group": "fresh_wallets",
+      "wallets": 16,
+      "supply_pct": 8.29,
+      "bag_usd": 91257,
+      "bag_vs_pool_quote": 1.45,
+      "price_left_pct": 16.7,
+      "usd_out": 37273
+     },
+     {
+      "group": "one_hand_funded_by_6RS678",
+      "wallets": 2,
+      "supply_pct": 2.03,
+      "bag_usd": 22310,
+      "bag_vs_pool_quote": 0.35,
+      "price_left_pct": 54.5,
+      "usd_out": 16476
+     }
+    ],
+    "funding_clusters_2plus": 1,
+    "funded_via_exchanges_and_services": [
+     {
+      "funder": "BmFdpraQhkiDQE6SnfG5omcA1VwzqfXrwtNYBwWTymy6",
+      "kind": "exchange",
+      "label": "Kucoin Wallet",
+      "group": "Kucoin Wallet",
+      "wallets": 3,
+      "supply_pct": 2.56,
+      "bag_usd": 28228,
+      "bag_vs_pool_quote": 0.45,
+      "price_left_pct": 47.7,
+      "usd_out": 19494
+     },
+     {
+      "funder": "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9",
+      "kind": "exchange",
+      "label": "Binance",
+      "group": "Binance",
+      "wallets": 5,
+      "supply_pct": 2.55,
+      "bag_usd": 28025,
+      "bag_vs_pool_quote": 0.44,
+      "price_left_pct": 47.9,
+      "usd_out": 19397
+     },
+     {
+      "funder": "2snHHreXbpJ7UwZxPe37gnUNf7Wx7wv6UKDSR2JckKuS",
+      "kind": "service",
+      "label": null,
+      "group": "service",
+      "wallets": 3,
+      "supply_pct": 2.42,
+      "bag_usd": 26664,
+      "bag_vs_pool_quote": 0.42,
+      "price_left_pct": 49.4,
+      "usd_out": 18736
+     },
+     {
+      "funder": "u6PJ8DtQuPFnfmwHbGFULQ4u4EgjDiyYKjVEsynXq2w",
+      "kind": "exchange",
+      "label": "Gate.io",
+      "group": "Gate.io",
+      "wallets": 2,
+      "supply_pct": 1.77,
+      "bag_usd": 19452,
+      "bag_vs_pool_quote": 0.31,
+      "price_left_pct": 58.4,
+      "usd_out": 14863
+     },
+     {
+      "funder": "AxiomRXZAq1Jgjj9pHmNqVP7Lhu67wLXZJZbaK87TTSk",
+      "kind": "service",
+      "label": "Axiom (vanity address)",
+      "group": "Axiom (vanity address)",
+      "wallets": 2,
+      "supply_pct": 1.28,
+      "bag_usd": 14072,
+      "bag_vs_pool_quote": 0.22,
+      "price_left_pct": 66.8,
+      "usd_out": 11503
+     },
+     {
+      "funder": "iGdFcQoyR2MwbXMHQskhmNsqddZ6rinsipHc4TNSdwu",
+      "kind": "exchange",
+      "label": "Bybit",
+      "group": "Bybit",
+      "wallets": 2,
+      "supply_pct": 0.76,
+      "bag_usd": 8385,
+      "bag_vs_pool_quote": 0.13,
+      "price_left_pct": 77.9,
+      "usd_out": 7400
+     },
+     {
+      "funder": "F7p3dFrjRTbtRp8FRF6qHLomXbKRBzpvBLjtQcfcgmNe",
+      "kind": "service",
+      "label": null,
+      "group": "service",
+      "wallets": 2,
+      "supply_pct": 0.74,
+      "bag_usd": 8121,
+      "bag_vs_pool_quote": 0.13,
+      "price_left_pct": 78.5,
+      "usd_out": 7194
+     },
+     {
+      "funder": "4NyK1AdJBNbgaJ9EsKz3J4rfeHsuYdjkTPg3JaNdLeFw",
+      "kind": "service",
+      "label": null,
+      "group": "service",
+      "wallets": 2,
+      "supply_pct": 0.58,
+      "bag_usd": 6334,
+      "bag_vs_pool_quote": 0.1,
+      "price_left_pct": 82.6,
+      "usd_out": 5756
+     }
+    ],
+    "top100_sold_out": 0,
+    "top100_selling_last_15m": 7
+   },
+   "gmgn_signals_3h": null,
+   "kol_and_smart_money_trades": {
+    "kol": {
+     "tape_window_min": 10,
+     "wallets": 0,
+     "buy_usd": 0,
+     "sell_usd": 0
+    },
+    "smart_money": {
+     "tape_window_min": 2,
+     "wallets": 0,
+     "buy_usd": 0,
+     "sell_usd": 0
+    }
+   },
+   "pump_social": {
+    "callouts": 0,
+    "callouts_last_15m": 0,
+    "callouts_last_1h": 0,
+    "callers_with_x": 0,
+    "verified": 0,
+    "still_holding_pct": null,
+    "median_call_mcap": null,
+    "median_bought_usd": 0,
+    "likes": 0,
+    "views": 0,
+    "big_callers_holding": 0,
+    "big_callers_exited": 0,
+    "big_callers": []
+   },
+   "chart": {
+    "m1": {
+     "candles": 100,
+     "rsi14": 42.321,
+     "macd_cross": "none",
+     "bb_pos": 0.061,
+     "drawdown_from_window_high": 0.252,
+     "range_pos": 0.54,
+     "higher_lows": true,
+     "volume_z_last6": 0.639,
+     "obv_slope_24": -0.194,
+     "vwap_dist_24": -0.123
+    },
+    "m5": {
+     "candles": 100,
+     "rsi14": 60.554,
+     "macd_cross": "none",
+     "bb_pos": 0.696,
+     "drawdown_from_window_high": 0.252,
+     "range_pos": 0.591,
+     "higher_lows": false,
+     "volume_z_last6": 3.447,
+     "obv_slope_24": 0.461,
+     "vwap_dist_24": 0.008
+    },
+    "last_15m": [
+     {
+      "ret_pct": -6.3,
+      "usd": 5418
+     },
+     {
+      "ret_pct": -2.3,
+      "usd": 3537
+     },
+     {
+      "ret_pct": 3.4,
+      "usd": 1391
+     },
+     {
+      "ret_pct": 2.9,
+      "usd": 2943
+     },
+     {
+      "ret_pct": -1,
+      "usd": 2543
+     },
+     {
+      "ret_pct": -1.5,
+      "usd": 1882
+     },
+     {
+      "ret_pct": 2.9,
+      "usd": 3528
+     },
+     {
+      "ret_pct": -1.1,
+      "usd": 1324
+     },
+     {
+      "ret_pct": 0.5,
+      "usd": 1309
+     },
+     {
+      "ret_pct": -4.2,
+      "usd": 2949
+     },
+     {
+      "ret_pct": -3.4,
+      "usd": 2381
+     },
+     {
+      "ret_pct": 0.6,
+      "usd": 2709
+     },
+     {
+      "ret_pct": -2.9,
+      "usd": 2157
+     },
+     {
+      "ret_pct": -1.9,
+      "usd": 8325
+     },
+     {
+      "ret_pct": -0.3,
+      "usd": 3169
+     }
+    ],
+    "gmgn_1m_last_100m": {
+     "candles": 100,
+     "rsi14": 44.423,
+     "macd_cross": "none",
+     "bb_pos": 0.17,
+     "drawdown_from_window_high": 0.238,
+     "range_pos": 0.565,
+     "higher_lows": true,
+     "volume_z_last6": 0.704,
+     "obv_slope_24": -0.185,
+     "vwap_dist_24": -0.097,
+     "minutes": 100,
+     "x_from_window_open": 1.6,
+     "max_x_from_window_open": 2.1
+    },
+    "h1_4d": {
+     "candles": 26,
+     "rsi14": 65.522,
+     "macd_cross": null,
+     "bb_pos": 1.042,
+     "drawdown_from_window_high": 0.252,
+     "range_pos": 0.741,
+     "higher_lows": null,
+     "volume_z_last6": null,
+     "obv_slope_24": 0.098,
+     "vwap_dist_24": 0.864
+    },
+    "hourly_volume_last_12h_usd": [
+     66393,
+     130891,
+     56824,
+     41880,
+     18282,
+     41308,
+     35799,
+     32039,
+     58798,
+     44231,
+     49823,
+     265642
+    ]
+   },
+   "big_money_500usd": {
+    "buy_usd": 127655,
+    "sell_usd": 117094,
+    "ratio": 1.09,
+    "buyers": 61,
+    "sellers": 67,
+    "trades": 239,
+    "window_h": 5.9
+   },
+   "cohorts_smart_and_bundlers": {
+    "smart": {
+     "wallets": 14,
+     "holding_pct": 0,
+     "exited": 14,
+     "bought_usd": 8556,
+     "sold_usd": 12991,
+     "sold_last_15m": 1
+    },
+    "bundlers": {
+     "wallets": 100,
+     "holding_pct": 17.28,
+     "exited": 1,
+     "bought_usd": 359381,
+     "sold_usd": 309412,
+     "sold_last_15m": 21
+    },
+    "kols": null
+   }
+  },
+  "jev": {
+   "rug_1h": {
+    "type": "noul",
+    "noul": 0.26
+   }
+  },
+  "cost": 0.000214536
+ },
+ {
+  "kind": "lp",
+  "dossier": {
+   "pool": "SOCKET-SOL",
+   "address": "DbnGdLNMHJJhqqS3PZtE9qkFf8Te2UFEijJHmhvzu8Sa",
+   "token": "SOCKET",
+   "mint": "XLBLxbY1Mr7aadnqAbmqSBXLEyUdjvUXtXCnz8Mpump",
+   "mcap_usd": 1074026.842688683,
+   "tvl_usd": 63156,
+   "base_fee_pct": 3,
+   "bin_step": 100,
+   "dynamic_fee_pct": 1.6875,
+   "pool_age_h": 25.8,
+   "fee_tvl_pct": {
+    "30m": 0.8873964651870079,
+    "1h": 1.108432044181226,
+    "2h": 1.2132222586046004,
+    "4h": 1.5748463691009724,
+    "12h": 5.3454188424951825,
+    "24h": 26.295794752178637
+   },
+   "volume_usd": {
+    "30m": 13315.84898424806,
+    "1h": 16785.280410347503,
+    "2h": 18827.37836896612,
+    "4h": 25383.34822920989,
+    "12h": 96628.86519042864,
+    "24h": 426304.88052460435
+   },
+   "fees_usd": {
+    "30m": 560.4483551406884,
+    "1h": 700.0466424166843,
+    "2h": 766.2284513514805,
+    "4h": 994.6175038864102,
+    "12h": 3375.978286304231,
+    "24h": 16607.497881873947
+   },
+   "age_hours": 26.01,
+   "age_days": 1.08,
+   "ath_mcap": 1455823.619149017,
+   "holders": 2813,
+   "money_all_trades": {
+    "1m": {
+     "buy_usd": 1507,
+     "sell_usd": 1603,
+     "buys": 20,
+     "sells": 15,
+     "avg_trade_usd": 88.8
+    },
+    "5m": {
+     "buy_usd": 9074,
+     "sell_usd": 13848,
+     "buys": 143,
+     "sells": 93,
+     "avg_trade_usd": 97.1
+    },
+    "1h": {
+     "buy_usd": 143787,
+     "sell_usd": 140006,
+     "buys": 1101,
+     "sells": 1142,
+     "avg_trade_usd": 126.5
+    },
+    "6h": {
+     "buy_usd": 262965,
+     "sell_usd": 255580,
+     "buys": 2510,
+     "sells": 2703,
+     "avg_trade_usd": 99.5
+    },
+    "24h": {
+     "buy_usd": 1572740,
+     "sell_usd": 1588317,
+     "buys": 15375,
+     "sells": 15825,
+     "avg_trade_usd": 101.3
+    }
+   },
+   "dev": {
+    "status": "creator_close",
+    "balance": 0,
+    "launches": 1,
+    "tokens_sharing_its_x_account": 70,
+    "x_renames": 0,
+    "funded_minutes_before_launch": 98
+   },
+   "main_pool": {
+    "migrated": true,
+    "migrated_minutes_ago": 1557,
+    "exchange": "meteora_dlmm",
+    "address": "DbnGdLNMHJJhqqS3PZtE9qkFf8Te2UFEijJHmhvzu8Sa",
+    "liquidity_usd": 126008,
+    "locked_ratio": 0.017717548589675614,
+    "base_reserve": 3422774.799835,
+    "quote_reserve_usd": 63009,
+    "supply": 975872463.722283
+   },
+   "holders_structure": {
+    "gmgn_top10_rate": 0.1625,
+    "gmgn_rat_trader_pct": 0,
+    "gmgn_bundler_pct": 0.0018,
+    "gmgn_entrapment_pct": 0.0656,
+    "gmgn_bot_degen_rate": 0.5096,
+    "gmgn_fresh_wallet_rate": 0.1547,
+    "gmgn_sniper_hold_rate": 0,
+    "gmgn_dev_team_hold_rate": 0,
+    "gmgn_creator_hold_rate": 0,
+    "gmgn_creator_launches": 1,
+    "gmgn_holders": 2813,
+    "gmgn_smart_wallets": 98,
+    "gmgn_kol_wallets": 4,
+    "gmgn_sniper_wallets": 0,
+    "gmgn_rat_trader_wallets": 2,
+    "gmgn_whale_wallets": 0,
+    "gmgn_bundler_wallets": 1000,
+    "gmgn_dexscreener_boost_fee": 0,
+    "gmgn_cto": true,
+    "gmgn_twitter_renames": 0
+   },
+   "chart_1h_4d": {
+    "rsi14": 67.109,
+    "ema20_vs_ema50": null,
+    "macd_cross": null,
+    "bb_pos": 1.036,
+    "drawdown_from_4d_high": 0.18,
+    "range_pos_4d": 0.798,
+    "higher_lows": null,
+    "volume_z_6h": null,
+    "obv_slope_24h": -0.02,
+    "vwap_dist_24h": 1.156,
+    "atr_pct": 0.198,
+    "recent_swing_lows": [
+     0.000001285,
+     0.000004876
+    ]
+   },
+   "last_6h_5m": {
+    "range_x": 2.33,
+    "volume_first_vs_last_2h_usd": [
+     5651,
+     19808
+    ]
+   }
+  },
+  "jev": {
+   "fees_beat_loss_6h": {
+    "type": "noul",
+    "noul": 0.52
+   },
+   "setup": {
+    "type": "choice",
+    "choice": "spot_wide",
+    "probabilities": {
+     "spot_wide": 0.44,
+     "curve_tight": 0.06,
+     "token_side_above": 0.32,
+     "skip": 0.08,
+     "bid_ask_sol_below": 0.1
+    },
+    "confidence": 0.3
+   }
+  },
+  "cost": 0.000098826
+ }
+]

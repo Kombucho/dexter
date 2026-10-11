@@ -1,0 +1,1301 @@
+[
+ {
+  "kind": "held",
+  "symbol": "swordcat",
+  "mint": "5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+  "read_at": 1791551872,
+  "pair": "8ewuF2o8ACro7fqWepZ3tKhkbBjndZU4Ldk9scRPw83d",
+  "price_usd": 0.003865,
+  "mcap_usd": 3710642,
+  "ath_mcap_usd": 4917541,
+  "off_ath": 0.245,
+  "age_hours": 268.1,
+  "holders": 11004,
+  "liquidity_usd": 257672,
+  "price_change": {
+   "m5": -0.74,
+   "h1": 9.16,
+   "h6": 1.82,
+   "h24": -7.25
+  },
+  "volume_usd": {
+   "h24": 2041885.12,
+   "h6": 321729.04,
+   "h1": 55504.04,
+   "m5": 1528.37
+  },
+  "top10": 0.204,
+  "smart": 202,
+  "kol": 33,
+  "gmgn_1h": {
+   "pullback": 0.738,
+   "bounce": 1.914,
+   "last6h_low_vs_dip": 1.441,
+   "peak_hours_ago": 90,
+   "volume_12h_vs_prior_12h": 0.572,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.365,
+   "bounce": 0.2,
+   "last6h_low_vs_dip": 0.016,
+   "peak_hours_ago": 16,
+   "volume_12h_vs_prior_12h": 0.641,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "PQC",
+  "mint": "7K52aYQW9rWGjwZmQ7o2d1P6E7bji6hSMsqaLy5EcxLh",
+  "read_at": 1791551874,
+  "pair": "6qUUCwD9fyRafora8XVmdApQBxCkbUiZTMkcYD47rWsS",
+  "price_usd": 0.00137,
+  "mcap_usd": 1319522,
+  "ath_mcap_usd": 2322586,
+  "off_ath": 0.432,
+  "age_hours": 34.6,
+  "holders": 4963,
+  "liquidity_usd": 130741,
+  "price_change": {
+   "m5": 1.71,
+   "h1": -10.66,
+   "h6": 9.91,
+   "h24": 1089
+  },
+  "volume_usd": {
+   "h24": 6169683.03,
+   "h6": 1218009.77,
+   "h1": 101511.5,
+   "m5": 3885.13
+  },
+  "top10": 0.143,
+  "smart": 109,
+  "kol": 10,
+  "gmgn_1h": {
+   "pullback": 0.308,
+   "bounce": 0.166,
+   "last6h_low_vs_dip": -0.015,
+   "peak_hours_ago": 6,
+   "volume_12h_vs_prior_12h": 1.941,
+   "verdict": "not held"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "JEANPHIL",
+  "mint": "GTBxUiw6wJdmmkCGZgRHLyYxqu1vG4KtRpeox6yDpump",
+  "read_at": 1791551875,
+  "pair": "4R8CiMnJWDNoes3fQi1ccPFJygPXazaHaWpHrN3rZeNj",
+  "price_usd": 0.009832,
+  "mcap_usd": 9532697,
+  "ath_mcap_usd": 16148138,
+  "off_ath": 0.41,
+  "age_hours": 474.2,
+  "holders": 21442,
+  "liquidity_usd": 484639,
+  "price_change": {
+   "m5": 0.36,
+   "h1": -7.75,
+   "h6": -11.27,
+   "h24": 146
+  },
+  "volume_usd": {
+   "h24": 4069552.15,
+   "h6": 2404609.61,
+   "h1": 215449.41,
+   "m5": 2921.59
+  },
+  "top10": 0.145,
+  "smart": 351,
+  "kol": 39,
+  "gmgn_1h": {
+   "pullback": 0.5,
+   "bounce": 0.184,
+   "last6h_low_vs_dip": 0.151,
+   "peak_hours_ago": 6,
+   "volume_12h_vs_prior_12h": 3.9,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.497,
+   "bounce": 0.182,
+   "last6h_low_vs_dip": 0.148,
+   "peak_hours_ago": 6,
+   "volume_12h_vs_prior_12h": 3.71,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "DARK",
+  "mint": "7KEPApdbBMByrmqihz3bht2uMhFQcatjfSFQCKq66kH3",
+  "read_at": 1791551876,
+  "pair": "Cprsvqk2riV3WmTewKK9m6cm62zaAqLDArAbBmN3pe4f",
+  "price_usd": 0.006644,
+  "mcap_usd": 6644226,
+  "ath_mcap_usd": 10540015,
+  "off_ath": 0.37,
+  "age_hours": 187.7,
+  "holders": 8746,
+  "liquidity_usd": 300311,
+  "price_change": {
+   "m5": -0.01,
+   "h1": 8.93,
+   "h6": 19.16,
+   "h24": 45.91
+  },
+  "volume_usd": {
+   "h24": 1713477.92,
+   "h6": 427077.1,
+   "h1": 88857.22,
+   "m5": 5184.81
+  },
+  "top10": 0.153,
+  "smart": 101,
+  "kol": 15,
+  "gmgn_1h": {
+   "pullback": 0.667,
+   "bounce": 0.901,
+   "last6h_low_vs_dip": 0.282,
+   "peak_hours_ago": 35,
+   "volume_12h_vs_prior_12h": 0.825,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.669,
+   "bounce": 0.922,
+   "last6h_low_vs_dip": 0.292,
+   "peak_hours_ago": 35,
+   "volume_12h_vs_prior_12h": 1.159,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "HOOKED",
+  "mint": "C1mBfBoDkwWfd6uTFZp62ARHLjeVp3bDpCDMfMZtPngE",
+  "read_at": 1791551879,
+  "pair": "C7r9jXWiVYmBYR2Jj5YSLiEitUGJPjQXWeg7HPU8NwUk",
+  "price_usd": 0.01058,
+  "mcap_usd": 9906140,
+  "ath_mcap_usd": 17711970,
+  "off_ath": 0.441,
+  "age_hours": 257.2,
+  "holders": 12509,
+  "liquidity_usd": 357918,
+  "price_change": {
+   "h1": -7.25,
+   "h6": 23.98,
+   "h24": 19.73
+  },
+  "volume_usd": {
+   "h24": 600001.1,
+   "h6": 59083.63,
+   "h1": 8456.71,
+   "m5": 0
+  },
+  "top10": 0.193,
+  "smart": 160,
+  "kol": 19,
+  "gmgn_1h": {
+   "pullback": 0.367,
+   "bounce": 0.308,
+   "last6h_low_vs_dip": 0.044,
+   "peak_hours_ago": 20,
+   "volume_12h_vs_prior_12h": 0.405,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.333,
+   "bounce": 0.288,
+   "last6h_low_vs_dip": 0.025,
+   "peak_hours_ago": 19,
+   "volume_12h_vs_prior_12h": 0.31,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "BORDR",
+  "mint": "6Mix12LiHrQFojaQEnfPUC65Qkwd6X4Y5Qg93oFbordr",
+  "read_at": 1791551881,
+  "pair": "4xp7kN4nVt19caq4kM629vL8vJEqpSFVdZAh27wvYPh8",
+  "price_usd": 0.001007,
+  "mcap_usd": 1007424,
+  "ath_mcap_usd": 2328341,
+  "off_ath": 0.567,
+  "age_hours": 36,
+  "holders": 3197,
+  "liquidity_usd": 93535,
+  "price_change": {
+   "m5": 2.79,
+   "h1": 25.73,
+   "h6": -22.81,
+   "h24": 19.58
+  },
+  "volume_usd": {
+   "h24": 1554356.27,
+   "h6": 116828.24,
+   "h1": 22661.04,
+   "m5": 1263.9
+  },
+  "top10": 0.146,
+  "smart": 91,
+  "kol": 13,
+  "gmgn_1h": {
+   "pullback": 0.871,
+   "bounce": 2.323,
+   "last6h_low_vs_dip": 1.317,
+   "peak_hours_ago": 35,
+   "volume_12h_vs_prior_12h": 0.347,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.866,
+   "bounce": 2.37,
+   "last6h_low_vs_dip": 1.317,
+   "peak_hours_ago": 32,
+   "volume_12h_vs_prior_12h": 0.347,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "CLAUDIA",
+  "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+  "read_at": 1791551884,
+  "pair": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+  "price_usd": 0.001003,
+  "mcap_usd": 949563,
+  "ath_mcap_usd": 1703487,
+  "off_ath": 0.443,
+  "age_hours": 59.6,
+  "holders": 2955,
+  "liquidity_usd": 112378,
+  "price_change": {
+   "m5": 0.34,
+   "h1": -19.26,
+   "h6": -1.05,
+   "h24": 103
+  },
+  "volume_usd": {
+   "h24": 1553883.27,
+   "h6": 339469.74,
+   "h1": 101129.1,
+   "m5": 1369.84
+  },
+  "top10": 0.172,
+  "smart": 150,
+  "kol": 8,
+  "gmgn_1h": {
+   "pullback": 0.556,
+   "bounce": 0.253,
+   "last6h_low_vs_dip": 0.028,
+   "peak_hours_ago": 9,
+   "volume_12h_vs_prior_12h": 4.131,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.556,
+   "bounce": 0.256,
+   "last6h_low_vs_dip": 0.028,
+   "peak_hours_ago": 9,
+   "volume_12h_vs_prior_12h": 3.886,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "baton",
+  "mint": "Hg5Ja55T5wESq4vyFoiVCMeHXtGyVA69X2UHq8hgpump",
+  "read_at": 1791551886,
+  "pair": "Cb7ZRgPLhji3Th7htXyKEqbXvNjPpeTvckXuWakBUhXu",
+  "price_usd": 0.01258,
+  "mcap_usd": 12566883,
+  "ath_mcap_usd": 18947781,
+  "off_ath": 0.337,
+  "age_hours": 712.8,
+  "holders": 17587,
+  "liquidity_usd": 738740,
+  "price_change": {
+   "m5": 0.06,
+   "h1": -2.48,
+   "h6": 1.01,
+   "h24": 48.92
+  },
+  "volume_usd": {
+   "h24": 2067364.07,
+   "h6": 132225.75,
+   "h1": 22682.98,
+   "m5": 596.94
+  },
+  "top10": 0.175,
+  "smart": 487,
+  "kol": 52,
+  "gmgn_1h": {
+   "pullback": 0.272,
+   "bounce": 0.08,
+   "last6h_low_vs_dip": 0.025,
+   "peak_hours_ago": 14,
+   "volume_12h_vs_prior_12h": 0.307,
+   "verdict": "not held"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "CRAWL",
+  "mint": "BXoHJddsWJLHtAopeiSbKUSELsu8hSFMs8baGMDkpump",
+  "read_at": 1791551887,
+  "pair": "2B8tftZ5ww8TREMr3pgkgERLNjJyJxEAPWMENViGMsL4",
+  "price_usd": 0.003839,
+  "mcap_usd": 3701511,
+  "ath_mcap_usd": 7716999,
+  "off_ath": 0.52,
+  "age_hours": 135.2,
+  "holders": 9930,
+  "liquidity_usd": 249188,
+  "price_change": {
+   "m5": -1.1,
+   "h1": -4.72,
+   "h6": -5.74,
+   "h24": -2.04
+  },
+  "volume_usd": {
+   "h24": 1486984.74,
+   "h6": 181975.17,
+   "h1": 20986.41,
+   "m5": 982.98
+  },
+  "top10": 0.158,
+  "smart": 153,
+  "kol": 12,
+  "gmgn_1h": {
+   "pullback": 0.732,
+   "bounce": 0.898,
+   "last6h_low_vs_dip": 0.848,
+   "peak_hours_ago": 78,
+   "volume_12h_vs_prior_12h": 0.335,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.731,
+   "bounce": 0.876,
+   "last6h_low_vs_dip": 0.855,
+   "peak_hours_ago": 78,
+   "volume_12h_vs_prior_12h": 0.309,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "Frank",
+  "mint": "HbPDWSqu8hpVMX6gMjwMDGe5rVgicWo3Qh3Jaojypump",
+  "read_at": 1791551904,
+  "pair": "745ATaSSWxvry5qt1XVv9eXuG884hDvNJfvA2o82dNBi",
+  "price_usd": 0.0006401,
+  "mcap_usd": 608498,
+  "ath_mcap_usd": 1010082,
+  "off_ath": 0.398,
+  "age_hours": 111,
+  "holders": 5399,
+  "liquidity_usd": 82463,
+  "price_change": {
+   "m5": -5.73,
+   "h1": -22.85,
+   "h6": -2.77,
+   "h24": -19.02
+  },
+  "volume_usd": {
+   "h24": 1433664.71,
+   "h6": 252170.47,
+   "h1": 62046.17,
+   "m5": 8032.93
+  },
+  "top10": 0.221,
+  "smart": 36,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.545,
+   "bounce": 0.304,
+   "last6h_low_vs_dip": 0.133,
+   "peak_hours_ago": 21,
+   "volume_12h_vs_prior_12h": 0.63,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.544,
+   "bounce": 0.348,
+   "last6h_low_vs_dip": 0.132,
+   "peak_hours_ago": 21,
+   "volume_12h_vs_prior_12h": 0.63,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "HOTBOT",
+  "mint": "8nnaeWCw8mUypcGAgbmSuzAT85uWx4UN12adDrMhXrGF",
+  "read_at": 1791551922,
+  "pair": "GLL3CzybpSCLZdoACf8QUM5YrKVwyA65kQ2RcTsJxxzV",
+  "price_usd": 0.001523,
+  "mcap_usd": 1467056,
+  "ath_mcap_usd": 2706823,
+  "off_ath": 0.458,
+  "age_hours": 175.5,
+  "holders": 3910,
+  "liquidity_usd": 139904,
+  "price_change": {
+   "m5": -0.53,
+   "h1": -1.92,
+   "h6": -9.1,
+   "h24": 7.79
+  },
+  "volume_usd": {
+   "h24": 597876.43,
+   "h6": 80678.29,
+   "h1": 11483.33,
+   "m5": 385.14
+  },
+  "top10": 0.199,
+  "smart": 115,
+  "kol": 12,
+  "gmgn_1h": {
+   "pullback": 0.528,
+   "bounce": 0.189,
+   "last6h_low_vs_dip": 0.144,
+   "peak_hours_ago": 48,
+   "volume_12h_vs_prior_12h": 0.304,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.528,
+   "bounce": 0.343,
+   "last6h_low_vs_dip": 0.196,
+   "peak_hours_ago": 45,
+   "volume_12h_vs_prior_12h": 0.34,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "AnyPS5",
+  "mint": "CWKbSd7jwMXXexP3pbwLAWMzr4HXAXTvt4R9pk2Vyyyc",
+  "read_at": 1791551970,
+  "pair": "GV5G2ZGz2vKzhXcSoUxgpFbLYanNgSRth1c3NxjWbbYk",
+  "price_usd": 0.0005983,
+  "mcap_usd": 551345,
+  "ath_mcap_usd": 1015722,
+  "off_ath": 0.457,
+  "age_hours": 64.6,
+  "holders": 1895,
+  "liquidity_usd": 76169,
+  "price_change": {
+   "m5": -1.68,
+   "h1": -17.25,
+   "h6": -12.49,
+   "h24": 151
+  },
+  "volume_usd": {
+   "h24": 1033907.92,
+   "h6": 100795.68,
+   "h1": 22855.04,
+   "m5": 1381.63
+  },
+  "top10": 0.192,
+  "smart": 133,
+  "kol": 6,
+  "gmgn_1h": {
+   "pullback": 0.506,
+   "bounce": 0.124,
+   "last6h_low_vs_dip": -0.051,
+   "peak_hours_ago": 11,
+   "volume_12h_vs_prior_12h": 0.856,
+   "verdict": "not held"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "SI276",
+  "mint": "HMYd9tosnUXuNHmq7pXmoePRVBLBBjA3JBfydq6upump",
+  "read_at": 1791551971,
+  "pair": "12jc1DzJpzbCDaKuM4brAKh9jcFry2TLG1FfGsL4ftCG",
+  "price_usd": 0.001587,
+  "mcap_usd": 1570313,
+  "ath_mcap_usd": 2294844,
+  "off_ath": 0.316,
+  "age_hours": 65.9,
+  "holders": 1987,
+  "liquidity_usd": 118663,
+  "price_change": {
+   "m5": -0.09,
+   "h1": 0.42,
+   "h6": -5.51,
+   "h24": 170
+  },
+  "volume_usd": {
+   "h24": 1066113.89,
+   "h6": 161818.33,
+   "h1": 20563.77,
+   "m5": 1644.19
+  },
+  "top10": 0.254,
+  "smart": 46,
+  "kol": 3,
+  "gmgn_1h": {
+   "pullback": 0.454,
+   "bounce": 0.261,
+   "last6h_low_vs_dip": 0.125,
+   "peak_hours_ago": 13,
+   "volume_12h_vs_prior_12h": 0.572,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.454,
+   "bounce": 0.253,
+   "last6h_low_vs_dip": 0.125,
+   "peak_hours_ago": 13,
+   "volume_12h_vs_prior_12h": 0.583,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "DRMR",
+  "mint": "7Xgc5RacHtGzfhw2HukUBk5V986yBbvshr7rrCoopump",
+  "read_at": 1791551972,
+  "pair": "4wbt5gf46kCt9dhzNFVtAEn5PnFr56U5HTpw27TVytvV",
+  "price_usd": 0.001256,
+  "mcap_usd": 1179984,
+  "ath_mcap_usd": 1407374,
+  "off_ath": 0.162,
+  "age_hours": 362.3,
+  "holders": 1805,
+  "liquidity_usd": 115547,
+  "price_change": {
+   "m5": 5.56,
+   "h1": 23.86,
+   "h6": 27.71,
+   "h24": 250
+  },
+  "volume_usd": {
+   "h24": 760117.33,
+   "h6": 266537.18,
+   "h1": 44292.98,
+   "m5": 3225.32
+  },
+  "top10": 0.206,
+  "smart": 80,
+  "kol": 7,
+  "gmgn_1h": {
+   "pullback": 0.51,
+   "bounce": 0.712,
+   "last6h_low_vs_dip": 0.075,
+   "peak_hours_ago": 8,
+   "volume_12h_vs_prior_12h": 2.641,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.51,
+   "bounce": 0.739,
+   "last6h_low_vs_dip": 0.076,
+   "peak_hours_ago": 8,
+   "volume_12h_vs_prior_12h": 2.415,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "ABU",
+  "mint": "6hTLdzZaaCjmqtn7RtaEMQsCbXT5Pg8q76tRViEGpump",
+  "read_at": 1791551974,
+  "pair": "2qWF4dn1JnqhCpAYJQnKVaKezzuUiG4xdnbnCSK1Pgcw",
+  "price_usd": 0.0004098,
+  "mcap_usd": 395897,
+  "ath_mcap_usd": 957192,
+  "off_ath": 0.586,
+  "age_hours": 158.5,
+  "holders": 1555,
+  "liquidity_usd": 64250,
+  "price_change": {
+   "m5": -1.77,
+   "h1": -6.01,
+   "h6": 36.72,
+   "h24": 340
+  },
+  "volume_usd": {
+   "h24": 499688.44,
+   "h6": 329035.93,
+   "h1": 24829.96,
+   "m5": 2735.05
+  },
+  "top10": 0.202,
+  "smart": 63,
+  "kol": 2,
+  "gmgn_1h": {
+   "pullback": 0.936,
+   "bounce": 7.533,
+   "last6h_low_vs_dip": 5.534,
+   "peak_hours_ago": 99,
+   "volume_12h_vs_prior_12h": 3.727,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.936,
+   "bounce": 7.175,
+   "last6h_low_vs_dip": 5.533,
+   "peak_hours_ago": 99,
+   "volume_12h_vs_prior_12h": 3.852,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "HAMSTER",
+  "mint": "DioisRY2M15WKza2te7pCvEAe7B1EVp4N1ZrM6tn52Sp",
+  "read_at": 1791551977,
+  "pair": "9yS6kearLBYAKeXoPr8adHirSa2mwUT86PkPgRrMkDqN",
+  "price_usd": 0.001748,
+  "mcap_usd": 1748412,
+  "ath_mcap_usd": 4061351,
+  "off_ath": 0.569,
+  "age_hours": 161.5,
+  "holders": 2449,
+  "liquidity_usd": 0,
+  "price_change": {
+   "m5": -5.84,
+   "h1": -18.46,
+   "h6": 14.74,
+   "h24": 1.49
+  },
+  "volume_usd": {
+   "h24": 668634.25,
+   "h6": 120203.35,
+   "h1": 27866.22,
+   "m5": 2806.68
+  },
+  "top10": 0.24,
+  "smart": 10,
+  "kol": 2,
+  "gmgn_1h": {
+   "pullback": 0.557,
+   "bounce": 0.575,
+   "last6h_low_vs_dip": 0.264,
+   "peak_hours_ago": 24,
+   "volume_12h_vs_prior_12h": 0.509,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.557,
+   "bounce": 0.574,
+   "last6h_low_vs_dip": 0.264,
+   "peak_hours_ago": 24,
+   "volume_12h_vs_prior_12h": 0.509,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "SARP",
+  "mint": "53gTSW4WFgrRHgQCtf5CyXgrEBNyNWHobYBAhqQJpump",
+  "read_at": 1791551995,
+  "pair": "DfSPxKSfu54iWjHDyGb4QeskRdewizhAwcZj97XKp5qj",
+  "price_usd": 0.001555,
+  "mcap_usd": 1533746,
+  "ath_mcap_usd": 1634138,
+  "off_ath": 0.061,
+  "age_hours": 258.3,
+  "holders": 3438,
+  "liquidity_usd": 112541,
+  "price_change": {
+   "m5": 0.15,
+   "h1": 52.57,
+   "h6": 39.77,
+   "h24": 57.35
+  },
+  "volume_usd": {
+   "h24": 674951.96,
+   "h6": 114064.89,
+   "h1": 65426.31,
+   "m5": 3996.49
+  },
+  "top10": 0.215,
+  "smart": 5,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.402,
+   "bounce": 0.571,
+   "last6h_low_vs_dip": -0.056,
+   "peak_hours_ago": 19,
+   "volume_12h_vs_prior_12h": 0.338,
+   "verdict": "not held"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "CATE",
+  "mint": "Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump",
+  "read_at": 1791551995,
+  "pair": "HMzvsEEmtzHhvZNw9uwbaG85HCTmFnkbhzUx16cy7ca3",
+  "price_usd": 0.05659,
+  "mcap_usd": 54571690,
+  "ath_mcap_usd": 126135567,
+  "off_ath": 0.567,
+  "age_hours": 1796.8,
+  "holders": 140772,
+  "liquidity_usd": 2762410,
+  "price_change": {
+   "m5": -1.19,
+   "h1": 1.1,
+   "h6": 6.15,
+   "h24": 4.65
+  },
+  "volume_usd": {
+   "h24": 2001038.32,
+   "h6": 292388.67,
+   "h1": 150664.75,
+   "m5": 9048.17
+  },
+  "top10": 0.151,
+  "smart": 725,
+  "kol": 99,
+  "gmgn_1h": {
+   "pullback": 0.307,
+   "bounce": 0.163,
+   "last6h_low_vs_dip": 0.077,
+   "peak_hours_ago": 68,
+   "volume_12h_vs_prior_12h": 0.535,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.307,
+   "bounce": 0.149,
+   "last6h_low_vs_dip": 0.076,
+   "peak_hours_ago": 68,
+   "volume_12h_vs_prior_12h": 0.534,
+   "verdict": "not held"
+  },
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "EVERYTHING",
+  "mint": "E6vtwCUtcNJdQEPGY8vWKahtu2sfwxQ4j68pUKm7pump",
+  "read_at": 1791552012,
+  "pair": "FcfEJ9uJFnfcSiaZgDueseCmj2np6MYxdm5h2JpFZBDc",
+  "price_usd": 0.006446,
+  "mcap_usd": 6442921,
+  "ath_mcap_usd": 8363552,
+  "off_ath": 0.23,
+  "age_hours": 54.3,
+  "holders": 5112,
+  "liquidity_usd": 241281,
+  "price_change": {
+   "m5": -1.21,
+   "h1": -1.54,
+   "h6": -2.96,
+   "h24": -0.61
+  },
+  "volume_usd": {
+   "h24": 601576.15,
+   "h6": 177931.38,
+   "h1": 19366.02,
+   "m5": 1504.43
+  },
+  "top10": 0.07,
+  "smart": 1,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.807,
+   "bounce": 3.032,
+   "last6h_low_vs_dip": 2.875,
+   "peak_hours_ago": 53,
+   "volume_12h_vs_prior_12h": 1.124,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.807,
+   "bounce": 2.999,
+   "last6h_low_vs_dip": 2.876,
+   "peak_hours_ago": 53,
+   "volume_12h_vs_prior_12h": 1.15,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "TANG",
+  "mint": "GKboyzRdB93iEpfr6Gjs8A2wXe7Tp4kVD5WwkNfepump",
+  "read_at": 1791552015,
+  "pair": "Fd2JgWzgt5ba9WbnJnRqNuf9NNTTu6eMHWpFpEWwyPfQ",
+  "price_usd": 0.0006773,
+  "mcap_usd": 642203,
+  "ath_mcap_usd": 1141084,
+  "off_ath": 0.437,
+  "age_hours": 90.6,
+  "holders": 1617,
+  "liquidity_usd": 84104,
+  "price_change": {
+   "m5": 0.51,
+   "h1": 3.22,
+   "h6": -5.89,
+   "h24": 74.82
+  },
+  "volume_usd": {
+   "h24": 168318.11,
+   "h6": 19560.94,
+   "h1": 2223.52,
+   "m5": 107.34
+  },
+  "top10": 0.199,
+  "smart": 90,
+  "kol": 8,
+  "gmgn_1h": {
+   "pullback": 0.854,
+   "bounce": 3.09,
+   "last6h_low_vs_dip": 2.208,
+   "peak_hours_ago": 82,
+   "volume_12h_vs_prior_12h": 0.495,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.839,
+   "bounce": 3.023,
+   "last6h_low_vs_dip": 2.288,
+   "peak_hours_ago": 82,
+   "volume_12h_vs_prior_12h": 0.456,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "DOTF",
+  "mint": "2mCHyxwTMn83dZktP1m57kmyA8MjkJYk2uv1Uh7AgHxS",
+  "read_at": 1791552034,
+  "pair": "Aunh9yVqZxDPCBpeQ8xPxonKSpWHtsHxoTsPoXMTBqn9",
+  "price_usd": 0.001204,
+  "mcap_usd": 1197045,
+  "ath_mcap_usd": 1304113,
+  "off_ath": 0.082,
+  "age_hours": 194.3,
+  "holders": 2102,
+  "liquidity_usd": 97788,
+  "price_change": {
+   "m5": 0.03,
+   "h1": -1.09,
+   "h6": 3.31,
+   "h24": 19.47
+  },
+  "volume_usd": {
+   "h24": 335215.13,
+   "h6": 85435.25,
+   "h1": 17898.29,
+   "m5": 502.72
+  },
+  "top10": 0.183,
+  "smart": 2,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.123,
+   "bounce": 0.078,
+   "last6h_low_vs_dip": 0.009,
+   "peak_hours_ago": 8,
+   "volume_12h_vs_prior_12h": 1.272,
+   "verdict": "no pullback"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "USDF",
+  "mint": "7MuvW6G2pDTGSjzpjqeDYigUsXqqd6TmEzLgvRRopump",
+  "read_at": 1791552035,
+  "pair": "Aqp9EKhgp1U35UsBDaYgLpgnVZUyeZLsHFXfzKw3cYE9",
+  "price_usd": 0.001947,
+  "mcap_usd": 1842237,
+  "ath_mcap_usd": 2570850,
+  "off_ath": 0.283,
+  "age_hours": 227.8,
+  "holders": 6329,
+  "liquidity_usd": 126376,
+  "price_change": {
+   "h1": -0.33,
+   "h6": 1.37,
+   "h24": 2.93
+  },
+  "volume_usd": {
+   "h24": 299582.2,
+   "h6": 46854.13,
+   "h1": 7272.46,
+   "m5": 0
+  },
+  "top10": 0.266,
+  "smart": 11,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.684,
+   "bounce": 1.269,
+   "last6h_low_vs_dip": 1.218,
+   "peak_hours_ago": 67,
+   "volume_12h_vs_prior_12h": 0.389,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.684,
+   "bounce": 1.266,
+   "last6h_low_vs_dip": 1.215,
+   "peak_hours_ago": 67,
+   "volume_12h_vs_prior_12h": 0.388,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "NINJACAT",
+  "mint": "9CPfv7rc6vxBd3jtovmZtf5Zy8bdvssv8c4BwzbGk147",
+  "read_at": 1791552052,
+  "pair": "HSJ3UmgN1HpVVhY3kQi1V3kmASxFDSGeVVWSxp5MAJzw",
+  "price_usd": 0.002096,
+  "mcap_usd": 2096626,
+  "ath_mcap_usd": 2812672,
+  "off_ath": 0.255,
+  "age_hours": 526.6,
+  "holders": 2188,
+  "liquidity_usd": 161708,
+  "price_change": {
+   "m5": -0.5,
+   "h1": -1.26,
+   "h6": 5.99,
+   "h24": 73.5
+  },
+  "volume_usd": {
+   "h24": 1330108.19,
+   "h6": 35440.74,
+   "h1": 2476.67,
+   "m5": 459.35
+  },
+  "top10": 0.252,
+  "smart": 74,
+  "kol": 4,
+  "gmgn_1h": {
+   "pullback": 0.519,
+   "bounce": 0.51,
+   "last6h_low_vs_dip": 0.311,
+   "peak_hours_ago": 19,
+   "volume_12h_vs_prior_12h": 0.39,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.22,
+   "bounce": 0.091,
+   "last6h_low_vs_dip": 0.088,
+   "peak_hours_ago": 64,
+   "volume_12h_vs_prior_12h": 0.161,
+   "verdict": "no pullback"
+  },
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "STONKINU",
+  "mint": "6XhzSy3VTTkwqMUSQsStM3ncGy6ozcPnzLVmv4HZ64cC",
+  "read_at": 1791552054,
+  "pair": "98T82C2aQXYBG72NfpWbtssV21J1VvxTE2fM7ixyyNmf",
+  "price_usd": 0.002681,
+  "mcap_usd": 2681797,
+  "ath_mcap_usd": 4155642,
+  "off_ath": 0.355,
+  "age_hours": 365.6,
+  "holders": 2776,
+  "liquidity_usd": 105445,
+  "price_change": {
+   "m5": -0.45,
+   "h1": 1.82,
+   "h6": -20.76,
+   "h24": 44.14
+  },
+  "volume_usd": {
+   "h24": 384978.9,
+   "h6": 37389.72,
+   "h1": 3913.14,
+   "m5": 147.5
+  },
+  "top10": 0.115,
+  "smart": 36,
+  "kol": 3,
+  "gmgn_1h": {
+   "pullback": 0.427,
+   "bounce": 0.071,
+   "last6h_low_vs_dip": -0.046,
+   "peak_hours_ago": 12,
+   "volume_12h_vs_prior_12h": 0.913,
+   "verdict": "not held"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "ATFS",
+  "mint": "AtfSFPJDi95oTn95tDNrKuWQKEHoZ5otg7wFSHTr9kSW",
+  "read_at": 1791552055,
+  "pair": "9Y66XyQCAHfzJjdowReRPMbbv5voutooc8M9XfQUccJR",
+  "price_usd": 0.00151,
+  "mcap_usd": 1506454,
+  "ath_mcap_usd": 1528380,
+  "off_ath": 0.014,
+  "age_hours": 176.3,
+  "holders": 1376,
+  "liquidity_usd": 121596,
+  "price_change": {
+   "m5": 0.03,
+   "h1": 1.42,
+   "h6": 1.52,
+   "h24": 7.45
+  },
+  "volume_usd": {
+   "h24": 86245.56,
+   "h6": 10988.77,
+   "h1": 4959.25,
+   "m5": 10.83
+  },
+  "top10": 0.176,
+  "smart": 0,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.043,
+   "bounce": 0.053,
+   "last6h_low_vs_dip": 0.027,
+   "peak_hours_ago": 12,
+   "volume_12h_vs_prior_12h": 0.35,
+   "verdict": "no pullback"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "Pumpoween",
+  "mint": "5GefefPX1mDs6ZJB1apYmz6fCTCiNJpHturZ9bvFpump",
+  "read_at": 1791552056,
+  "pair": "8NVFB1unNk9aDtL5hooF8Hahf2rt4GLPWx9ctEadikHg",
+  "price_usd": 0.0009684,
+  "mcap_usd": 910477,
+  "ath_mcap_usd": 1431271,
+  "off_ath": 0.364,
+  "age_hours": 833.5,
+  "holders": 4015,
+  "liquidity_usd": 90370,
+  "price_change": {
+   "m5": 0.4,
+   "h1": 9.83,
+   "h6": -6.33,
+   "h24": -3.48
+  },
+  "volume_usd": {
+   "h24": 124632.25,
+   "h6": 19011.72,
+   "h1": 7795.85,
+   "m5": 2509.74
+  },
+  "top10": 0.263,
+  "smart": 14,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.226,
+   "bounce": 0.003,
+   "last6h_low_vs_dip": -0.11,
+   "peak_hours_ago": 34,
+   "volume_12h_vs_prior_12h": 0.5,
+   "verdict": "no pullback"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "ANT",
+  "mint": "7ypCq2CJ4fnbtS3z2B1W1UT2he5E3u7Md6Gy1ri7uGrQ",
+  "read_at": 1791552056,
+  "pair": "3b2ys5YveWJ7D6SusGTESpUnmAUzNitHMNNftsmAmxST",
+  "price_usd": 0.001266,
+  "mcap_usd": 1266077,
+  "ath_mcap_usd": 2723655,
+  "off_ath": 0.535,
+  "age_hours": 418.6,
+  "holders": 927,
+  "liquidity_usd": 95504,
+  "price_change": {
+   "m5": 0.61,
+   "h1": -6.94,
+   "h6": 22.51,
+   "h24": -3.8
+  },
+  "volume_usd": {
+   "h24": 172452.46,
+   "h6": 20154.45,
+   "h1": 2702.3,
+   "m5": 163.25
+  },
+  "top10": 0.194,
+  "smart": 29,
+  "kol": 1,
+  "gmgn_1h": {
+   "pullback": 0.712,
+   "bounce": 0.519,
+   "last6h_low_vs_dip": 0.18,
+   "peak_hours_ago": 42,
+   "volume_12h_vs_prior_12h": 0.375,
+   "verdict": "held"
+  },
+  "gecko_1h": {
+   "pullback": 0.698,
+   "bounce": 0.442,
+   "last6h_low_vs_dip": 0.176,
+   "peak_hours_ago": 42,
+   "volume_12h_vs_prior_12h": 0.393,
+   "verdict": "held"
+  },
+  "confirmed": true
+ },
+ {
+  "kind": "held",
+  "symbol": "CAT",
+  "mint": "8erE7RkkoiGYJtCyQdfwMpnNA8cAkY14Xe6RYjjHAdKP",
+  "read_at": 1791552073,
+  "pair": "7sY6BrhDBkJdcYFrDd1M49hinSXrqk2bzS3rT6Juanch",
+  "price_usd": 0.0007388,
+  "mcap_usd": 738833,
+  "ath_mcap_usd": 872528,
+  "off_ath": 0.153,
+  "age_hours": 429.5,
+  "holders": 2378,
+  "liquidity_usd": 76468,
+  "price_change": {
+   "h1": 0.19,
+   "h6": 0.64,
+   "h24": 26.85
+  },
+  "volume_usd": {
+   "h24": 29426.44,
+   "h6": 2873.93,
+   "h1": 60.49,
+   "m5": 0
+  },
+  "top10": 0.251,
+  "smart": 18,
+  "kol": 1,
+  "gmgn_1h": {
+   "pullback": 0.207,
+   "bounce": 0.082,
+   "last6h_low_vs_dip": 0.006,
+   "peak_hours_ago": 21,
+   "volume_12h_vs_prior_12h": 0.189,
+   "verdict": "no pullback"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "GATO",
+  "mint": "HsprHxBRgiVaQdRf3TnKNuZZtaX9JUSPgMFdAkk6pump",
+  "read_at": 1791552074,
+  "pair": "5E3dXLXGwmTDCokA51WYYaKttjFZBwqCoyUHBUi5gt2m",
+  "price_usd": 0.001784,
+  "mcap_usd": 1761153,
+  "ath_mcap_usd": 3047640,
+  "off_ath": 0.422,
+  "age_hours": 1080.9,
+  "holders": 2317,
+  "liquidity_usd": 126400,
+  "price_change": {
+   "h1": 5.95,
+   "h6": -12.61,
+   "h24": -0.33
+  },
+  "volume_usd": {
+   "h24": 68872.97,
+   "h6": 15018.11,
+   "h1": 4459.41,
+   "m5": 0
+  },
+  "top10": 0.218,
+  "smart": 18,
+  "kol": 0,
+  "gmgn_1h": {
+   "pullback": 0.09,
+   "bounce": -0.065,
+   "last6h_low_vs_dip": -0.119,
+   "peak_hours_ago": 9,
+   "volume_12h_vs_prior_12h": 0.721,
+   "verdict": "no pullback"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ },
+ {
+  "kind": "held",
+  "symbol": "neet",
+  "mint": "Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump",
+  "read_at": 1791552075,
+  "pair": "5wNu5QhdpRGrL37ffcd6TMMqZugQgxwafgz477rShtHy",
+  "price_usd": 0.03276,
+  "mcap_usd": 32754639,
+  "ath_mcap_usd": 55948735,
+  "off_ath": 0.415,
+  "age_hours": 12732.4,
+  "holders": 32967,
+  "liquidity_usd": 1906558,
+  "price_change": {
+   "m5": -0.28,
+   "h1": -1.39,
+   "h6": -1.63,
+   "h24": 4.56
+  },
+  "volume_usd": {
+   "h24": 490580.37,
+   "h6": 35966.06,
+   "h1": 9033.02,
+   "m5": 1139.83
+  },
+  "top10": 0.173,
+  "smart": 702,
+  "kol": 190,
+  "gmgn_1h": {
+   "pullback": 0.315,
+   "bounce": 0.088,
+   "last6h_low_vs_dip": 0.08,
+   "peak_hours_ago": 98,
+   "volume_12h_vs_prior_12h": 0.16,
+   "verdict": "not held"
+  },
+  "gecko_1h": null,
+  "confirmed": false
+ }
+]
