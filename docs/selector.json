@@ -1,0 +1,174 @@
+{
+ "counts": {
+  "sol": 123
+ },
+ "calm_reads": 87,
+ "reports": [
+  {
+   "name": "selector",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 0,
+    "positive_day_share": 0.0,
+    "max_drawdown": 0.0,
+    "worst_decile": 0.0,
+    "mean_per_deployed_day": 0.0,
+    "positive_deployed_share": 0.0,
+    "compounded": 0.0
+   },
+   "mean_ci90": [
+    0.0,
+    0.0
+   ],
+   "cost_take": 0.0,
+   "cost_sit": 0.0,
+   "passes": false,
+   "why": "deployed on 0 days"
+  },
+  {
+   "name": "always SOL",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 0,
+    "positive_day_share": 0.0,
+    "max_drawdown": 0.0,
+    "worst_decile": 0.0,
+    "mean_per_deployed_day": 0.0,
+    "positive_deployed_share": 0.0,
+    "compounded": 0.0
+   },
+   "mean_ci90": [
+    0.0,
+    0.0
+   ],
+   "cost_take": 0.0,
+   "cost_sit": 0.0,
+   "passes": false,
+   "why": "the default"
+  },
+  {
+   "name": "always 1h Bid-Ask",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.000975,
+    2.9e-05,
+    -0.000109,
+    -0.0009
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.25,
+    "max_drawdown": -0.00195396758626154,
+    "worst_decile": -0.0009750042354042471,
+    "mean_per_deployed_day": -0.000488747868802583,
+    "positive_deployed_share": 0.25,
+    "compounded": -0.00195396758626154
+   },
+   "mean_ci90": [
+    -0.0009190881993224815,
+    -3.976885958876288e-05
+   ],
+   "cost_take": 0.001539359907265132,
+   "cost_sit": 2.4372100285794304e-05,
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "always 1h Spot",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.005707,
+    -0.000222,
+    -0.000977,
+    -0.003525
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.01039848547492439,
+    "worst_decile": -0.005706677143602385,
+    "mean_per_deployed_day": -0.0026074634574957396,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.01039848547492439
+   },
+   "mean_ci90": [
+    -0.0045241467835131785,
+    -0.0005992115868310425
+   ],
+   "cost_take": 0.008115722360958411,
+   "cost_sit": 9.777732949039782e-05,
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "always 6h Bid-Ask only when calm, else SOL",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.000406,
+    -0.000675,
+    -0.000788,
+    -0.009639
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.011487823834788191,
+    "worst_decile": -0.009638522451648309,
+    "mean_per_deployed_day": -0.002876736696297478,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.011487823834788191
+   },
+   "mean_ci90": [
+    -0.005213176981000177,
+    -0.0005685589055059092
+   ],
+   "cost_take": 0.008709655258241526,
+   "cost_sit": 2.6481723116363967e-05,
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  }
+ ],
+ "adopted": false
+}

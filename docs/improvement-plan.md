@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### 2026-10-11, strategy selector
+
+The menu is in `src/dexter/quant/selector.ts`. For each read the capital choice is sit in SOL, 1h SOL-below Bid-Ask, 1h SOL-below Spot, or a 6h Bid-Ask offered only when the coin is at least 48h old and the prior 6h return is inside ±20%. Watch and avoid deploy nothing, so a tie with SOL stays in SOL. An arm is eligible only from earlier days, and only if the mean is above 0, the 90% interval is above 0, drawdown is inside 10%, the worst decile is inside 5%, and at least half the days are positive.
+
+On the 123 reads after the first three days, the selector chose SOL every time. Always-on 1h Bid-Ask was −0.05%/day, always-on 1h Spot was −0.26%/day, and 6h Bid-Ask only on the calm pools was −0.29%/day. None beat sitting. The coin line and the lookout line now say `selector: sit in SOL`. Detail is in `docs/selector.md`.
+
 ### 2026-10-11, the five queued tests
 
 Nothing proposed. The default stays sit in SOL. Detail is in `docs/queue-oos.md`.

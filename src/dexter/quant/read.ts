@@ -9,6 +9,7 @@ import { bundleTokens, knownBundlersInTop, launchForensics } from "../feeds/isit
 import { devCashflow } from "../feeds/devflow";
 import { pumpSocial } from "../feeds/pumpSocial";
 import * as I from "../../karma/quant/indicators";
+import { selectorSentence } from "./selector";
 
 /**
  * DEXTER, PEDRO'S PERSONAL QUANT (Pedro, 2 Oct: "kill the fly.io and the paper bot, dexter will be my personal quant").
@@ -1065,7 +1066,7 @@ async function lookout() {
     const swing6 = cs.length >= 6 ? Math.max(...cs.slice(-6).map((c) => c.h)) / Math.min(...cs.slice(-6).map((c) => c.l)) - 1 : 9;
     const lpNo = [!stable ? sh.state : null, !bundlesOut ? "bundles not out" : null, cashout > 50 ? "dev cashing out" : null, !pool ? "no SOL Meteora pool" : pool.tvl < LOOK.lpMinTvlUsd ? `pool TVL $${Math.round(pool.tvl / 1e3)}k` : null, swing6 > LOOK.lpMaxSwing6h ? `6h swing ${Math.round(swing6 * 100)}%` : null].filter(Boolean) as string[];
     const since = l.added_price ? Number(live.priceUsd) / l.added_price - 1 : null;
-    console.log(`${tag.padEnd(22)} LP ${lpNo.length ? "no " : "YES"} · coin ${coinNo.length ? "no " : "YES"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · ${bandSentence(age, loadBands())}`);
+    console.log(`${tag.padEnd(22)} LP ${lpNo.length ? "no " : "YES"} · coin ${coinNo.length ? "no " : "YES"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · ${bandSentence(age, loadBands())} · ${selectorSentence("sol")}`);
     const reasons = [...new Set([...coinNo, ...lpNo.filter((r) => !coinNo.some((c) => c.startsWith(r.split(" (")[0].slice(0, 12))))])];
     if (pool && !lpNo.length) console.log(`${"".padEnd(22)} pool ${pool.address} (${pool.name}, TVL $${Math.round(pool.tvl / 1e3)}k, fee ${pool.pool_config.base_fee_pct}%)`);
     if (reasons.length) console.log(`${"".padEnd(22)} why not: ${reasons.join("; ")}`);
@@ -1073,7 +1074,8 @@ async function lookout() {
     if (!coinNo.length) yes.push(`${tag} coin`);
     if (!lpNo.length) yes.push(`${tag} LP`);
   }
-  console.log(`\n${yes.length ? `filters would say yes: ${yes.join(", ")}. Printed only. The calls ledger is unchanged. LP stays no until fee capture is measured on the position's own hours.` : "no yes today: nothing on the list has dumped, found a floor and lost its bundles yet"}`);
+  console.log(`\n${yes.length ? `filters would say yes: ${yes.join(", ")}. Printed only. The calls ledger is unchanged.` : "no yes today: nothing on the list has dumped, found a floor and lost its bundles yet"}`);
+  console.log(`${selectorSentence("sol")}. That is the choice until an arm clears the out-of-sample bar. Watch and avoid deploy nothing, so they stay this choice.`);
 }
 
 // ---------- walk-forward backtest (11 Oct) ----------
@@ -1354,7 +1356,7 @@ function printRead(r: Awaited<ReturnType<typeof spotRead>>) {
   if (!r) return;
   const d = r.dossier as Record<string, any>, k = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : `${Math.round(x / 1e3)}k`);
   const m = d.money_all_trades, c = d.cohorts_smart_and_bundlers, e = d.exit_impact, s = d.pump_social;
-  console.log(`\n${d.symbol} · ${d.age_hours}h old · mcap $${k(d.mcap_usd ?? 0)} (ATH $${k(d.ath_mcap ?? 0)}) · liq $${k(d.liquidity_usd ?? 0)} · holders ${d.holders}`);
+  console.log(`\n${d.symbol} · ${d.age_hours}h old · mcap $${k(d.mcap_usd ?? 0)} (ATH $${k(d.ath_mcap ?? 0)}) · liq $${k(d.liquidity_usd ?? 0)} · holders ${d.holders} · ${selectorSentence("sol")}`);
   console.log(`${spotLine(r)} · 1h bought/sold $${k(m["1h"].buy_usd)}/$${k(m["1h"].sell_usd)} (avg trade $${m["1h"].avg_trade_usd}) · $500+ ratio ${d.big_money_500usd?.ratio ?? "-"}`);
   console.log(`bundlers hold ${c?.bundlers?.holding_pct ?? "-"}%, ${c?.bundlers?.sold_last_15m ?? "-"} sold in 15m · smart money holds ${c?.smart?.holding_pct ?? "-"}% · top100 selling in 15m ${e?.top100_selling_last_15m ?? "-"} · one-hand clusters ${e?.funding_clusters_2plus ?? "-"}`);
   for (const g of (e?.groups ?? []).filter((g: any) => g.wallets && g.group !== "top100")) console.log(`  if ${g.group} (${g.wallets}w, ${g.supply_pct}%) dumps: ${g.price_left_pct}% of the price left`);
