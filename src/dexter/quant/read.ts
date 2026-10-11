@@ -22,6 +22,7 @@ import * as I from "../../karma/quant/indicators";
  *   npm run quant -- coin <mint>      one coin, spot and LP
  *   npm run quant -- top [n]          the sweep's universe only: top n=50 by 1h volume, rug reads, no LP
  *   npm run quant -- score            score every rug read whose hour is over + the calibration so far (sweep runs it first)
+ *   npm run quant -- lpbackfill       read-only Meteora closed-position backfill (no wallet, no signing)
  *   npm run quant -- held             900+ holders, within 60% of the ATH, held after a pullback (GMGN + Gecko charts);
  *                                     scores the earlier lists 24h on for upside first
  *
@@ -1275,10 +1276,11 @@ async function main() {
   else if (cmd === "training") { const { buildTraining } = await import("./training"); return buildTraining(); }
   else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
   else if (cmd === "lpsim") { const { lpBacktest, lpReport } = await import("./lpsim"); return lpReport((await lpBacktest()) as never); }
+  else if (cmd === "lpbackfill") { const { lpBackfill } = await import("./lpbackfill"); return lpBackfill(); }
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | training | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | training | call <mint> <action> <grade> [note] | lpsim | lpbackfill | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
