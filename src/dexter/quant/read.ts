@@ -649,6 +649,10 @@ async function sweep(n = 50, withLp = true) {
 }
 
 /** The coin's Meteora DLMM pool that pays best now (fee/TVL 24h, at least $10k TVL), if any. */
+/** The pool an LP would actually use: the deepest SOL pair (11 Oct: by fee/TVL, bestPool picked SI's $64k pool over its
+ *  $957k one, and the LP backtest found the top fee/TVL pools are where SOL-below loses most). */
+const deepestPool = async (mint: string) =>
+  (await pools({ filterBy: `token_x=${mint} && token_y=So11111111111111111111111111111111111111112 && tvl>=10000`, sortBy: "tvl:desc", pageSize: 3 }).catch(() => ({ data: [] as Pool[] }))).data[0] ?? null;
 const bestPool = async (mint: string) =>
   (await pools({ filterBy: `token_x=${mint} && tvl>=10000`, sortBy: "fee_tvl_ratio_24h:desc", pageSize: 3 }).catch(() => ({ data: [] as Pool[] }))).data[0] ?? null;
 
@@ -697,10 +701,10 @@ async function logCall(mint: string, action: string, grade: string, by: string, 
   if (!live) throw new Error(`no live pair for ${mint}`);
   const sym = (live as any).baseToken?.symbol ?? (((await tokenInfo(mint).catch(() => ({}))) as { symbol?: string }).symbol ?? "?");
   const c: Call = { id: `${Date.now().toString(36)}-${mint.slice(0, 4)}`, at: Math.floor(Date.now() / 1000), mint, symbol: sym, pair: live.pairAddress, price_usd: Number(live.priceUsd), action, grade, by, note };
-  if (action === "sol_below" || action === "token_above") { const p = await bestPool(mint).catch(() => null); if (p) Object.assign(c, { pool: p.address, tvl_usd: Math.round(p.tvl), base_fee_pct: p.pool_config.base_fee_pct }); }
+  if (action === "sol_below" || action === "token_above") { const p = await deepestPool(mint).catch(() => null); if (p) Object.assign(c, { pool: p.address, tvl_usd: Math.round(p.tvl), base_fee_pct: p.pool_config.base_fee_pct }); }
   const all = loadCalls(); all.push(c);
   writeFileSync(CALLS_FILE(), JSON.stringify(all, null, 1));
-  console.log(`logged ${c.id}: ${by} · ${action} ${sym} (${grade}) at $${c.price_usd}${c.pool ? ` · pool ${c.pool.slice(0, 6)}… TVL $${Math.round((c.tvl_usd ?? 0) / 1e3)}k` : ""}`);
+  console.log(`logged ${c.id}: ${by} · ${action} ${sym} (${grade}) at $${c.price_usd}${c.pool ? ` · pool ${c.pool} TVL $${Math.round((c.tvl_usd ?? 0) / 1e3)}k` : ""}`);
   return c;
 }
 
@@ -912,7 +916,8 @@ async function lookout() {
   const yes: string[] = [];
   for (const l of L) {
     const now = Math.floor(Date.now() / 1000), live = await dexPair(l.mint);
-    if (!live) { console.log(`${l.symbol.padEnd(11)} LP no · coin no · no live pair (dead or delisted)`); continue; }
+    const tag = `${l.symbol} ${l.mint.slice(0, 4)}…${l.mint.slice(-4)}`; // two coins can share a ticker (11 Oct: two DOPEs)
+    if (!live) { console.log(`${tag.padEnd(22)} LP no · coin no · no live pair (dead or delisted)`); continue; }
     const from = Math.min(l.added_at - 24 * 3600, now - 96 * 3600);
     const cs = ((await kline(l.mint, "1h", from, now).catch(() => [])) as Candle[]).map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
     const sh = lookShape(cs);
@@ -928,16 +933,17 @@ async function lookout() {
     const stable = sh.state === "stabilizing" || sh.state === "picking up";
     const coinNo = [!stable ? sh.state : null, !bundlesOut ? (lf ? `bundles not out (insiders ${insiders ?? "-"}%, flagged ${flagged ?? "-"}%, serial bundlers ${serial ?? "-"}%)` : "launch not scanned by isitbundled") : null,
       cashout > 50 ? `dev sent ${Math.round(cashout)} SOL to exchanges in 7d` : null, p !== null && p > LOOK.maxModelP ? `drop risk ${Math.round(p * 100)}%` : null, liq < LOOK.minLiqUsd ? `liquidity $${Math.round(liq / 1e3)}k` : null].filter(Boolean) as string[];
-    const pool = await bestPool(l.mint).catch(() => null);
+    const pool = await deepestPool(l.mint).catch(() => null);
     const swing6 = cs.length >= 6 ? Math.max(...cs.slice(-6).map((c) => c.h)) / Math.min(...cs.slice(-6).map((c) => c.l)) - 1 : 9;
     const lpNo = [!stable ? sh.state : null, !bundlesOut ? "bundles not out" : null, cashout > 50 ? "dev cashing out" : null, !pool ? "no SOL Meteora pool" : pool.tvl < LOOK.lpMinTvlUsd ? `pool TVL $${Math.round(pool.tvl / 1e3)}k` : null, swing6 > LOOK.lpMaxSwing6h ? `6h swing ${Math.round(swing6 * 100)}%` : null].filter(Boolean) as string[];
     const since = l.added_price ? Number(live.priceUsd) / l.added_price - 1 : null;
-    console.log(`${l.symbol.padEnd(11)} LP ${lpNo.length ? "no " : "YES"} · coin ${coinNo.length ? "no " : "YES"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · drop risk ${p === null ? "-" : Math.round(p * 100) + "%"}`);
+    console.log(`${tag.padEnd(22)} LP ${lpNo.length ? "no " : "YES"} · coin ${coinNo.length ? "no " : "YES"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · drop risk ${p === null ? "-" : Math.round(p * 100) + "%"}`);
     const reasons = [...new Set([...coinNo, ...lpNo.filter((r) => !coinNo.some((c) => c.startsWith(r.split(" (")[0].slice(0, 12))))])];
-    if (reasons.length) console.log(`${"".padEnd(11)} why not: ${reasons.join("; ")}`);
-    console.log(`${"".padEnd(11)} ${l.mint} · on the list since ${new Date(l.added_at * 1000).toISOString().slice(5, 16)}: ${l.reason}`);
-    if (!coinNo.length) { yes.push(`${l.symbol} coin`); await logCall(l.mint, "buy", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
-    if (!lpNo.length) { yes.push(`${l.symbol} LP`); await logCall(l.mint, "sol_below", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
+    if (pool && !lpNo.length) console.log(`${"".padEnd(22)} pool ${pool.address} (${pool.name}, TVL $${Math.round(pool.tvl / 1e3)}k, fee ${pool.pool_config.base_fee_pct}%)`);
+    if (reasons.length) console.log(`${"".padEnd(22)} why not: ${reasons.join("; ")}`);
+    console.log(`${"".padEnd(22)} ${l.mint} · on the list since ${new Date(l.added_at * 1000).toISOString().slice(5, 16)}: ${l.reason}`);
+    if (!coinNo.length) { yes.push(`${tag} coin`); await logCall(l.mint, "buy", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
+    if (!lpNo.length) { yes.push(`${tag} LP`); await logCall(l.mint, "sol_below", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
   }
   console.log(`\n${yes.length ? `yes: ${yes.join(", ")} (logged to the calls ledger, scored at 6h / 24h / 72h)` : "no yes today: nothing on the list has dumped, found a floor and lost its bundles yet"}`);
 }
