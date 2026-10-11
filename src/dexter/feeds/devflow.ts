@@ -21,7 +21,7 @@ type Tx = { timestamp: number; type: string; source: string; nativeTransfers?: {
 
 /** Helius parsed history first; when Helius is out (11 Oct: "max usage reached", the key is shared with Karma and the
  *  lab), the public RPC rebuilds the same shape from parsed transactions, fewer of them (one call each, paced). */
-async function history(address: string, depth = 40): Promise<Tx[] | null> {
+async function history(address: string, depth = process.env.ALCHEMY_API_KEY ? 100 : 40): Promise<Tx[] | null> {
   const ck = `devflow:history:${address}`;
   const hit = await cache.get<Tx[]>(ck);
   if (hit) return hit;
@@ -39,13 +39,14 @@ async function heliusHistory(address: string): Promise<Tx[] | null> {
   return Array.isArray(j) ? j : null;
 }
 
-const RPC = "https://api.mainnet-beta.solana.com";
+// Alchemy when its key is set (11 Oct: Helius at its cap, the public endpoint slow and rate-limited), else public
+const RPC = process.env.ALCHEMY_API_KEY ? `https://solana-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}` : "https://api.mainnet-beta.solana.com";
 const PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", PUMP_AMM = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpMSwMn52FMfXEA";
 let nextRpc = 0;
 async function rpc<T>(method: string, params: unknown[]): Promise<T | null> {
   for (let a = 0; a < 3; a++) {
     const wait = nextRpc - Date.now();
-    nextRpc = Math.max(nextRpc, Date.now()) + 250;
+    nextRpc = Math.max(nextRpc, Date.now()) + (process.env.ALCHEMY_API_KEY ? 60 : 250);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     const r = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
     if (r?.ok) return (((await r.json().catch(() => null)) as { result?: T } | null)?.result ?? null);

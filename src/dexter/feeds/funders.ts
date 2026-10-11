@@ -15,7 +15,7 @@ import { cache } from "../rpc";
  *
  * Public mainnet RPC (2 calls per unnamed funder, paced, cached a day): Helius credits are kept for the reads that need them.
  */
-const RPC = "https://api.mainnet-beta.solana.com";
+const RPC = process.env.ALCHEMY_API_KEY ? `https://solana-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}` : "https://api.mainnet-beta.solana.com";
 const SERVICE_SOL = 1_000;
 const SERVICE_TX_PER_MIN = 10;
 export type FunderKind = "exchange" | "bot" | "program" | "service" | "wallet";

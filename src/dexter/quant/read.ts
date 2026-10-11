@@ -636,6 +636,7 @@ async function sweep(n = 50, withLp = true) {
   };
   await Promise.all([worker(), worker(), worker()]);
   rmSync(partial, { force: true });
+  lookoutFromSweep(screens, out as H[]);
   if (!withLp) return out;
   const lp = ((await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: LP_FILTER, pageSize: 100 }).catch((e) => (console.log(`lp: Meteora failed: ${(e as Error).message}`), { data: [] as Pool[] }))).data)
     .filter((p) => p.token_y.address === "So11111111111111111111111111111111111111112" && !p.is_blacklisted && p.fee_tvl_ratio["1h"] > 0).slice(0, 15);
@@ -665,6 +666,95 @@ async function board(n = 20) {
     console.log(`${t.symbol} done${p ? " (+LP)" : ""}`);
   }
   return out;
+}
+
+// ---------- outcomes and the calls ledger (11 Oct) ----------
+/** Pedro, 11 Oct: "how can we improve the model if this doesn't happen?" The 1h drop score was the only feedback. Every
+ *  saved read (sweep deep dives, screen rows, Pedro's coin reads) and every logged call now gets its path over 6h, 24h and
+ *  72h from Gecko hourly candles of the pool read (pinned to the coin): high, low, end, and +50%-before-35% within 24h,
+ *  the upside question. One call per pool covers ~100h of reads; reads are revisited until their 72h are in.
+ *  data/quant/outcomes.json, keyed like scores.json (file:mint) and calls (call:<id>). */
+const OUT_H = [6, 24, 72] as const;
+type Path = { t: number; h: number; l: number; c: number }[];
+function pathStats(cs: Path, t0: number, p0: number) {
+  const o: H = {};
+  for (const h of OUT_H) {
+    const w = cs.filter((c) => c.t >= t0 - 3599 && c.t < t0 + h * 3600);
+    if (!w.length || cs[cs.length - 1].t < t0 + (h - 1) * 3600) continue; // window not over yet
+    const up = w.findIndex((c) => c.h >= (1 + UPSIDE.up) * p0), dn = w.findIndex((c) => c.l <= (1 - UPSIDE.down) * p0);
+    o[`h${h}`] = { max: r3(Math.max(...w.map((c) => c.h)) / p0 - 1), min: r3(Math.min(...w.map((c) => c.l)) / p0 - 1), end: r3(w[w.length - 1].c / p0 - 1), up50_first: up >= 0 && (dn < 0 || up < dn), down35: dn >= 0 };
+  }
+  return o;
+}
+const CALLS_FILE = () => path.join(process.cwd(), "data", "quant", "calls.json");
+type Call = { id: string; at: number; mint: string; symbol: string; pair: string; price_usd: number; action: string; grade: string; by: string; note: string; pool?: string; tvl_usd?: number; base_fee_pct?: number };
+const loadCalls = (): Call[] => { try { return JSON.parse(readFileSync(CALLS_FILE(), "utf8")); } catch { return []; } };
+const CALL_ACTIONS = ["avoid", "buy", "sol_below", "token_above", "skip", "watch", "asked"];
+
+async function logCall(mint: string, action: string, grade: string, by: string, note: string) {
+  if (!CALL_ACTIONS.includes(action)) throw new Error(`action must be one of ${CALL_ACTIONS.join(", ")}`);
+  const live = await dexPair(mint);
+  if (!live) throw new Error(`no live pair for ${mint}`);
+  const sym = (live as any).baseToken?.symbol ?? (((await tokenInfo(mint).catch(() => ({}))) as { symbol?: string }).symbol ?? "?");
+  const c: Call = { id: `${Date.now().toString(36)}-${mint.slice(0, 4)}`, at: Math.floor(Date.now() / 1000), mint, symbol: sym, pair: live.pairAddress, price_usd: Number(live.priceUsd), action, grade, by, note };
+  if (action === "sol_below" || action === "token_above") { const p = await bestPool(mint).catch(() => null); if (p) Object.assign(c, { pool: p.address, tvl_usd: Math.round(p.tvl), base_fee_pct: p.pool_config.base_fee_pct }); }
+  const all = loadCalls(); all.push(c);
+  writeFileSync(CALLS_FILE(), JSON.stringify(all, null, 1));
+  console.log(`logged ${c.id}: ${by} · ${action} ${sym} (${grade}) at $${c.price_usd}${c.pool ? ` · pool ${c.pool.slice(0, 6)}… TVL $${Math.round((c.tvl_usd ?? 0) / 1e3)}k` : ""}`);
+  return c;
+}
+
+async function outcomes() {
+  const dir = path.join(process.cwd(), "data", "quant"), file = path.join(dir, "outcomes.json");
+  const done: Record<string, H> = (() => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; } })();
+  const now = Date.now() / 1000;
+  const want: { key: string; pair: string; mint: string; t0: number; p0: number }[] = [];
+  for (const [key, x] of savedReads(dir)) if (x.pair && x.price_usd && !done[key]?.h72 && num(done[key]?.tries) < 3 && now > x.read_at + 7 * 3600) want.push({ key, pair: x.pair, mint: x.mint, t0: x.read_at, p0: x.price_usd });
+  for (const c of loadCalls()) { const key = `call:${c.id}`; if (!done[key]?.h72 && num(done[key]?.tries) < 3 && now > c.at + 7 * 3600) want.push({ key, pair: c.pair, mint: c.mint, t0: c.at, p0: c.price_usd }); }
+  const byPair = new Map<string, typeof want>();
+  for (const w of want) byPair.set(w.pair, [...(byPair.get(w.pair) ?? []), w]);
+  console.log(`outcomes: ${want.length} reads and calls to bring up to date, ${byPair.size} pools`);
+  let calls = 0;
+  for (const [pair, W] of byPair) {
+    const cs: Path = [];
+    let before = Math.min(now, Math.max(...W.map((w) => w.t0)) + 73 * 3600), need = Math.min(...W.map((w) => w.t0)) - 3600;
+    for (let i = 0; i < 4 && before > need; i++) {
+      const j = await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pair}/ohlcv/hour?aggregate=1&limit=100&before_timestamp=${Math.floor(before)}&token=${W[0].mint}`);
+      calls++;
+      const got = (j?.data?.attributes?.ohlcv_list ?? []).map(([t, , h, l, c]) => ({ t, h, l, c }));
+      if (!got.length) break;
+      cs.push(...got);
+      before = Math.min(...got.map((c) => c.t));
+    }
+    cs.sort((a, b) => a.t - b.t);
+    for (const w of W) {
+      const first = cs.find((c) => c.t >= w.t0 - 3600);
+      if (!first) { done[w.key] = { ...(done[w.key] ?? {}), tries: num(done[w.key]?.tries) + 1 }; continue; }
+      if (first.c / w.p0 > 3 || first.c / w.p0 < 1 / 3) { done[w.key] = { status: "price_mismatch", tries: 3 }; continue; }
+      done[w.key] = { status: "ok", mint: w.mint, t0: w.t0, ...pathStats(cs, w.t0, w.p0) };
+    }
+    if (calls % 25 === 0) writeFileSync(file, JSON.stringify(done, null, 1));
+  }
+  writeFileSync(file, JSON.stringify(done, null, 1));
+  console.log(`outcomes: ${calls} Gecko calls · ${Object.values(done).filter((x) => x.h24).length} with 24h, ${Object.values(done).filter((x) => x.h72).length} with 72h`);
+  scoreboard(done);
+}
+
+/** The calls, by who / action / grade, against everything read in the same days (the baseline a call has to beat). */
+function scoreboard(done: Record<string, H>) {
+  const calls = loadCalls();
+  const base = Object.entries(done).filter(([k, x]) => !k.startsWith("call:") && x.h24);
+  const rate = (L: H[], f: (x: H) => boolean) => (L.length ? Math.round((L.filter(f).length / L.length) * 100) : 0);
+  const mean = (L: H[], f: (x: H) => number) => (L.length ? Math.round((L.reduce((a, x) => a + f(x), 0) / L.length) * 100) : 0);
+  console.log(`\nbaseline, every read with 24h in (${base.length}): +50% before -35% ${rate(base.map((e) => e[1]), (x) => x.h24.up50_first)}% · fell 35% ${rate(base.map((e) => e[1]), (x) => x.h24.down35)}% · mean end ${mean(base.map((e) => e[1]), (x) => x.h24.end)}%`);
+  if (!calls.length) return console.log("calls ledger: empty (npm run quant -- call <mint> <action> <grade> [note])");
+  const groups = new Map<string, H[]>();
+  for (const c of calls) { const o = done[`call:${c.id}`]; const g = `${c.by} ${c.action} ${c.grade}`; groups.set(g, [...(groups.get(g) ?? []), { c, o }]); }
+  console.log(`calls ledger: ${calls.length} calls`);
+  for (const [g, L] of [...groups].sort()) {
+    const S = L.filter((x) => x.o?.h24).map((x) => x.o);
+    console.log(`  ${g.padEnd(28)} ${L.length} calls, ${S.length} with 24h in${S.length ? ` · +50% before -35% ${rate(S, (x) => x.h24.up50_first)}% · fell 35% ${rate(S, (x) => x.h24.down35)}% · mean end ${mean(S, (x) => x.h24.end)}%` : ""}`);
+  }
 }
 
 // ---------- the drop model (11 Oct) ----------
@@ -718,6 +808,196 @@ function dropModel() {
   const full = fitLogit(L.map((r) => r.X), L.map((r) => r.y), wts(L));
   console.log(`  weights (standardized; + = more drops): age ${full.b[1].toFixed(2)}, buys 1h ${full.b[2].toFixed(2)}, 6h change ${full.b[3].toFixed(2)}`);
   writeFileSync(MODEL_FILE(), JSON.stringify({ ...full, inputs: ["log1p(age_h)", "log1p(buys_1h)", "h6_change"], fitted_at: new Date().toISOString(), reads: L.length, test: { auc: aucM, auc_jev_same_reads: aucJ, auc_model_same_reads: aucMJ, n: test.length, drops } }, null, 1));
+  upsideModel(L.map((r) => r.x));
+}
+
+/** The upside question (+50% before -35% within 24h) on the same three inputs, from outcomes.json; plus each input alone
+ *  out of sample, so we see which way each one points before trusting the fit. Saved to data/quant/upside-model.json. */
+function upsideModel(rows: Row[]) {
+  const O: Record<string, H> = (() => { try { return JSON.parse(readFileSync(path.join(process.cwd(), "data", "quant", "outcomes.json"), "utf8")); } catch { return {}; } })();
+  const L = rows.map((x) => ({ x, X: modelX(x), o: O[`${x.f}:${x.mint}`] })).filter((r) => r.X && r.o?.h24).map((r) => ({ ...r, X: r.X!, y: r.o.h24.up50_first ? 1 : 0 })).sort((a, b) => a.x.read_at - b.x.read_at);
+  if (L.length < 60) return console.log(`upside model: ${L.length} reads with 24h outcomes, need 60 (run npm run quant -- outcomes)`);
+  const wts = (R: typeof L) => { const per = new Map<string, number>(); for (const r of R) per.set(r.x.mint, (per.get(r.x.mint) ?? 0) + 1); return R.map((r) => 1 / per.get(r.x.mint)!); };
+  const cut = Math.floor(L.length * 0.6), train = L.slice(0, cut), test = L.slice(cut), tw = wts(test);
+  const m = fitLogit(train.map((r) => r.X), train.map((r) => r.y), wts(train));
+  const P = test.map((r) => modelP(m, r.X));
+  const auc = wAuc(test.map((r, i) => ({ s: P[i], y: !!r.y, w: tw[i] })));
+  const alone = ["age", "buys 1h", "6h change"].map((n, j) => `${n} ${wAuc(test.map((r, i) => ({ s: r.X[j], y: !!r.y, w: tw[i] })))?.toFixed(2)}`).join(", ");
+  const ups = test.filter((r) => r.y).length;
+  console.log(`upside model (+50% before -35% in 24h): train ${train.length}, test ${test.length} reads (${ups} hits, ${new Set(test.filter((r) => r.y).map((r) => r.x.mint)).size} coins) · test AUC ${auc?.toFixed(2)} · each input alone (AUC, higher value → more hits): ${alone}`);
+  const full = fitLogit(L.map((r) => r.X), L.map((r) => r.y), wts(L));
+  console.log(`  weights (standardized; + = more hits): age ${full.b[1].toFixed(2)}, buys 1h ${full.b[2].toFixed(2)}, 6h change ${full.b[3].toFixed(2)}`);
+  writeFileSync(path.join(process.cwd(), "data", "quant", "upside-model.json"), JSON.stringify({ ...full, fitted_at: new Date().toISOString(), reads: L.length, test: { auc, n: test.length, hits: ups } }, null, 1));
+}
+
+// ---------- the lookout (Pedro, 11 Oct) ----------
+/** "When I tell you to run a full sweep, you have some coins you say are not the right moment to ape in because they are
+ *  too unpredictable at the moment. This might be a coin I need to reanalyze in the future ... Once the rug does happen
+ *  some coins tend to stabilize and then pick up again. That's where I want to be: in the stables." And the answer is only
+ *  ever two things per coin: are we doing an LP, yes/no; is this coin worth it, yes/no. Pedro does the final check.
+ *
+ *  Every sweep adds the coins it calls too hot (drop model >= LOOK.addModelP, Jev >= LOOK.addJev, or an avoid call) to
+ *  data/quant/lookout.json for LOOK.keepDays. `lookout` re-reads each one: the chart since it was added (GMGN 1h), what
+ *  the insiders, flagged and serial-bundler wallets hold now against then (isitbundled), the dev's cash flow, the drop
+ *  model now, and the deepest SOL Meteora pool. Thresholds are my defaults, Pedro hasn't set them. */
+const LOOK = { addModelP: 0.25, addJev: 0.35, keepDays: 7, minBaseH: 12, maxBand12h: 0.35, minFall: 0.5, minVol12hUsd: 20_000, minLiqUsd: 20_000, bundlesOutPct: 2, maxModelP: 0.1, lpMinTvlUsd: 30_000, lpMaxSwing6h: 0.4 };
+const LOOK_FILE = () => path.join(process.cwd(), "data", "quant", "lookout.json");
+type Look = { mint: string; symbol: string; added_at: number; added_price: number; reason: string; at_add: { insiders_hold_pct: number | null; flagged_hold_pct: number | null; serial_bundlers_hold_pct: number | null } };
+const loadLook = (): Look[] => { try { return JSON.parse(readFileSync(LOOK_FILE(), "utf8")); } catch { return []; } };
+const saveLook = (L: Look[]) => writeFileSync(LOOK_FILE(), JSON.stringify(L, null, 1));
+function addLook(L: Look[], x: Omit<Look, "added_at">) {
+  const i = L.findIndex((l) => l.mint === x.mint);
+  if (i >= 0) { L[i].reason = `${L[i].reason}; ${x.reason}`.slice(0, 300); return false; }
+  L.push({ ...x, added_at: Math.floor(Date.now() / 1000) });
+  return true;
+}
+/** P(30% drop in 60m) from the saved drop model, on fields every screen row and live pair has. */
+function dropP(age_h: number, buys1h: number, h6pct: number) {
+  const m = loadDropModel();
+  return m ? modelP(m, [Math.log1p(age_h), Math.log1p(Math.max(0, buys1h)), Math.max(-1, Math.min(5, h6pct / 100))]) : null;
+}
+
+function lookoutFromSweep(screens: H[], reads: H[]) {
+  const L = loadLook().filter((l) => Date.now() / 1000 - l.added_at < LOOK.keepDays * 86400);
+  const avoided = new Set(loadCalls().filter((c) => c.action === "avoid" && Date.now() / 1000 - c.at < 86400).map((c) => c.mint));
+  let added = 0;
+  for (const sc of screens) {
+    const p = dropP(num(sc.age_hours), num(sc.txns_1h?.buys), num(sc.price_change?.h6));
+    const deep = reads.find((r) => r.kind === "spot" && r.dossier?.mint === sc.mint);
+    const jev = num(deep?.jev?.drop_1h?.noul);
+    const why = [p !== null && p >= LOOK.addModelP ? `drop model ${Math.round(p * 100)}%` : null, jev >= LOOK.addJev ? `Jev ${jev}` : null, avoided.has(sc.mint) ? "avoid call" : null].filter(Boolean);
+    if (!why.length) continue;
+    const lf = sc.launch_forensics, kb = deep?.dossier?.known_bundlers_in_top100;
+    if (addLook(L, { mint: sc.mint, symbol: sc.symbol, added_price: num(sc.price_usd), reason: `${new Date().toISOString().slice(5, 16)} sweep: ${why.join(", ")}`, at_add: { insiders_hold_pct: lf?.insiders_hold_pct ?? null, flagged_hold_pct: lf?.flagged_hold_pct ?? null, serial_bundlers_hold_pct: kb?.serial_bundlers_hold_pct ?? null } })) added++;
+  }
+  saveLook(L);
+  console.log(`lookout: ${added} added, ${L.length} on the list (npm run quant -- lookout to re-check them)`);
+}
+
+/** The chart since the coin went on the list (or the last 4 days, whichever is longer): did it fall, find a floor, hold it? */
+function lookShape(cs: C[]) {
+  if (cs.length < 24) return { state: "too new", why: "fewer than 24 hourly candles" } as H;
+  const pk = cs.reduce((b, c, i, a) => (c.h > a[b].h ? i : b), 0), after = cs.slice(pk);
+  const lo = after.reduce((b, c, i, a) => (c.l < a[b].l ? i : b), 0), low = after[lo].l, price = cs[cs.length - 1].c;
+  const last12 = cs.slice(-12), prev12 = cs.slice(-24, -12), vol = (a: C[]) => a.reduce((x, c) => x + c.v, 0);
+  const x = {
+    fall_from_peak: r3(1 - low / cs[pk].h), low_hours_ago: after.length - 1 - lo, above_low: r3(price / low - 1),
+    band_12h: r3(Math.max(...last12.map((c) => c.h)) / Math.min(...last12.map((c) => c.l)) - 1),
+    lows_6h_vs_prior_6h: r3(Math.min(...cs.slice(-6).map((c) => c.l)) / Math.min(...cs.slice(-12, -6).map((c) => c.l)) - 1),
+    ret_6h: r3(price / cs[cs.length - 7].c - 1), volume_12h_usd: Math.round(vol(last12)), volume_12h_vs_prior: r3(vol(last12) / Math.max(1, vol(prev12))),
+  };
+  const state = x.volume_12h_usd < LOOK.minVol12hUsd ? "dead" : x.fall_from_peak! < LOOK.minFall ? "no real fall yet" : x.low_hours_ago < LOOK.minBaseH ? "still falling"
+    : x.ret_6h! >= 0.15 && x.volume_12h_vs_prior! >= 1.2 && x.lows_6h_vs_prior_6h! >= 0 ? "picking up" : x.band_12h! <= LOOK.maxBand12h && x.lows_6h_vs_prior_6h! >= -0.05 ? "stabilizing" : "choppy";
+  return { state, ...x } as H;
+}
+
+async function lookout() {
+  const args = process.argv.slice(3);
+  const L = loadLook().filter((l) => Date.now() / 1000 - l.added_at < LOOK.keepDays * 86400);
+  if (args[0] === "add" && args[1]) {
+    const live = await dexPair(args[1]);
+    const t = launchForensics((await bundleTokens([args[1]]).catch(() => new Map())).get(args[1]));
+    addLook(L, { mint: args[1], symbol: String((live as any)?.baseToken?.symbol ?? "?"), added_price: Number(live?.priceUsd ?? 0), reason: `added by Pedro${args[2] ? `: ${args.slice(2).join(" ")}` : ""}`, at_add: { insiders_hold_pct: t?.insiders_hold_pct ?? null, flagged_hold_pct: t?.flagged_hold_pct ?? null, serial_bundlers_hold_pct: null } });
+    saveLook(L);
+    return console.log(`lookout: ${L.length} coins on the list`);
+  }
+  if (args[0] === "seed") { // fill from a saved sweep (the latest by default)
+    const dir = path.join(process.cwd(), "data", "quant"), f = args[1] ?? readdirSync(dir).filter((f) => /^\d{4}-\d\d-\d\dT\d{4}\.json$/.test(f)).sort().pop()!;
+    const a = JSON.parse(readFileSync(path.join(dir, f), "utf8")) as H[];
+    return lookoutFromSweep(a.filter((r) => r.kind === "screen"), a);
+  }
+  if (!L.length) return console.log("lookout: empty (a full sweep fills it, or npm run quant -- lookout add <mint> [why])");
+  const bt = await bundleTokens(L.map((l) => l.mint)).catch(() => new Map());
+  console.log(`lookout: ${L.length} coins · LP = SOL-only below the price; coin = worth buying now. Your final check decides.\n`);
+  const yes: string[] = [];
+  for (const l of L) {
+    const now = Math.floor(Date.now() / 1000), live = await dexPair(l.mint);
+    if (!live) { console.log(`${l.symbol.padEnd(11)} LP no · coin no · no live pair (dead or delisted)`); continue; }
+    const from = Math.min(l.added_at - 24 * 3600, now - 96 * 3600);
+    const cs = ((await kline(l.mint, "1h", from, now).catch(() => [])) as Candle[]).map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
+    const sh = lookShape(cs);
+    const lf = launchForensics(bt.get(l.mint));
+    const top = await holders(l.mint).catch(() => [] as H[]);
+    const kb = await knownBundlersInTop(l.mint, top as H[]).catch(() => null);
+    const dev = await devCashflow(lf?.dev ?? null).catch(() => null);
+    const tx = (live as any).txns?.h1 ?? {}, age = num((live as any).pairCreatedAt) ? (now * 1000 - num((live as any).pairCreatedAt)) / 3.6e6 : 999;
+    const p = dropP(age, num(tx.buys), num(live.priceChange?.h6));
+    const liq = num(live.liquidity?.usd), cashout = num(dev?.to_exchange_or_service_sol);
+    const insiders = lf?.insiders_hold_pct ?? null, flagged = lf?.flagged_hold_pct ?? null, serial = kb?.serial_bundlers_hold_pct ?? null;
+    const bundlesOut = [insiders, flagged, serial].every((v) => v === null || v <= LOOK.bundlesOutPct) && lf !== null;
+    const stable = sh.state === "stabilizing" || sh.state === "picking up";
+    const coinNo = [!stable ? sh.state : null, !bundlesOut ? (lf ? `bundles not out (insiders ${insiders ?? "-"}%, flagged ${flagged ?? "-"}%, serial bundlers ${serial ?? "-"}%)` : "launch not scanned by isitbundled") : null,
+      cashout > 50 ? `dev sent ${Math.round(cashout)} SOL to exchanges in 7d` : null, p !== null && p > LOOK.maxModelP ? `drop risk ${Math.round(p * 100)}%` : null, liq < LOOK.minLiqUsd ? `liquidity $${Math.round(liq / 1e3)}k` : null].filter(Boolean) as string[];
+    const pool = await bestPool(l.mint).catch(() => null);
+    const swing6 = cs.length >= 6 ? Math.max(...cs.slice(-6).map((c) => c.h)) / Math.min(...cs.slice(-6).map((c) => c.l)) - 1 : 9;
+    const lpNo = [!stable ? sh.state : null, !bundlesOut ? "bundles not out" : null, cashout > 50 ? "dev cashing out" : null, !pool ? "no SOL Meteora pool" : pool.tvl < LOOK.lpMinTvlUsd ? `pool TVL $${Math.round(pool.tvl / 1e3)}k` : null, swing6 > LOOK.lpMaxSwing6h ? `6h swing ${Math.round(swing6 * 100)}%` : null].filter(Boolean) as string[];
+    const since = l.added_price ? Number(live.priceUsd) / l.added_price - 1 : null;
+    console.log(`${l.symbol.padEnd(11)} LP ${lpNo.length ? "no " : "YES"} · coin ${coinNo.length ? "no " : "YES"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · drop risk ${p === null ? "-" : Math.round(p * 100) + "%"}`);
+    const reasons = [...new Set([...coinNo, ...lpNo.filter((r) => !coinNo.some((c) => c.startsWith(r.split(" (")[0].slice(0, 12))))])];
+    if (reasons.length) console.log(`${"".padEnd(11)} why not: ${reasons.join("; ")}`);
+    console.log(`${"".padEnd(11)} ${l.mint} · on the list since ${new Date(l.added_at * 1000).toISOString().slice(5, 16)}: ${l.reason}`);
+    if (!coinNo.length) { yes.push(`${l.symbol} coin`); await logCall(l.mint, "buy", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
+    if (!lpNo.length) { yes.push(`${l.symbol} LP`); await logCall(l.mint, "sol_below", "weak", "claude", "lookout: stable after the dump, bundles out").catch(() => null); }
+  }
+  console.log(`\n${yes.length ? `yes: ${yes.join(", ")} (logged to the calls ledger, scored at 6h / 24h / 72h)` : "no yes today: nothing on the list has dumped, found a floor and lost its bundles yet"}`);
+}
+
+// ---------- walk-forward backtest (11 Oct) ----------
+/** "Let's run a backtest to actually improve the model." For each sweep day D: learn ONLY from the days before D (choose
+ *  the K inputs whose coin-weighted AUC sits furthest from 0.5 on that past, among inputs present on 70%+ of those reads;
+ *  missing values take the past's median), fit, predict day D. Pool every day's predictions: that is the out-of-sample
+ *  record, set against the fixed 3-input model run the same way, against Jev, and against the base rate. Done for the 1h
+ *  drop (scores.json) and the 24h upside (+50% before -35%, outcomes.json). */
+function walkForward() {
+  const dir = path.join(process.cwd(), "data", "quant");
+  const S: Record<string, H> = JSON.parse(readFileSync(path.join(dir, "scores.json"), "utf8"));
+  const O: Record<string, H> = (() => { try { return JSON.parse(readFileSync(path.join(dir, "outcomes.json"), "utf8")); } catch { return {}; } })();
+  const all = [...savedReads(dir).entries()].filter(([, x]) => inUniverse(x));
+  const day = (x: Row) => new Date(x.read_at * 1000).toISOString().slice(0, 10);
+  const run = (name: string, label: (k: string) => number | null, K: number) => {
+    const L = all.map(([k, x]) => ({ x, y: label(k) })).filter((r) => r.y !== null) as { x: Row; y: number }[];
+    const days = [...new Set(L.map((r) => day(r.x)))].sort();
+    const preds: { y: number; w: number; pSel: number; pFix: number | null; jev: number | null; base: number; d: string; mint: string }[] = [];
+    const picked = new Map<string, number>();
+    for (const d of days.slice(3)) {
+      const train = L.filter((r) => day(r.x) < d), test = L.filter((r) => day(r.x) === d);
+      if (train.filter((r) => r.y).length < 8 || !test.length) continue;
+      const per = new Map<string, number>(); for (const r of train) per.set(r.x.mint, (per.get(r.x.mint) ?? 0) + 1);
+      const w = train.map((r) => 1 / per.get(r.x.mint)!), W = w.reduce((a, b) => a + b, 0);
+      const base = train.reduce((a, r, i) => a + r.y * w[i], 0) / W;
+      // candidate inputs: numeric, on 70%+ of the training reads, not an outcome or an id
+      const keys = new Map<string, number>();
+      for (const r of train) for (const [k, v] of Object.entries(r.x.feats)) if (Number.isFinite(v)) keys.set(k, (keys.get(k) ?? 0) + 1);
+      const cand = [...keys].filter(([k, n]) => n >= 0.7 * train.length && !/read_at|price_usd|_at$|timestamp|^pair|mint/.test(k)).map(([k]) => k);
+      const scored = cand.map((k) => ({ k, a: wAuc(train.filter((r) => Number.isFinite(r.x.feats[k])).map((r) => ({ s: r.x.feats[k], y: !!r.y, w: 1 / per.get(r.x.mint)! }))) ?? 0.5 }))
+        .sort((p, q) => Math.abs(q.a - 0.5) - Math.abs(p.a - 0.5));
+      // skip near-duplicates (|corr| > 0.9 with an input already chosen)
+      const sel: string[] = [];
+      const col = (k: string, R: typeof train) => { const v = R.map((r) => r.x.feats[k]).filter(Number.isFinite); const m = v.sort((a, b) => a - b)[v.length >> 1] ?? 0; return R.map((r) => (Number.isFinite(r.x.feats[k]) ? r.x.feats[k] : m)); };
+      const corr = (a: number[], b: number[]) => { const ma = a.reduce((s, x) => s + x, 0) / a.length, mb = b.reduce((s, x) => s + x, 0) / b.length; let c = 0, va = 0, vb = 0; a.forEach((x, i) => { c += (x - ma) * (b[i] - mb); va += (x - ma) ** 2; vb += (b[i] - mb) ** 2; }); return c / Math.sqrt(va * vb || 1); };
+      for (const { k } of scored) { if (sel.length >= K) break; const c = col(k, train); if (sel.every((j) => Math.abs(corr(c, col(j, train))) < 0.9)) sel.push(k); }
+      for (const k of sel) picked.set(k, (picked.get(k) ?? 0) + 1);
+      const tx = (R: typeof train, ref: typeof train) => { const meds = sel.map((k) => { const v = ref.map((r) => r.x.feats[k]).filter(Number.isFinite).sort((a, b) => a - b); return v[v.length >> 1] ?? 0; }); return R.map((r) => sel.map((k, j) => { const v = Number.isFinite(r.x.feats[k]) ? r.x.feats[k] : meds[j]; return Math.sign(v) * Math.log1p(Math.abs(v)); })); };
+      const mSel = fitLogit(tx(train, train), train.map((r) => r.y), w);
+      const fixTrain = train.filter((r) => modelX(r.x)), mFix = fixTrain.length > 30 ? fitLogit(fixTrain.map((r) => modelX(r.x)!), fixTrain.map((r) => r.y), fixTrain.map((r) => 1 / per.get(r.x.mint)!)) : null;
+      const tX = tx(test, train);
+      test.forEach((r, i) => { const fx = modelX(r.x); preds.push({ y: r.y, w: 1, pSel: modelP(mSel, tX[i]), pFix: mFix && fx ? modelP(mFix, fx) : null, jev: name.startsWith("drop") && typeof r.x.p_drop === "number" ? r.x.p_drop : null, base, d, mint: r.x.mint }); });
+    }
+    if (!preds.length) return console.log(`${name}: not enough days yet`);
+    const per = new Map<string, number>(); for (const p of preds) per.set(p.mint, (per.get(p.mint) ?? 0) + 1);
+    preds.forEach((p) => (p.w = 1 / per.get(p.mint)!));
+    const W = preds.reduce((a, p) => a + p.w, 0), brier = (f: (p: (typeof preds)[0]) => number) => preds.reduce((a, p) => a + p.w * (f(p) - p.y) ** 2, 0) / W;
+    const auc = (f: (p: (typeof preds)[0]) => number | null) => { const P = preds.filter((p) => f(p) !== null); return { auc: wAuc(P.map((p) => ({ s: f(p)!, y: !!p.y, w: p.w }))), n: P.length }; };
+    const sel = auc((p) => p.pSel), fix = auc((p) => p.pFix), jev = auc((p) => p.jev);
+    console.log(`\n${name}: ${preds.length} reads predicted out of sample over ${new Set(preds.map((p) => p.d)).size} days (${preds.filter((p) => p.y).length} positives, ${new Set(preds.filter((p) => p.y).map((p) => p.mint)).size} coins)`);
+    console.log(`  AUC · auto-selected ${K} inputs ${sel.auc?.toFixed(2)} · fixed 3-input model ${fix.auc?.toFixed(2)} (${fix.n} reads)${jev.n ? ` · Jev ${jev.auc?.toFixed(2)} (${jev.n} reads)` : ""}`);
+    console.log(`  Brier (lower is better) · auto ${brier((p) => p.pSel).toFixed(3)} · fixed ${brier((p) => p.pFix ?? p.base).toFixed(3)} · base rate ${brier((p) => p.base).toFixed(3)}`);
+    const buckets = [[0, 0.05], [0.05, 0.15], [0.15, 0.3], [0.3, 1.01]];
+    console.log(`  auto, said → happened: ${buckets.map(([a, b]) => { const P = preds.filter((p) => p.pSel >= a && p.pSel < b); return P.length ? `${Math.round(a * 100)}-${Math.round(Math.min(1, b) * 100)}%: ${P.length} reads → ${Math.round((P.filter((p) => p.y).length / P.length) * 100)}%` : null; }).filter(Boolean).join(" · ")}`);
+    console.log(`  inputs picked (days out of ${new Set(preds.map((p) => p.d)).size}): ${[...picked].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+  };
+  run("drop: 30% within 1h", (k) => (S[k]?.status === "ok" ? (S[k].min_ret <= -DROP.drop ? 1 : 0) : null), 3);
+  run("upside: +50% before -35% within 24h", (k) => (O[k]?.h24 ? (O[k].h24.up50_first ? 1 : 0) : null), 3);
 }
 
 // ---------- held after a pullback (Pedro, 9 Oct) ----------
@@ -977,16 +1257,21 @@ async function main() {
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
     const lp = await bestPool(arg);
     if (lp) out.push(await lpRead(lp));
+    await logCall(arg, "asked", "-", "pedro", "coin read").catch(() => null); // every coin Pedro asks about, followed for 72h
   } else if (cmd === "sweep") out = await sweep();
   else if (cmd === "score") return score();
   else if (cmd === "held") return heldCoins();
   else if (cmd === "base") return baseCoins();
   else if (cmd === "model") return dropModel();
+  else if (cmd === "outcomes") return outcomes();
+  else if (cmd === "backtest") return walkForward();
+  else if (cmd === "lookout") return lookout();
+  else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
   else if (cmd === "lpsim") { const { lpBacktest, lpReport } = await import("./lpsim"); return lpReport((await lpBacktest()) as never); }
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | lpsim | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
