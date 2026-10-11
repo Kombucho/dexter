@@ -1,6 +1,21 @@
 # Dexter improvement plan
 
-Snapshot: `data-snapshot` at `80c7366` (11 Oct 2026), scored against code on `main` at `67a363a`. Analysis only. No orders, no wallet code, no keys. Scripts: `scripts/analysis/improvement_checks.py` (offline, on a copy of `data/quant`), `scripts/analysis/lp_fee_pilot.py`, `scripts/analysis/lp_variants.py`, and `scripts/analysis/lp_sweep_rules.py` (public Meteora data API, candles cached outside the repo). Figures below are from those runs unless noted.
+## Changelog
+
+### 2026-10-11
+
+Nothing adopted. The champion on the coin question and on LP remains sitting in SOL.
+
+- **Age still beats the three-input drop model out of sample.** Walk-forward on the refreshed snapshot (`e0e865b` outcomes, `51fd35c` candles), fit only on earlier days: 1h drop, 352 reads, 4 days, age AUC 0.89, Brier 0.079, against the fixed three inputs AUC 0.87, Brier 0.081, base-rate Brier 0.107. Jev's column on the 103 reads he answered is AUC 0.74. On whether the 24h end is positive (245 reads, 3 days) age is AUC 0.54 and the three inputs are 0.55, both next to the base rate. The auto-picker that chose 3 of ~90 features is off in `walkForward`. `dropModel()` still refuses to write unless a coin split beats age with the interval above 0.
+- **Every age band still has a negative median 24h end** on the earliest in-universe read (0–6h −96%, 6–12h −62%, 12–24h −45%, 24–72h −42%, ≥72h −7%). The scoreboard now uses that first read, not every later read of the same coin.
+- **Pre-registered misses, not a model.** 4 of the ≥72h coins with a 24h path still hit −70% (4/57). 4 of the <6h coins did not (4/19). Counts land in `data/quant/misses.json` the next time `score` or `outcomes` runs.
+- **1m exits on the 46 Gecko candles pulled so far do not clear both halves.** Rules were locked first: hold 24h, stop at a 1m low 30% under entry (fill at that close), take profit at a 1m high 50% over entry and do not reopen. The later 40% of coins (19 coins, 4 days): hold mean +17.9%/day with the interval crossing zero and drawdown −20%; the stop mean −9.3%/day, drawdown −43%, and it costs more than sitting on the same path (0.75 against 0.16); the take-profit mean +30%/day on that slice alone, while the earlier 27 coins draw down −15% and the interval includes a loss. A form has to clear both halves. None does. Hold's full-sample sum is 88% one coin (Agency, +1630%). These 46 mints are the most-read ones, not the universe. Detail in `docs/coin-exit.md`.
+- **The held screen still does not beat sitting out.** First scored row per coin: 32 confirmed, median 24h end −7.3%, 41% positive; 18 not confirmed, median −7.1%. The positive mean on the confirmed set is the right tail. Thresholds stay where they are.
+- **Fee capture stays unmeasured.** The harvest numerator is in `docs/capture.md`. Historical pool TVL does not exist on the endpoints we can call. Forward hourly TVL for the deepest SOL pool was requested on this PR.
+
+Still blocked, and already asked: `call:<id>` paths after the windows close (h6 after 00:15 UTC 12 Oct, h24 after 18:12 UTC 12 Oct, h72 after 18:12 UTC 14 Oct); SOL-only positions closed after 2026-09-28; the rest of the 1m candles (46 of ~350, already pushing); hourly TVL from now on. No rule left on this snapshot is both unblocked and untested.
+
+Snapshot: `data-snapshot` at `80c7366` (11 Oct 2026), scored against code on `main` at `67a363a`. Later labels are `e0e865b`. Analysis only. No orders, no wallet code, no keys. Scripts: `scripts/analysis/improvement_checks.py` (offline, on a copy of `data/quant`), `scripts/analysis/lp_fee_pilot.py`, `scripts/analysis/lp_variants.py`, `scripts/analysis/lp_sweep_rules.py`, `scripts/analysis/capture_score.py`, and `scripts/analysis/coin_exit.py`. Figures below are from those runs unless noted.
 
 The product is two yes/no answers per coin: LP (SOL-only, below price, Meteora DLMM) and coin. The current loop optimizes a third question, "does it fall 30% in the next hour?", and that question's skill is coin age. Age does not pick pumps. It picks who dies. Treating a better 1h AUC as progress makes the coin decision worse, because the coins that wick up are the same young coins that go to zero.
 

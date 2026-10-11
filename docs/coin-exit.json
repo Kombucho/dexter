@@ -1,0 +1,423 @@
+{
+ "lambda": 3.0,
+ "reports": [
+  {
+   "title": "All coins with a full 24h of 1m candles",
+   "n": 46,
+   "forms": {
+    "sit": {
+     "card": {
+      "days": 6,
+      "deployed_days": 0,
+      "positive_day_share": 0.0,
+      "max_drawdown": 0.0,
+      "worst_decile": 0.0,
+      "mean_per_deployed_day": null,
+      "positive_deployed_share": 0.0,
+      "compounded": 0.0
+     },
+     "mean_ci90": [
+      0.0,
+      0.0
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.0,
+     "cost_take_ci90": [
+      0.0,
+      0.0
+     ],
+     "cost_sit_same_path": 0.0,
+     "cost_sit_ci90": [
+      0.0,
+      0.0
+     ]
+    },
+    "hold": {
+     "card": {
+      "days": 6,
+      "deployed_days": 6,
+      "positive_day_share": 0.8333333333333334,
+      "max_drawdown": -0.043040442682312774,
+      "worst_decile": -0.043040442682312746,
+      "mean_per_deployed_day": 0.28942306743405394,
+      "positive_deployed_share": 0.8333333333333334,
+      "compounded": 2.785340162328851
+     },
+     "mean_ci90": [
+      0.08237674291611448,
+      0.5307375171465786
+     ],
+     "adopted": true,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.42327363405076124,
+     "cost_take_ci90": [
+      0.20504884057625172,
+      0.6414984275252708
+     ],
+     "cost_sit_same_path": 0.4305142787843077,
+     "cost_sit_ci90": [
+      0.15132899705480374,
+      0.7408879025244676
+     ]
+    },
+    "stop30": {
+     "card": {
+      "days": 6,
+      "deployed_days": 6,
+      "positive_day_share": 0.3333333333333333,
+      "max_drawdown": -0.47424295684565343,
+      "worst_decile": -0.30341797165853235,
+      "mean_per_deployed_day": 0.0802299668165181,
+      "positive_deployed_share": 0.3333333333333333,
+      "compounded": 0.016131513925578655
+     },
+     "mean_ci90": [
+      -0.217520596883693,
+      0.39957866805610703
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.6720989764054703,
+     "cost_take_ci90": [
+      0.5577845291858129,
+      0.7838624515215494
+     ],
+     "cost_sit_same_path": 0.30426295895167493,
+     "cost_sit_ci90": [
+      0.0148988214165363,
+      0.5962772956184347
+     ]
+    },
+    "tp50": {
+     "card": {
+      "days": 6,
+      "deployed_days": 6,
+      "positive_day_share": 0.8333333333333334,
+      "max_drawdown": -0.14983315110530815,
+      "worst_decile": -0.14983315110530818,
+      "mean_per_deployed_day": 0.21947963985146587,
+      "positive_deployed_share": 0.8333333333333334,
+      "compounded": 1.8668110701597036
+     },
+     "mean_ci90": [
+      0.04877944983651272,
+      0.4062901484254338
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.33678258438803116,
+     "cost_take_ci90": [
+      0.12869299659680267,
+      0.5460558926858261
+     ],
+     "cost_sit_same_path": 0.33174050131414295,
+     "cost_sit_ci90": [
+      0.22772266447588807,
+      0.4479427401729566
+     ]
+    }
+   }
+  },
+  {
+   "title": "Earlier 60% of coins",
+   "n": 27,
+   "forms": {
+    "sit": {
+     "card": {
+      "days": 3,
+      "deployed_days": 0,
+      "positive_day_share": 0.0,
+      "max_drawdown": 0.0,
+      "worst_decile": 0.0,
+      "mean_per_deployed_day": null,
+      "positive_deployed_share": 0.0,
+      "compounded": 0.0
+     },
+     "mean_ci90": [
+      0.0,
+      0.0
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05"
+     ],
+     "cost_take": 0.0,
+     "cost_take_ci90": [
+      0.0,
+      0.0
+     ],
+     "cost_sit_same_path": 0.0,
+     "cost_sit_ci90": [
+      0.0,
+      0.0
+     ]
+    },
+    "hold": {
+     "card": {
+      "days": 3,
+      "deployed_days": 3,
+      "positive_day_share": 0.6666666666666666,
+      "max_drawdown": -0.043040442682312774,
+      "worst_decile": -0.043040442682312746,
+      "mean_per_deployed_day": 0.4701000916371893,
+      "positive_deployed_share": 0.6666666666666666,
+      "compounded": 1.8403549465636218
+     },
+     "mean_ci90": [
+      0.1751066027156568,
+      0.7650935805587218
+     ],
+     "adopted": true,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05"
+     ],
+     "cost_take": 0.4364495869490191,
+     "cost_take_ci90": [
+      0.15493652649779646,
+      0.7179626474002418
+     ],
+     "cost_sit_same_path": 0.6155832872868623,
+     "cost_sit_ci90": [
+      0.2783976203808544,
+      0.95276895419287
+     ]
+    },
+    "stop30": {
+     "card": {
+      "days": 3,
+      "deployed_days": 3,
+      "positive_day_share": 0.3333333333333333,
+      "max_drawdown": -0.23056520223236954,
+      "worst_decile": -0.15985190039653285,
+      "mean_per_deployed_day": 0.22956070142968574,
+      "positive_deployed_share": 0.3333333333333333,
+      "compounded": 0.4870879165628541
+     },
+     "mean_ci90": [
+      -0.13462382115259783,
+      0.5937452240119693
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05"
+     ],
+     "cost_take": 0.5187050592300719,
+     "cost_take_ci90": [
+      0.47766244102623706,
+      0.5597476774339069
+     ],
+     "cost_sit_same_path": 0.4024623878397097,
+     "cost_sit_ci90": [
+      0.03410900721887243,
+      0.770815768460547
+     ]
+    },
+    "tp50": {
+     "card": {
+      "days": 3,
+      "deployed_days": 3,
+      "positive_day_share": 0.6666666666666666,
+      "max_drawdown": -0.14983315110530815,
+      "worst_decile": -0.14983315110530818,
+      "mean_per_deployed_day": 0.1790389813941982,
+      "positive_deployed_share": 0.6666666666666666,
+      "compounded": 0.49301527159226954
+     },
+     "mean_ci90": [
+      -0.059018765877659994,
+      0.41709672866605635
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-03",
+      "2026-10-04",
+      "2026-10-05"
+     ],
+     "cost_take": 0.3777460372721966,
+     "cost_take_ci90": [
+      0.11321288202782671,
+      0.6422791925165664
+     ],
+     "cost_sit_same_path": 0.30495432715159704,
+     "cost_sit_ci90": [
+      0.15507429829452882,
+      0.45483435600866534
+     ]
+    }
+   }
+  },
+  {
+   "title": "Later 40% of coins",
+   "n": 19,
+   "forms": {
+    "sit": {
+     "card": {
+      "days": 4,
+      "deployed_days": 0,
+      "positive_day_share": 0.0,
+      "max_drawdown": 0.0,
+      "worst_decile": 0.0,
+      "mean_per_deployed_day": null,
+      "positive_deployed_share": 0.0,
+      "compounded": 0.0
+     },
+     "mean_ci90": [
+      0.0,
+      0.0
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.0,
+     "cost_take_ci90": [
+      0.0,
+      0.0
+     ],
+     "cost_sit_same_path": 0.0,
+     "cost_sit_ci90": [
+      0.0,
+      0.0
+     ]
+    },
+    "hold": {
+     "card": {
+      "days": 4,
+      "deployed_days": 4,
+      "positive_day_share": 0.75,
+      "max_drawdown": -0.2010395615034304,
+      "worst_decile": -0.20103956150343044,
+      "mean_per_deployed_day": 0.17901605205006343,
+      "positive_deployed_share": 0.75,
+      "compounded": 0.6812534643890664
+     },
+     "mean_ci90": [
+      -0.03955768757122975,
+      0.45141708298209016
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.34952027256387086,
+     "cost_take_ci90": [
+      0.0,
+      0.5871436889971868
+     ],
+     "cost_sit_same_path": 0.29552280957135374,
+     "cost_sit_ci90": [
+      0.07121812413987838,
+      0.5818934583147983
+     ]
+    },
+    "stop30": {
+     "card": {
+      "days": 4,
+      "deployed_days": 4,
+      "positive_day_share": 0.25,
+      "max_drawdown": -0.4295664535429434,
+      "worst_decile": -0.30341797165853235,
+      "mean_per_deployed_day": -0.0930989177615328,
+      "positive_deployed_share": 0.25,
+      "compounded": -0.4295664535429434
+     },
+     "mean_ci90": [
+      -0.294178899362858,
+      0.10798106383979242
+     ],
+     "adopted": false,
+     "days": [
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.753797493322123,
+     "cost_take_ci90": [
+      0.6256918663964035,
+      0.882536698088574
+     ],
+     "cost_sit_same_path": 0.15816691334584154,
+     "cost_sit_ci90": [
+      0.0,
+      0.3163338266916831
+     ]
+    },
+    "tp50": {
+     "card": {
+      "days": 4,
+      "deployed_days": 4,
+      "positive_day_share": 1.0,
+      "max_drawdown": 0.0,
+      "worst_decile": 0.023835203899228316,
+      "mean_per_deployed_day": 0.30416645548285276,
+      "positive_deployed_share": 1.0,
+      "compounded": 1.6911632216693953
+     },
+     "mean_ci90": [
+      0.15478204639720192,
+      0.5478763971202276
+     ],
+     "adopted": true,
+     "days": [
+      "2026-10-05",
+      "2026-10-06",
+      "2026-10-09",
+      "2026-10-10"
+     ],
+     "cost_take": 0.24213869238558697,
+     "cost_take_ci90": [
+      0.0,
+      0.4842773847711739
+     ],
+     "cost_sit_same_path": 0.3848793529447151,
+     "cost_sit_ci90": [
+      0.2840532717614309,
+      0.5478763971202276
+     ]
+    }
+   }
+  }
+ ]
+}

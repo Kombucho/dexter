@@ -500,12 +500,29 @@ export function ageBandRows(dir: string): BandCoin[] {
   }
   return rows;
 }
+/** A miss is pre-registered: an old coin that still ruined, or a young coin whose 24h low stayed above −70%. Counts only. Not a new model. */
+export function bandMisses(rows: BandCoin[]) {
+  const first = new Map<string, BandCoin>();
+  for (const r of rows) { const cur = first.get(r.mint); if (!cur || r.read_at < cur.read_at) first.set(r.mint, r); }
+  const out: { kind: "old_ruin" | "young_survived"; mint_prefix: string; read_at: number; age_h: number; end_24h: number | null }[] = [];
+  for (const c of first.values()) {
+    if (c.ruin_24h === null) continue;
+    if (c.age_h >= 72 && c.ruin_24h) out.push({ kind: "old_ruin", mint_prefix: c.mint.slice(0, 4), read_at: c.read_at, age_h: c.age_h, end_24h: c.end_24h });
+    if (c.age_h < 6 && !c.ruin_24h) out.push({ kind: "young_survived", mint_prefix: c.mint.slice(0, 4), read_at: c.read_at, age_h: c.age_h, end_24h: c.end_24h });
+  }
+  return out.sort((a, b) => a.read_at - b.read_at);
+}
 function writeAgeBands() {
   const dir = path.join(process.cwd(), "data", "quant");
-  const table = buildAgeBands(ageBandRows(dir));
+  const rows = ageBandRows(dir);
+  const table = buildAgeBands(rows);
+  const misses = bandMisses(rows);
   mkdirSync(dir, { recursive: true });
   writeFileSync(BANDS_FILE(), JSON.stringify(table, null, 1));
-  console.log(`age bands: ${table.bands.map((b) => `${b.label} n ${b.all.n} 1h ${pctRate(b.all.p_drop_1h)}`).join(" · ")}`);
+  writeFileSync(path.join(dir, "misses.json"), JSON.stringify({ note: "Pre-registered misses against the age card. A prefix is enough to find the read locally.", misses }, null, 1));
+  const oldR = misses.filter((m) => m.kind === "old_ruin").length, youngS = misses.filter((m) => m.kind === "young_survived").length;
+  console.log(`age bands: ${table.bands.map((b) => `${b.label} n ${b.all.n} 1h ${pctRate(b.all.p_drop_1h)} med24 ${pctEnd(b.all.median_end_24h)}`).join(" · ")}`);
+  console.log(`misses: ${oldR} coins ≥72h still hit −70% in 24h, ${youngS} coins <6h did not`);
 }
 
 /** Coins ordered by their earliest row. The first `frac` of coins train; no mint is in both sides. */
@@ -833,13 +850,27 @@ async function outcomes() {
   writeAgeBands();
 }
 
-/** The calls, by who / action / grade, against everything read in the same days (the baseline a call has to beat). */
+/** The calls, against the first in-universe read of each coin. A later read of the same coin does not move the baseline. */
 function scoreboard(done: Record<string, H>) {
   const calls = loadCalls();
-  const base = Object.entries(done).filter(([k, x]) => !k.startsWith("call:") && x.h24);
+  const reads = savedReads(path.join(process.cwd(), "data", "quant"));
+  const first = new Map<string, Row>();
+  const firstKey = new Map<string, string>();
+  for (const [key, x] of reads) {
+    if (!inUniverse(x) || !done[key]?.h24) continue;
+    const cur = first.get(x.mint);
+    if (!cur || x.read_at < cur.read_at) { first.set(x.mint, x); firstKey.set(x.mint, key); }
+  }
+  const base = [...firstKey.values()].map((k) => done[k]);
   const rate = (L: H[], f: (x: H) => boolean) => (L.length ? Math.round((L.filter(f).length / L.length) * 100) : 0);
   const mean = (L: H[], f: (x: H) => number) => (L.length ? Math.round((L.reduce((a, x) => a + f(x), 0) / L.length) * 100) : 0);
-  console.log(`\nbaseline, every read with 24h in (${base.length}): +50% before -35% ${rate(base.map((e) => e[1]), (x) => x.h24.up50_first)}% · fell 35% ${rate(base.map((e) => e[1]), (x) => x.h24.down35)}% · mean end ${mean(base.map((e) => e[1]), (x) => x.h24.end)}%`);
+  console.log(`\nbaseline, first in-universe read of each coin with 24h (${base.length} coins): +50% before -35% ${rate(base, (x) => x.h24.up50_first)}% · low ≤ -70% ${rate(base, (x) => x.h24.min <= -0.7)}% · median end ${(() => { const s = base.map((x) => x.h24.end as number).sort((a, b) => a - b); return s.length ? Math.round(s[Math.floor((s.length - 1) / 2)] * 100) : 0; })()}%`);
+  for (const label of AGE_BANDS) {
+    const L = [...first.entries()].filter(([, x]) => ageBandOf(x.age_h) === label).map(([mint]) => done[firstKey.get(mint)!]);
+    if (!L.length) continue;
+    const ends = L.map((x) => x.h24.end as number).sort((a, b) => a - b);
+    console.log(`  ${label.padEnd(8)} n ${L.length} · 1h card is separate · 24h −70% ${rate(L, (x) => x.h24.min <= -0.7)}% · +50% before −35% ${rate(L, (x) => x.h24.up50_first)}% · median end ${Math.round(ends[Math.floor((ends.length - 1) / 2)] * 100)}%`);
+  }
   if (!calls.length) return console.log("calls ledger: empty (npm run quant -- call <mint> <action> <grade> [note])");
   const groups = new Map<string, H[]>();
   for (const c of calls) { const o = done[`call:${c.id}`]; const g = `${c.by} ${c.action} ${c.grade}`; groups.set(g, [...(groups.get(g) ?? []), { c, o }]); }
@@ -1046,61 +1077,47 @@ async function lookout() {
 }
 
 // ---------- walk-forward backtest (11 Oct) ----------
-/** "Let's run a backtest to actually improve the model." For each sweep day D: learn ONLY from the days before D (choose
- *  the K inputs whose coin-weighted AUC sits furthest from 0.5 on that past, among inputs present on 70%+ of those reads;
- *  missing values take the past's median), fit, predict day D. Pool every day's predictions: that is the out-of-sample
- *  record, set against the fixed 3-input model run the same way, against Jev, and against the base rate. Done for the 1h
- *  drop (scores.json) and the 24h upside (+50% before -35%, outcomes.json). */
+/** For each sweep day D, fit only on earlier days and score day D. The champion is age. The fixed three inputs are the
+ *  diagnostic. The auto-picker that chose 3 of ~90 features is off: it would adopt a feature that showed up on one day. */
 function walkForward() {
-  const dir = path.join(process.cwd(), "data", "quant");
+  const dir = process.env.QUANT_DIR ?? path.join(process.cwd(), "data", "quant");
   const S: Record<string, H> = JSON.parse(readFileSync(path.join(dir, "scores.json"), "utf8"));
   const O: Record<string, H> = (() => { try { return JSON.parse(readFileSync(path.join(dir, "outcomes.json"), "utf8")); } catch { return {}; } })();
   const all = [...savedReads(dir).entries()].filter(([, x]) => inUniverse(x));
   const day = (x: Row) => new Date(x.read_at * 1000).toISOString().slice(0, 10);
-  const run = (name: string, label: (k: string) => number | null, K: number) => {
-    const L = all.map(([k, x]) => ({ x, y: label(k) })).filter((r) => r.y !== null) as { x: Row; y: number }[];
+  const run = (name: string, label: (k: string) => number | null) => {
+    const L = all.map(([k, x]) => ({ k, x, y: label(k) })).filter((r) => r.y !== null) as { k: string; x: Row; y: number }[];
     const days = [...new Set(L.map((r) => day(r.x)))].sort();
-    const preds: { y: number; w: number; pSel: number; pFix: number | null; jev: number | null; base: number; d: string; mint: string }[] = [];
-    const picked = new Map<string, number>();
+    const preds: { y: number; w: number; pAge: number | null; pFix: number | null; jev: number | null; base: number; d: string; mint: string }[] = [];
     for (const d of days.slice(3)) {
       const train = L.filter((r) => day(r.x) < d), test = L.filter((r) => day(r.x) === d);
       if (train.filter((r) => r.y).length < 8 || !test.length) continue;
       const per = new Map<string, number>(); for (const r of train) per.set(r.x.mint, (per.get(r.x.mint) ?? 0) + 1);
-      const w = train.map((r) => 1 / per.get(r.x.mint)!), W = w.reduce((a, b) => a + b, 0);
-      const base = train.reduce((a, r, i) => a + r.y * w[i], 0) / W;
-      // candidate inputs: numeric, on 70%+ of the training reads, not an outcome or an id
-      const keys = new Map<string, number>();
-      for (const r of train) for (const [k, v] of Object.entries(r.x.feats)) if (Number.isFinite(v)) keys.set(k, (keys.get(k) ?? 0) + 1);
-      const cand = [...keys].filter(([k, n]) => n >= 0.7 * train.length && !/read_at|price_usd|_at$|timestamp|^pair|mint/.test(k)).map(([k]) => k);
-      const scored = cand.map((k) => ({ k, a: wAuc(train.filter((r) => Number.isFinite(r.x.feats[k])).map((r) => ({ s: r.x.feats[k], y: !!r.y, w: 1 / per.get(r.x.mint)! }))) ?? 0.5 }))
-        .sort((p, q) => Math.abs(q.a - 0.5) - Math.abs(p.a - 0.5));
-      // skip near-duplicates (|corr| > 0.9 with an input already chosen)
-      const sel: string[] = [];
-      const col = (k: string, R: typeof train) => { const v = R.map((r) => r.x.feats[k]).filter(Number.isFinite); const m = v.sort((a, b) => a - b)[v.length >> 1] ?? 0; return R.map((r) => (Number.isFinite(r.x.feats[k]) ? r.x.feats[k] : m)); };
-      const corr = (a: number[], b: number[]) => { const ma = a.reduce((s, x) => s + x, 0) / a.length, mb = b.reduce((s, x) => s + x, 0) / b.length; let c = 0, va = 0, vb = 0; a.forEach((x, i) => { c += (x - ma) * (b[i] - mb); va += (x - ma) ** 2; vb += (b[i] - mb) ** 2; }); return c / Math.sqrt(va * vb || 1); };
-      for (const { k } of scored) { if (sel.length >= K) break; const c = col(k, train); if (sel.every((j) => Math.abs(corr(c, col(j, train))) < 0.9)) sel.push(k); }
-      for (const k of sel) picked.set(k, (picked.get(k) ?? 0) + 1);
-      const tx = (R: typeof train, ref: typeof train) => { const meds = sel.map((k) => { const v = ref.map((r) => r.x.feats[k]).filter(Number.isFinite).sort((a, b) => a - b); return v[v.length >> 1] ?? 0; }); return R.map((r) => sel.map((k, j) => { const v = Number.isFinite(r.x.feats[k]) ? r.x.feats[k] : meds[j]; return Math.sign(v) * Math.log1p(Math.abs(v)); })); };
-      const mSel = fitLogit(tx(train, train), train.map((r) => r.y), w);
-      const fixTrain = train.filter((r) => modelX(r.x)), mFix = fixTrain.length > 30 ? fitLogit(fixTrain.map((r) => modelX(r.x)!), fixTrain.map((r) => r.y), fixTrain.map((r) => 1 / per.get(r.x.mint)!)) : null;
-      const tX = tx(test, train);
-      test.forEach((r, i) => { const fx = modelX(r.x); preds.push({ y: r.y, w: 1, pSel: modelP(mSel, tX[i]), pFix: mFix && fx ? modelP(mFix, fx) : null, jev: name.startsWith("drop") && typeof r.x.p_drop === "number" ? r.x.p_drop : null, base, d, mint: r.x.mint }); });
+      const usable = train.filter((r) => modelX(r.x));
+      if (usable.length < 30) continue;
+      const w = usable.map((r) => 1 / per.get(r.x.mint)!);
+      const W = w.reduce((a, b) => a + b, 0);
+      const base = usable.reduce((a, r, i) => a + r.y * w[i], 0) / W;
+      const mAge = fitLogit(usable.map((r) => [modelX(r.x)![0]]), usable.map((r) => r.y), w);
+      const mFix = fitLogit(usable.map((r) => modelX(r.x)!), usable.map((r) => r.y), w);
+      for (const r of test) {
+        const fx = modelX(r.x);
+        preds.push({ y: r.y, w: 1, pAge: fx ? modelP(mAge, [fx[0]]) : null, pFix: fx ? modelP(mFix, fx) : null, jev: name.startsWith("drop") && typeof r.x.p_drop === "number" ? r.x.p_drop : null, base, d, mint: r.x.mint });
+      }
     }
     if (!preds.length) return console.log(`${name}: not enough days yet`);
     const per = new Map<string, number>(); for (const p of preds) per.set(p.mint, (per.get(p.mint) ?? 0) + 1);
     preds.forEach((p) => (p.w = 1 / per.get(p.mint)!));
     const W = preds.reduce((a, p) => a + p.w, 0), brier = (f: (p: (typeof preds)[0]) => number) => preds.reduce((a, p) => a + p.w * (f(p) - p.y) ** 2, 0) / W;
     const auc = (f: (p: (typeof preds)[0]) => number | null) => { const P = preds.filter((p) => f(p) !== null); return { auc: wAuc(P.map((p) => ({ s: f(p)!, y: !!p.y, w: p.w }))), n: P.length }; };
-    const sel = auc((p) => p.pSel), fix = auc((p) => p.pFix), jev = auc((p) => p.jev);
+    const age = auc((p) => p.pAge), fix = auc((p) => p.pFix), jev = auc((p) => p.jev);
     console.log(`\n${name}: ${preds.length} reads predicted out of sample over ${new Set(preds.map((p) => p.d)).size} days (${preds.filter((p) => p.y).length} positives, ${new Set(preds.filter((p) => p.y).map((p) => p.mint)).size} coins)`);
-    console.log(`  AUC · auto-selected ${K} inputs ${sel.auc?.toFixed(2)} · fixed 3-input model ${fix.auc?.toFixed(2)} (${fix.n} reads)${jev.n ? ` · Jev ${jev.auc?.toFixed(2)} (${jev.n} reads)` : ""}`);
-    console.log(`  Brier (lower is better) · auto ${brier((p) => p.pSel).toFixed(3)} · fixed ${brier((p) => p.pFix ?? p.base).toFixed(3)} · base rate ${brier((p) => p.base).toFixed(3)}`);
-    const buckets = [[0, 0.05], [0.05, 0.15], [0.15, 0.3], [0.3, 1.01]];
-    console.log(`  auto, said → happened: ${buckets.map(([a, b]) => { const P = preds.filter((p) => p.pSel >= a && p.pSel < b); return P.length ? `${Math.round(a * 100)}-${Math.round(Math.min(1, b) * 100)}%: ${P.length} reads → ${Math.round((P.filter((p) => p.y).length / P.length) * 100)}%` : null; }).filter(Boolean).join(" · ")}`);
-    console.log(`  inputs picked (days out of ${new Set(preds.map((p) => p.d)).size}): ${[...picked].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `${k} ${n}`).join(", ")}`);
+    console.log(`  AUC · age ${age.auc?.toFixed(2)} (${age.n} reads) · fixed 3-input ${fix.auc?.toFixed(2)} (${fix.n})${jev.n ? ` · Jev column ${jev.auc?.toFixed(2)} (${jev.n}), not a vote` : ""}`);
+    console.log(`  Brier · age ${brier((p) => p.pAge ?? p.base).toFixed(3)} · fixed 3-input ${brier((p) => p.pFix ?? p.base).toFixed(3)} · base rate ${brier((p) => p.base).toFixed(3)}`);
+    console.log("  auto-picker is off. Nothing is adopted from this print.");
   };
-  run("drop: 30% within 1h", (k) => (S[k]?.status === "ok" ? (S[k].min_ret <= -DROP.drop ? 1 : 0) : null), 3);
-  run("upside: +50% before -35% within 24h", (k) => (O[k]?.h24 ? (O[k].h24.up50_first ? 1 : 0) : null), 3);
+  run("drop: 30% within 1h", (k) => (S[k]?.status === "ok" ? (S[k].min_ret <= -DROP.drop ? 1 : 0) : null));
+  run("24h end positive", (k) => (typeof O[k]?.h24?.end === "number" ? (O[k].h24.end > 0 ? 1 : 0) : null));
 }
 
 // ---------- held after a pullback (Pedro, 9 Oct) ----------

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { ageBandOf, ageBandRows, beatsAge, buildAgeBands, coinAucGap, coinSplit, type BandCoin } from "./read";
+import { ageBandOf, ageBandRows, bandMisses, beatsAge, buildAgeBands, coinAucGap, coinSplit, type BandCoin } from "./read";
 
 const coin = (mint: string, read_at: number, age_h: number, drop: boolean | null, end: number | null = null): BandCoin => ({
   mint, read_at, age_h, drop_1h: drop, ruin_24h: end === null ? null : end <= -0.7, upside_24h: end === null ? null : end >= 0.5, end_24h: end,
@@ -42,6 +42,18 @@ test("coin split shares no mint", () => {
   const trainM = new Set(train.map((r) => r.mint));
   assert.ok(test.length > 0 && train.length > 0);
   assert.ok(test.every((r) => !trainM.has(r.mint)));
+});
+
+test("misses are the pre-registered two kinds", () => {
+  const rows = [
+    coin("oldcoin", 1, 80, false, -0.8),
+    coin("oldcoin2", 2, 90, false, -0.1),
+    coin("youngcoin", 3, 2, true, -0.2),
+    coin("youngcoin2", 4, 2, true, -0.9),
+  ];
+  const m = bandMisses(rows);
+  assert.deepEqual(m.map((x) => x.kind).sort(), ["old_ruin", "young_survived"]);
+  assert.ok(m.every((x) => x.mint_prefix.length === 4));
 });
 
 test("snapshot age card ranks young coins above old ones", () => {
