@@ -83,5 +83,5 @@ Proposed from the coin test: none.
 
 ## Real Meteora positions
 
-The forward TVL log's first hour is 2026-10-11 21:00 UTC, 107 pools, one point each. The harvest file closes on 2026-09-28. No closed position in that file was open during the logged hour, so the capture multiple is still blank. The hourly fee and volume history over the harvest window is not in this snapshot.
+The forward TVL log's first hour is 2026-10-11 21:00 UTC, 107 pools, one point each. The harvest file closes on 2026-09-28. No closed position in that file was open during the logged hour, so the capture multiple is still blank. Harvest-window fees versus base fee times volume are in docs/fee-rate.md.
 

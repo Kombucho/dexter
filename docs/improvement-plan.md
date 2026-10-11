@@ -2,9 +2,17 @@
 
 ## Changelog
 
+### 2026-10-11, harvest-window fees versus base fee times volume
+
+`3b864b9` on `data-snapshot` is the harvest-window hourly file: 1,800 pools, 725,306 hours, $67.5M of fees, `tvl_usd` null on every row. The capture multiple stays blank. Detail is in `docs/fee-rate.md`.
+
+What the file does answer: fees charged that hour, divided by volume times the position's base fee. On 430,649 hours with at least $100 of volume the median ratio is 0.95× (10th 0.90×, 90th 1.16×). The volume-weighted mean is 1.20×. The median across pools is 1.32×. Over each position's own hours, short holds are 1.27× charged and 1.13× after the protocol fee; holds past 24h are 1.02× and 0.92×. The later 40% by open time is 1.32× charged and 1.17× after protocol. Base fee times volume is the right order. The dynamic fee is a modest uplift on the busier hours. It does not replace the 0.080 in-range share from the candle walk-forward, and it does not move the 1h book off sit in SOL.
+
+Still running on the data agent's machine: SOL-only positions closed after 2026-09-28, the rest of the 1-minute candles, and the forward TVL log. Call paths start after 00:15 UTC 12 Oct. Next when a position is open during a logged TVL hour: the capture multiple. The post-cutoff positions are also what can show a wallet in the pool at a read.
+
 ### 2026-10-11, real closed positions
 
-Status. Done: the age card, Jev off the vote, the walk-forward on the candle sim, the five queued tests, and the selector. All of them sit in SOL. Running, on the data agent's machine, not here: harvest-window hourly fees and volume, SOL-only positions closed after 2026-09-28, the rest of the 1-minute candles, and the forward TVL log. Next, when those files land: the capture multiple, and whether a consistent wallet was actually in the pool at a read.
+Status at the time of that pass. Done: the age card, Jev off the vote, the walk-forward on the candle sim, the five queued tests, and the selector. All of them sit in SOL. The harvest-window fee file had not landed yet.
 
 The 383,435 closed SOL-only positions (`a4b5b97`) are scored in `docs/real-positions-oos.md`. A 1-hour close is a hold of 0.5h to 1.5h. On the later 216 days that book is +0.06% per pool-weighted day, the 90% interval is +0.02% to +0.12%, and the cost versus sitting is inside the noise. Narrow (≤40 bins) and wide (≥80 bins) 1-hour closes do not clear the interval. Holds of 6–24h and holds past 24h look greener on the later days, and the selector sits on 6–24h for 434 of 479 scored days because that train record clears the numeric bar. The hold is known at the close, not at the open, a position still open on 2026-09-28 is missing, and the earlier path of holds past 24h drew down 81%. Nothing is proposed.
 
@@ -49,7 +57,7 @@ The earlier four days are red on every one of those rules. Leaving the range is 
 
 Coins, first in-universe read, end return, false yes costs 3× the loss. Age alone and age plus bundler supply, deployer supply, top-10, holder count, or 1h net flow were fit only on earlier days. None clears three deployed days with the interval above zero and a cost below sitting. Two prints are green and still not proposals: holder count at 6h is +0.13%/day on two days and costs more than sitting; 1h net flow at 24h is +1.25%/day on two days. Age at least 72h, on the later coins, is −3.1% at 6h and −3.9% at 24h. Insider supply is on 47 coins and only one scored day. Deployer launch count is 28 coins on a single day, so it was not fit.
 
-The forward TVL hour (`8596be9`, 2026-10-11 21:00 UTC, 107 pools) does not overlap the harvest, which ends 2026-09-28. The capture multiple stays blank. The hourly fee and volume history over that harvest window is not in the snapshot yet.
+The forward TVL hour (`8596be9`, 2026-10-11 21:00 UTC, 107 pools) does not overlap the harvest, which ends 2026-09-28. The capture multiple stays blank. Harvest-window fees versus base fee times volume are in `docs/fee-rate.md`.
 
 ### 2026-10-11
 

@@ -1,0 +1,54 @@
+{
+ "adopted": false,
+ "capture_multiple": null,
+ "capture_multiple_why": "tvl_usd is null on every harvest-window hour, so deposit over TVL is not a share",
+ "base_fee_unit": "percent; simulated fees = volume_usd * base_fee / 100",
+ "min_volume_usd": 100.0,
+ "audit": {
+  "pools": 1800,
+  "rows": 725306,
+  "tvl_filled": 0,
+  "fees_usd": 67519526.09650362,
+  "protocol_fees_usd": 6485675.290999206,
+  "volume_usd": 11458418106.220863,
+  "hours_protocol_above_fees": 0
+ },
+ "base_fee_median_percent": 1.0,
+ "pool_hours": {
+  "hours": 430649,
+  "median_ratio": 0.9522205859121593,
+  "p10_ratio": 0.9028328554287922,
+  "p90_ratio": 1.1605818321354018,
+  "volume_weighted_mean_ratio": 1.2033388787585897
+ },
+ "pools_with_a_ratio": 1431,
+ "median_pool_volume_weighted_ratio": 1.3242314645315358,
+ "positions": 378681,
+ "by_hold": {
+  "<6h": {
+   "positions_with_hours": 285841,
+   "median_charged_over_base_volume": 1.2749793922366972,
+   "median_lp_fees_over_base_volume": 1.1305424395874188
+  },
+  "6-24h": {
+   "positions_with_hours": 58296,
+   "median_charged_over_base_volume": 1.11132240164546,
+   "median_lp_fees_over_base_volume": 0.9905090015919493
+  },
+  ">24h": {
+   "positions_with_hours": 28164,
+   "median_charged_over_base_volume": 1.0222955824923126,
+   "median_lp_fees_over_base_volume": 0.920981735161569
+  }
+ },
+ "later_40pct_by_open_time": {
+  "positions_with_hours": 149641,
+  "median_charged_over_base_volume": 1.3170240432833444,
+  "median_lp_fees_over_base_volume": 1.1666965466560282
+ },
+ "earlier_60pct_by_open_time": {
+  "positions_with_hours": 222660,
+  "median_charged_over_base_volume": 1.1300969820465374,
+  "median_lp_fees_over_base_volume": 1.0081787518970802
+ }
+}
