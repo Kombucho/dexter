@@ -1,12 +1,12 @@
 # Dexter improvement plan
 
-Snapshot: `data-snapshot` at `80c7366` (11 Oct 2026), scored against code on `main` at `67a363a`. Analysis only. No orders, no wallet code, no keys. Scripts: `scripts/analysis/improvement_checks.py` (offline, on a copy of `data/quant`), `scripts/analysis/lp_fee_pilot.py` and `scripts/analysis/lp_variants.py` (public Meteora data API, candles cached outside the repo). Figures below are from those runs unless noted.
+Snapshot: `data-snapshot` at `80c7366` (11 Oct 2026), scored against code on `main` at `67a363a`. Analysis only. No orders, no wallet code, no keys. Scripts: `scripts/analysis/improvement_checks.py` (offline, on a copy of `data/quant`), `scripts/analysis/lp_fee_pilot.py`, `scripts/analysis/lp_variants.py`, and `scripts/analysis/lp_sweep_rules.py` (public Meteora data API, candles cached outside the repo). Figures below are from those runs unless noted.
 
 The product is two yes/no answers per coin: LP (SOL-only, below price, Meteora DLMM) and coin. The current loop optimizes a third question, "does it fall 30% in the next hour?", and that question's skill is coin age. Age does not pick pumps. It picks who dies. Treating a better 1h AUC as progress makes the coin decision worse, because the coins that wick up are the same young coins that go to zero.
 
 ## Do these three first
 
-The scan in [What the extra scan changes](#what-the-extra-scan-changes) does not reorder these three. The Meteora data API is free, and it is how item 3 gets answered. The fee cap, the $5M tier, the stables trigger, the wider ranges, and the 75% stop were tested on this snapshot. None of them is an LP-yes. Top-10 under 25% and "the deployer already survived once" are not a fourth input.
+The checks in [What the extra scan changes](#what-the-extra-scan-changes) and [What the 12-month LP sweep adds](#what-the-12-month-lp-sweep-adds) do not reorder these three. The Meteora data API is free, and it is how item 3 gets answered. Fee caps, mcap tiers, both stables triggers, wider ranges, a trailing-return gate, the loopholetape pool rule, and a 75% stop were tested on this snapshot. None of them is an LP-yes. A one-hour hold and a single take-profit change the hurdle inside the sim. They do not replace the capture measurement. Top-10 under 25% and "the deployer already survived once" are not a fourth input.
 
 ### 1. Retire the 1h logistic. Print an age-band card with both tails.
 
@@ -220,6 +220,74 @@ What we do store, tested on the first read per coin, inside age bands so it cann
 
 Leave this off the model. If coordinated supply is computed later, it is a dossier column, scored inside an age band, on a week that was not used to decide the cut. It does not outrank age, and it does not outrank filling the 24h column for the 11 Oct reads that already have the vendor's insider number.
 
+## What the 12-month LP sweep adds
+
+`https://api.loopholetape.com/v1/stats/meteora-lp` returned 200 with no key (schema `loophole-tape/stats/meteora-lp/1`, generated 11 Oct 2026). The figures below are that JSON, not a retelling.
+
+October 1–11, 89,132 positions, 491 wallets, 1,198 pools: result after their 1.5% token-leak charge is +0.14% per deposited dollar, median hold 0.63h. Gross result is +0.26%. The earlier window, 6–15 Sep, is +2.06% after the same charge, on 54,077 positions. Their own limits say that earlier window is the histories of wallets still active on 30 Sep, so wallets that quit are missing and the +2% is flattered. Regime is the largest gap in their file. It is not a gap we can replay: this snapshot has no September positions.
+
+Quote-only (a bid under the price) is +0.12% after the charge, median hold 0.54h. Token-only is −1.21%, median hold 0.9h. Same direction as SOL-below versus token-above here. Their fee/TVL 10–30% bucket is +0.37% and over 100% is −0.41%, both after the charge, at those short holds. Prior 6h move down more than 50% is +0.65% on 1,565 positions. Turnover under 0.05× TVL in an hour is −0.33%.
+
+The composed rule (pool 1–10 days old, 24h fee/TVL at least 10%, 6h price not down more than 10%) was found by looking at 51 cells. On the September window they wrote it down before the pull and then did not hold it: the rule was +1.17%, and pools under a day old were +2.22%. The forward read, positions opened 30 Sep through 7 Oct, prints +0.496% with 6 of 7 days up, and the tape sets `cell_bar_met` to false. Treat +0.50% as a printed forward number that missed their bar, not as a rule that cleared it.
+
+### Our days, and a gate that opens onto the next loss
+
+Stored −50% Bid-Ask, pool-weighted, by the UTC day of the read. Seven days have a finished 24h path. 7–8 Oct and 11 Oct are absent (no saved LP read, or the 24h path had not closed).
+
+| day | pools | 6h | 24h |
+| --- | ---: | ---: | ---: |
+| 2 Oct | 21 | −2.1% | −13.9% |
+| 3 Oct | 22 | −4.1% | −8.4% |
+| 4 Oct | 16 | +0.7% | −13.2% |
+| 5 Oct | 24 | −0.4% | −5.0% |
+| 6 Oct | 15 | +0.3% | −4.4% |
+| 9 Oct | 20 | +0.4% | −2.2% |
+| 10 Oct | 18 | −2.1% | −5.7% |
+
+24h is negative every day. The best 6h day is +0.7%. Nothing in this file looks like their September +2%.
+
+The gate was fixed before the run: pool-weighted 6h SOL-below of reads whose 6h window has already finished, looking back 48h, open only if that mean is positive and at least 5 pools are in it. It is defined on 180 of 228 reads. When it is open (45 reads, 31 pools) the next 6h is −2.1% [−3.3%, −0.8%]. When it is closed, the next 6h is −1.3% [−2.5%, +0.2%]. The book that sits out when the gate is closed is −0.8%, which beats always-on (−1.9% on those reads) by skipping, and loses to doing nothing. 10 Oct is the illustration: the trail was +0.4% and the day's own 6h was −2.1%. A 1h trail over the prior 24h never closes, because the 1h sim is positive on every day, so the gate is "always on" and copies the unconditional +0.2%. Do not arm a regime gate on this sample. Do keep a one-line daily realized LP result, so the gate can be tested when a second regime is actually in the file.
+
+### Hold length is the loss. Take-profit once ties zero. Reopening does not.
+
+Same candles as the shape test, Bid-Ask, no exit. The 6h row matches the stored sim (median absolute error under 0.01 percentage point).
+
+| hold | −50% position | −50% fees | −50% net | −90% net |
+| --- | ---: | ---: | ---: | ---: |
+| 0.5h | −0.12% | +0.19% | +0.07% [0.0%, +0.1%] | +0.2% |
+| 1h | −0.14% | +0.33% | +0.19% [+0.1%, +0.2%] | +0.3% |
+| 2h | −0.46% | +0.60% | +0.14% | +0.5% |
+| 6h | −3.3% | +1.5% | −1.8% | +1.1% |
+| 24h | −13.3% | +3.5% | −9.8% | +1.5% |
+
+The 1h number is positive on all seven days, including 3 Oct, the worst 6h day. It is a fee meter, not a regime. Break-even capture at 1h is 0.4× the pool-average fee the sim grants, against 2.2× at 6h and 3.8× at 24h. Their measured October book, +0.14% at a 0.63h median hold, is the same size as this 0.5–1h sim. That is a consistency check. It is not proof the sim's fee dollar is the real fee dollar. By 6h the inventory has overtaken the fees. By 24h every day is red.
+
+Take-profit: first 5m candle whose high trades above the top of the range, fill at that close, do not reopen. On −50% it fires on 74% of reads inside an hour and 91% inside 6h. Result at 6h is +0.0% [−0.1%, +0.2%]: position −0.3%, fees +0.3%. At 24h it is −0.0% [−0.3%, +0.3%], against −9.8% for holding. The exit cuts the loss. It does not beat doing nothing. The 75% stop, alone, is still −1.9% at 6h and −7.3% at 24h. Price going back above the range is the exit that matters in this sim. A level at 75% of value is not.
+
+Reopen compounds a new SOL-below range at each take-profit close. On −50% that is −3.0% at 6h [−4.2%, −1.6%] and −12.6% at 24h, about 10 rolls by 6h and 15 by 24h. Rolling up a range that converts on the way down compounds the inventory loss. On −90% the same loop prints +1.9% at 6h and +3.9% at 24h [+2.3%, +5.5%]. That is the unproven pool-average fee, collected once per roll. Do not ship the reopen. One exit, then stop, is the variant that ties zero.
+
+### Their rule, the buckets, mcap, and the tighter stables trigger
+
+The rule on our reads: pool age 1–10 days, 24h fee/TVL ≥ 10%, 6h return ≥ −10%. 49 reads, 24 pools. Stored 6h −1.9% [−3.6%, +0.3%], 24h −7.6% [−12.1%, −2.7%], 1h hold +0.2%, the same cent as every pool. On the later 8 pools: 6h −0.2% [−1.4%, +1.3%], 24h −6.4% [−12.2%, −0.4%], 1h +0.2%. Pools under a day old are the contrast they used: 6h −3.1%, 24h −22%, and at 1h they are +0.3%, slightly above the rule, because the sim pays more fees on the hotter young pools. We do not reproduce +0.50%. At the hold they actually use, the rule is indistinguishable from "LP everything for an hour."
+
+Their fee buckets, at our 1h sim and then at the stored 6h and 24h: 10–30% is +0.3% / −2.2% / −8.6% (27 pools). Over 100% is +0.3% / −4.6% / −24.6% (10 pools). The short-hold +0.3% matches the size of their +0.37% and does not match their −0.41% on fee/TVL over 100%, because our fee formula pays the hot pools more. The 6h and 24h columns do match the warning: hotter is worse if you stay. Prior 6h down more than 50% is 5 reads and 4 pools. Their +0.65% is not testable here. Turnover under 0.05× is 8 pools, 6h +0.3%, not their −0.33%. The sweep is hot pools, so that bucket is the thin edge of the sample.
+
+Pool age, which is the part of their table that shows up cleanly: under a day, 24h is −21% to −23%. Three to ten days is +0.5% at 6h and −1.4% at 24h (19 pools). Ten to thirty days is +0.9% at 24h (15 pools, and they agree with each other, so the interval is tight). Over thirty days is −0.5% (8 pools). The +0.9% is the calm-old fee credit again. It is not a new rule, and it dies as a reason to stay once you remember the fee is simulated.
+
+Mcap, pool-weighted SOL-below:
+
+| mcap | pools | 1h −50% | 6h | 24h |
+| --- | ---: | ---: | ---: | ---: |
+| under $1M | 21 | +0.3% | −5.6% [−8.6%, −2.0%] | −14.8% |
+| $1–5M | 41 | +0.2% | −0.8% [−1.7%, +0.5%] | −15.2% |
+| ≥ $5M | 27 | +0.1% | 0.0% [−0.2%, +0.3%] | −5.0% |
+
+At one hour, mcap does nothing. At a day, $1–5M is as bad as under $1M. The practitioner band (pool at least a day old and mcap $1–5M, 29 pools) is +0.2% at 1h, −1.5% at 6h [−2.7%, +0.2%], and the −50% reopen at 6h is −2.6%. Wide −90% on that band is the fee-credit result from the previous section (+1.2% at 6h). Meridian's claim that mcap and raw volume are weak is right for the one-hour question and wrong for a hold to 24h, where small and mid caps are the loss. Top-LP win rate inside the pool is not on these dossiers. Lower volatility is the calm-old flat line we already have. Neither becomes an input.
+
+Stables v2, fixed before the run: already down at least 50% from the 4-day high or from ATH, then 2h range ≤ 15% and 6h range ≤ 25%, with two-way 1h flow. The tight-range clause binds: 54 pools were down that far, 15 were also tight, and all 15 had two-way flow. Stored 6h −0.3% [−0.8%, +0.3%], 24h −0.5% [−1.8%, +1.0%], 1h +0.1%. Same answer as the looser stables rule. Flat, not a pump, not an LP-yes.
+
+What changes in the LP work, and only there: mark the capture study, and any forward log, at about one hour and at the first trade back above the range. A 6h or 24h hold is the wrong success test for a book whose real median hold is under an hour. The outside estimate for "small wallets, this month, short holds" is +0.14% after their charge, not 2× fees, and the +2% month is not in this snapshot. Still no LP-yes until the fees are the position's own claimed fees.
+
 ## The coin question is the 24h path, and the two tails are different
 
 `outcomes.json` covers 381 of the 581 in-universe reads (143 coins) at 24h, and 203 reads (100 coins) at 72h. The 11 Oct afternoon is mostly missing, including all 20 ledger calls. Coin-weighted:
@@ -303,7 +371,9 @@ A 10 point lift on a 12% upside rate needs about 220 coins per arm. A cut from 1
 - Karma callers as a growth project. No screen row in this snapshot is tagged `karma_caller`. There is nothing to grade. The pump.fun budget can wait.
 - The idea that the next edge is a fourth input. The binding constraint is the label and the event count, not the dossier. Top-10 under 25% is the common case (86% of scored coins) and the young coins under that cut still go to −70%. A MELT-style coordinated-supply feature is a pipeline, not a column we already have.
 - Shipping a wider SOL-below because Bid-Ask −90% prints +2.6% at 24h on the later pools. That number is +4.3% of simulated pool-average fees against −1.6% of inventory. The fee term does not know that the capital is sitting far from the active bin. The capture study has to measure it before anyone trades it.
-- A 75% value stop, or a volume-dying exit, as the fix for SOL-below. On the later pools the stop matches the loss and the volume exit is still −4.7% at 24h.
+- A 75% value stop, or a volume-dying exit, as the fix for SOL-below. On the later pools the stop matches the loss and the volume exit is still −4.7% at 24h. The exit that ties zero in the sim is a single take-profit the first time price trades back above the range, and then no reopen. Reopening a −50% range is −3.0% at 6h and −12.6% at 24h.
+- A trailing realized-LP gate. When the prior 48h of finished 6h results were positive, the next 6h was −2.1%, worse than when the trail was negative. The 1h trail never turns off.
+- The loopholetape pool rule (1–10 days, fee/TVL ≥ 10%, 6h return ≥ −10%) as an LP-yes. It was one of 51 cells, it lost to younger pools on the window where it was written down, the forward bar is unmet, and on our later pools it is −0.2% at 6h and −6.4% at 24h.
 
 ## The plan you wrote, against this
 
@@ -313,7 +383,7 @@ A 10 point lift on a 12% upside rate needs about 220 coins per arm. A cut from 1
 
 3. **Per sweep: outcomes, refit, adopt only if better out of sample, score every rule against the baseline, retire what loses after 20 calls.** The factory is right. Point it at the 24h coin question and at LP-versus-nothing, and make the champion "age" (or "do nothing", for LP) rather than "the base rate". A rule that beats the base rate and loses to age is not an adoption. Twenty calls is the wrong retirement threshold; use the power table. Kill the auto-picker before the factory runs, or the factory will adopt `dev_bundled_7d`.
 
-4. **Real LP fee capture from Meteora positions, yours and top LPs.** This is the LP work. The endpoints answer 200 with no key. A bounded study is on the order of 1,500 GETs, a couple of minutes, and it must not page a wallet's entire closed-position history. `total_claims` is lifetime fees for a wallet in a pool, so it is the wrong numerator. The pilot shows top LPs roughly flat. It does not show the multiple. Build the contemporaneous comparison, and split it by width: the −50% shape needs 3.8× at 24h, and the −90% Bid-Ask shape needs 0.65× only because the sim still pays pool-average fees. Do not run the on-chain owner scan. The fee cap, the $5M tier, and the stables trigger were tested. They tie zero or lose.
+4. **Real LP fee capture from Meteora positions, yours and top LPs.** This is the LP work. The endpoints answer 200 with no key. A bounded study is on the order of 1,500 GETs, a couple of minutes, and it must not page a wallet's entire closed-position history. `total_claims` is lifetime fees for a wallet in a pool, so it is the wrong numerator. The pilot shows top LPs roughly flat. It does not show the multiple. Build the contemporaneous comparison, split by width, and mark it at about one hour and at the first trade back above the range. A −50% hold needs 0.4× the sim's fee to break even at 1h, 2.2× at 6h, and 3.8× at 24h. The −90% shape's lower hurdle still assumes the sim's pool-average fee. Do not run the on-chain owner scan. The fee cap, the mcap tiers, both stables triggers, the loopholetape rule, and a trailing-return gate were tested. They tie zero, or they lose, or they open onto the next red day.
 
 5. **GMGN 1m candles cross-checked against pump.fun, phantom spikes dropped.** Needed before any chart feature, including a Gecko-confirmed version of the drawdown bucket above, enters a rule. Not needed for the age card. The 1h label is already Gecko minute bars, with the quote-token mismatch check in `score()`.
 
@@ -331,4 +401,4 @@ A 10 point lift on a 12% upside rate needs about 220 coins per arm. A cut from 1
 
 ## What is wrong with the approach, in one place
 
-The hour-scale drop is a real event (49 coins) and age ranks it. The trade is a day to three days, and over that horizon age ranks ruin and also ranks the wick, in opposite directions, with a negative median end in every bucket. Improving the 1h AUC, adding Jev, adding isitbundled's 7-day counts, or refitting three inputs every sweep all spend the next hundred coins on a question you are not trading. The LP sim has already answered "naive SOL-below on hot pools loses." The fee cap, the $5M cut, the stables trigger, and the 75% stop were the practitioner version of the next search, and on the later pools they tie zero or they lose. A wider Bid-Ask only looks green because the fee formula pays the pool average to capital that is not in the active bin. The open LP question is empirical fee capture over the position's own life, split by how far below the price the range sat. The open coin question is whether any bucket other than "young" ever shows a positive median end once Agency-sized winners are not allowed to set the mean. This snapshot says no. Raw top-10 under 25% does not change that.
+The hour-scale drop is a real event (49 coins) and age ranks it. The trade is a day to three days, and over that horizon age ranks ruin and also ranks the wick, in opposite directions, with a negative median end in every bucket. Improving the 1h AUC, adding Jev, adding isitbundled's 7-day counts, or refitting three inputs every sweep all spend the next hundred coins on a question you are not trading. The LP sim has already answered "naive SOL-below on hot pools loses if you stay." It loses on all seven days at 24h. At one hour it is +0.2%, which is +0.33% of simulated fees against −0.14% of inventory, the same size as a measured October book of +0.14% at a 0.63h median hold. The fee cap, the mcap tiers, both stables triggers, the 75% stop, the loopholetape rule, and a trailing-return gate were the next search. They tie zero, they lose, or the gate opens onto the next red day. A single take-profit when price trades back above the range ties zero. Reopening does not. A wider Bid-Ask only looks green because the fee formula pays the pool average to capital that is not in the active bin. The open LP question is empirical fee capture over the position's own life, at the hold that was actually used and at that one exit, split by how far below the price the range sat. The open coin question is whether any bucket other than "young" ever shows a positive median end once Agency-sized winners are not allowed to set the mean. This snapshot says no. Raw top-10 under 25% does not change that.
