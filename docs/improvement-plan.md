@@ -2,6 +2,33 @@
 
 ## Changelog
 
+### 2026-10-11, walk-forward before any default change
+
+Nothing proposed. The printed decision stays sit in SOL. Detail is in `docs/walkforward-oos.md`.
+
+LP, SOL-below, Bid-Ask, down 50%. Fees are the base fee times volume times the share of our capital in the bins that candle actually traded, over TVL at the read. On the completed 1h paths that share is 0.080 of the old pool-average fee. Out of sample is 6–10 Oct, 3 days, pool-weighted:
+
+| rule | mean/day | 90% interval | positive days | max drawdown |
+| --- | ---: | --- | ---: | ---: |
+| no LP | 0 | | | |
+| hold 1h | −0.03% | −0.06% to −0.00% | 1/3 | −0.10% |
+| stop inside 1h | −0.03% | −0.06% to −0.00% | 1/3 | −0.10% |
+| out of range inside 1h | −0.01% | −0.01% to +0.00% | 1/3 | −0.02% |
+| hold 6h | −1.27% | −2.16% to −0.38% | 0/3 | −3.79% |
+| stop inside 6h | −1.35% | −2.33% to −0.38% | 0/3 | −4.03% |
+| out of range inside 6h | −0.20% | −0.40% to −0.00% | 1/3 | −0.62% |
+| volume dying inside 6h | −1.26% | −2.15% to −0.36% | 0/3 | −3.74% |
+| hold 24h | −6.70% | −8.04% to −5.36% | 0/3 | −18.83% |
+| stop inside 24h | −6.52% | −8.35% to −4.69% | 0/3 | −18.37% |
+| out of range inside 24h | −0.19% | −0.38% to +0.01% | 2/3 | −0.57% |
+| volume dying inside 24h | −4.40% | −5.99% to −2.82% | 0/3 | −12.71% |
+
+The earlier four days are red on every one of those rules. Leaving the range is the least bad exit and it still loses to doing nothing.
+
+Coins, first in-universe read, end return, false yes costs 3× the loss. Age alone and age plus bundler supply, deployer supply, top-10, holder count, or 1h net flow were fit only on earlier days. None clears three deployed days with the interval above zero and a cost below sitting. Two prints are green and still not proposals: holder count at 6h is +0.13%/day on two days and costs more than sitting; 1h net flow at 24h is +1.25%/day on two days. Age at least 72h, on the later coins, is −3.1% at 6h and −3.9% at 24h. Insider supply is on 47 coins and only one scored day. Deployer launch count is 28 coins on a single day, so it was not fit.
+
+The forward TVL hour (`8596be9`, 2026-10-11 21:00 UTC, 107 pools) does not overlap the harvest, which ends 2026-09-28. The capture multiple stays blank. The hourly fee and volume history over that harvest window is not in the snapshot yet.
+
 ### 2026-10-11
 
 Nothing adopted. The champion on the coin question and on LP remains sitting in SOL.
