@@ -1,10 +1,12 @@
 # Dexter improvement plan
 
-Snapshot: `data-snapshot` at `80c7366` (11 Oct 2026), scored against code on `main` at `67a363a`. Analysis only. No orders, no wallet code, no keys. Scripts: `scripts/analysis/improvement_checks.py` (offline, on a copy of `data/quant`) and `scripts/analysis/lp_fee_pilot.py` (public Meteora data API). Figures below are from those runs unless noted.
+Snapshot: `data-snapshot` at `80c7366` (11 Oct 2026), scored against code on `main` at `67a363a`. Analysis only. No orders, no wallet code, no keys. Scripts: `scripts/analysis/improvement_checks.py` (offline, on a copy of `data/quant`), `scripts/analysis/lp_fee_pilot.py` and `scripts/analysis/lp_variants.py` (public Meteora data API, candles cached outside the repo). Figures below are from those runs unless noted.
 
 The product is two yes/no answers per coin: LP (SOL-only, below price, Meteora DLMM) and coin. The current loop optimizes a third question, "does it fall 30% in the next hour?", and that question's skill is coin age. Age does not pick pumps. It picks who dies. Treating a better 1h AUC as progress makes the coin decision worse, because the coins that wick up are the same young coins that go to zero.
 
 ## Do these three first
+
+The scan in [What the extra scan changes](#what-the-extra-scan-changes) does not reorder these three. The Meteora data API is free, and it is how item 3 gets answered. The fee cap, the $5M tier, the stables trigger, the wider ranges, and the 75% stop were tested on this snapshot. None of them is an LP-yes. Top-10 under 25% and "the deployer already survived once" are not a fourth input.
 
 ### 1. Retire the 1h logistic. Print an age-band card with both tails.
 
@@ -144,6 +146,80 @@ Dividing those fees by today's pool fee/TVL is not a capture multiple. `/pools` 
 
 **What would fool us.** Today's fee/TVL as the denominator. Top-LP survivorship (they were picked for green days). Cumulative deposits as capital. The sweep's top fee/TVL list as if it were the deepest-pool strategy: a calm deep pool that is never in the top 15 by fee/TVL is absent from `lp-outcomes.json`. Scoring a pool on its fifth read as if it were five pools (the report above is pool-weighted; a raw read average is not). Assuming base-fee × volume/TVL equals what a 40-bin Bid-Ask actually collects: that is the question, and this snapshot cannot answer it.
 
+## What the extra scan changes
+
+Four claims, weighed against the same snapshot. Rank is unchanged: age card, then cut Jev's vote, then measure fee capture before any LP-yes. The tests below are why the new material does not jump that queue.
+
+### The data API works, and it is cheap. `total_claims` is not the 2.2× answer.
+
+`scripts/analysis/lp_variants.py` hit `https://dlmm.datapi.meteora.ag` with no key. All of these returned 200: `/portfolio`, `/wallets/{wallet}/pools/{pool}/total_claims`, `/positions/{pool}/pnl`, `/positions/{addr}/historical`, `/portfolio/total`. Latencies on one call were 0.3–1.1s. `total_claims` is the lifetime sum for that wallet in that pool (`fee_claim_count` was 130 on the sample, rewards 0). It is not fees during a position's open-to-close, and it is not a ratio to the pool's fee/TVL. `/portfolio/total` is all-time closed PnL. The object that can answer capture is still `allTimeFees` on `/positions/{pool}/pnl`, divided by the sim's fees over that position's own candles and its own price range.
+
+Cost of the check that was actually run: 802 chunks of 5m candles, one per pool from six hours before its first read to 24 hours after its last, finished in 66s. A bounded capture study, not a full history (one top wallet has on the order of 25,000 closed positions; do not page that): 12 wallets, two portfolio pages, one closed-position page on the SOL-sided pools those pages return, `/historical` on the SOL-only positions, and 5m candles over each position's open-to-close. That is on the order of 1,500 GETs. At the pace this run sustained it is a couple of minutes. Free. No Helius, no `lpOwners`.
+
+The resim of the current strategy on those candles matches `lp-outcomes.json` on all 228 reads (median absolute error under 0.01 percentage point). Pool-weighted −50% Bid-Ask is −1.8% at 6h and −9.8% at 24h, the same numbers as the stored sim. Variants below are not a second fee model. They are the same formula with a different range, shape, or exit.
+
+### Fee cap, $5M, and the stables trigger do not beat doing nothing
+
+Thresholds were fixed before the run. Fee/TVL 24h on these reads has median 19% and 75th percentile 42% (the field is already in percent). The pool split is the same one as above: rules scored on the later 30 pools. "Take only those" is the mean on the fires. The book that sits out otherwise is closer to zero only because the skips are scored as zero.
+
+| rule, later pools | pools | 6h if you take it | 24h if you take it |
+| --- | ---: | ---: | ---: |
+| always SOL-below | 30 | −1.4% [−2.2%, −0.4%] | −8.2% |
+| fee/TVL 24h < 20 | 17 | −0.7% [−1.5%, +0.1%] | −4.7% |
+| fee/TVL 24h < 35 | 21 | −0.4% [−1.0%, +0.1%] | −5.0% |
+| mcap ≥ $5M | 8 | +0.2% | +0.7% |
+| mcap ≥ $5M and fee/TVL 24h < 20 | 8 | +0.2% | +0.7% |
+| stables | 7 | −0.9% | −3.0% |
+| nothing |  | 0 | 0 |
+
+The two mcap lines are the same 8 pools. Every later pool above $5M already had 24h fee/TVL under 11% (median 2.6%), and every one of those reads was older than 96h (median age 713h). Flat, on old calm pools. On all 27 pools above $5M, 6h is 0.0% [−0.2%, +0.3%] and 24h is −5.0%, because the large-cap pools that were also hot are still in the left tail. Adding the fee cap back (24 pools, age median 281h) gives +0.3% at 6h and +0.2% at 24h. That is the calm/old result with a ticker-size fee credit, exit costs ignored. It is not an LP-yes. Eight pools whose results sit inside a tenth of a percent cannot establish an edge.
+
+The fee cap avoids the ugly slice and still loses. Fee/TVL 24h ≥ 35% is 31 pools, age median 28h, SOL-below −4.3% at 6h and −17.8% at 24h. Under 20% on all 44 such pools is −1.1% at 6h [−2.1%, +0.3%] and −3.3% at 24h. Less bad than always-on. Still not better than nothing at 24h.
+
+Stables, pre-specified as drawdown from the 4-day high ≥ 40% (or mcap/ATH ≤ 0.5), and 6h range ≤ 35%, and age ≥ 24h, and 1h buys and sells both positive with the smaller at least 30% of the larger. On the later pools the tight-range clause is what binds: 22 pools were "deep", 7 were also tight, and all 7 of those already had two-way flow. Result −0.9% at 6h and −3.0% at 24h. On all 21 pools that pass, −0.3% [−0.6%, +0.2%] at 6h and −0.8% at 24h, age median 335h. Same conclusion as the earlier calm/old card. The dumped-then-sideways trigger, on the pools the volume sweep actually saved, is a flat old coin. It does not pay.
+
+Bin step 100 is a slice, not a strategy. The sim's 40 geometric bins are not the pool's bin step. Step 100 is 36 of 73 pools and is the worse half: −2.5% at 6h [−4.0%, −1.1%] and −15.2% at 24h, against −1.1% and −4.6% for every other step. Step 100 and fee/TVL 24h ≥ 35% is −3.5% and −15.6% (25 pools, age median 28h). The −49% trade is not in this file. The condition that trade sat in is the left tail we already had.
+
+### Wider Bid-Ask lowers the hurdle. It does not show that the LP made money.
+
+Shape only changes inventory. `simulate` pays `base fee × candle volume / TVL × fraction of the candle inside [lo, hi]`, and that formula does not look at bin weights. A wider range is "in range" more often, so it is handed almost the same pool-average fee as the narrow one (24h fees are +3.5% at −50% and +4.4% at −90%). Bid-Ask puts more of the capital further from price, so less of it converts when the coin drops. Spot converts more. That inventory comparison is fair. The fee dollars are the assumption item 3 exists to test, and they are a worse assumption for a wide position, because most of the capital is not in the active bin.
+
+Later 30 pools, pool-weighted:
+
+| setup | 6h | 24h | 24h position | 24h fees | fee multiple to break even at 24h |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bid-Ask −50% (current) | −1.4% | −8.2% | −11.7% | +3.5% | 3.4× |
+| Spot −50% | −3.6% | −11.3% | −14.8% | +3.5% | 4.3× |
+| Bid-Ask −75% | +0.7% [+0.4%, +1.0%] | −0.1% [−1.6%, +1.3%] | −4.3% | +4.2% | 1.0× |
+| Spot −75% | −1.1% | −4.2% | −8.4% | +4.2% | 2.0× |
+| Bid-Ask −90% | +1.1% [+0.9%, +1.4%] | +2.6% [+1.9%, +3.3%] | −1.6% | +4.3% | 0.4× |
+| Spot −90% | −0.1% | −0.8% | −5.1% | +4.3% | 1.2× |
+
+Spot is worse at every width. Bid-Ask is the shape to keep inside this sim. On all 73 pools, Bid-Ask −90% is +1.5% at 24h [+0.8%, +2.3%], of which the position is −2.8% and the fees are +4.4%. Break-even capture falls from 3.8× on the current −50% range to 0.65×. The interval excludes zero only if the position really collects something close to the pool-average fee while covering ninety percent of the downside. If a wide Bid-Ask collects a small fraction of that, the +2.6% disappears and what remains is the −1.6% inventory loss. Do not flip LP to yes on this table. Do change the capture study: report the multiple separately for a range near the price and a range far below it. The 2.2× hurdle is a property of the −50% shape, not of SOL-below in general.
+
+−75% Bid-Ask on the later pools ties nothing at 24h (interval includes zero, break-even about 1×). That is the honest middle. It is not a rule to ship.
+
+### The 75% stop does not help. Volume dying loses less and still loses.
+
+Both are variants of the current −50% Bid-Ask, hold-to-horizon as the control. The stop fires on the first 5m candle whose low marks the position under 0.75 of entry, fills at 0.75 unless the close is already worse, and stops the fees there. On the later pools it fires on 6% of reads by 6h and 39% by 24h, and the result is −1.9% at 6h and −8.3% at 24h [−10.9%, −6.0%], against hold −1.4% and −8.2%. It locked in the dip. On all 73 pools it trims 24h from −9.8% to −7.3% [−9.0%, −5.7%]. Still a loss.
+
+Volume dying: after the first hour, exit at the close of the first candle whose trailing hour of volume is under 25% of the first hour. Later pools: exit rate 16% by 6h and 78% by 24h, result −1.3% at 6h and −4.7% at 24h [−6.9%, −2.1%]. Less bad than holding the day, because you leave. The interval still excludes zero on the downside. This matches the pilot (median hold about 8h) and it is not an edge.
+
+Exits on bundler selling and on net buys turning negative are not in the 5m candles. They were not tested. A post-read tape of who sold would be a new dataset, and it does not belong ahead of the capture study.
+
+### Insider supply, top-10 under 25%, and a deployer who already survived
+
+MELT (arXiv 2602.13480, github.com/git-disl/MELT) clusters wallets three ways: same transaction, same non-exchange funder, same Jito bundle id. At migration, bundled accounts hold 36.5% of supply on average, and merging those bundles lifts the top-10 holder share by 24 percentage points on high-risk launches against 6 points on low-risk ones. Raw top-10 is the concealed number. The feature worth having is "coordinated supply still held," and it is not free. Their feature build reads a parsed pre-migration tape plus the bundle file; the raw transactions are described as over 1TB. Dexter does not store funder clusters or Jito bundle ids. Do not stand that pipeline up to feed a model this snapshot cannot score.
+
+What we do store, tested on the first read per coin, inside age bands so it cannot rediscover age:
+
+- GMGN top-10 is under 0.25 for 86% of the 90 first reads that have both the field and a 24h path (median 0.18). There is no contrast at the age the claim is about. Of coins aged 1–2h, 3 have a 24h path, all have top-10 under 0.25, and all three reached −70% (median end −100%). Aged 1–6h: 12 coins, all under 0.25, 75% reached −70%. Aged ≥ 72h, the 10 coins with top-10 ≥ 0.25 had a 0% rate of −70% and a median end of −16%; the 29 under 0.25 had 7% and −7%. Concentrated old coins did not die more. The cut does not predict survival here. It is the common case.
+- GMGN dev-team holding, the screen-wide "supply still with the dev" field. Under 24h: 15 coins with dev-team > 0, 73% reached −70%, median end −100%, against 21 coins at 0, 43% and −59%. That is the young-coin death rate, a bit worse when the dev is still in, on 15 coins. At age ≥ 48h the −70% rates are 9% and 8%. Not an input.
+- `launch_forensics.insiders_hold_pct` is populated on 106 reads from 11 Oct (median 0, about 40% positive) and none of those reads have a 24h path. Untestable until those outcomes exist.
+- "Deployer has a prior surviving token" is not in the snapshot. `launch_forensics.dev` is a string, an address, on 98 reads. `dev_launches_7d` does not overlap a 24h path on any first read. A count of launches in the last week is not a survival record.
+
+Leave this off the model. If coordinated supply is computed later, it is a dossier column, scored inside an age band, on a week that was not used to decide the cut. It does not outrank age, and it does not outrank filling the 24h column for the 11 Oct reads that already have the vendor's insider number.
+
 ## The coin question is the 24h path, and the two tails are different
 
 `outcomes.json` covers 381 of the 581 in-universe reads (143 coins) at 24h, and 203 reads (100 coins) at 72h. The 11 Oct afternoon is mostly missing, including all 20 ledger calls. Coin-weighted:
@@ -225,7 +301,9 @@ A 10 point lift on a 12% upside rate needs about 220 coins per arm. A cut from 1
 - `bestPool()` on the `coin` and `board` paths.
 - GMGN 1m candle features (`chart.gmgn_1m_last_100m.*` in `track.json`, in-sample AUC ~0.80 on deep reads) as model candidates. They are the phantom-pump series. Exclude `chart.gmgn` from the candidate list inside `walkForward` until a cross-check drops the spikes. Point-in-time rug ratio, smart-money and holder counts stored on the read are legal for that read; they do not beat age inside an age band, and refetching them later for an old timestamp is look-ahead. `flatNums` should only ever see the JSON written at read time.
 - Karma callers as a growth project. No screen row in this snapshot is tagged `karma_caller`. There is nothing to grade. The pump.fun budget can wait.
-- The idea that the next edge is a fourth input. The binding constraint is the label and the event count, not the dossier.
+- The idea that the next edge is a fourth input. The binding constraint is the label and the event count, not the dossier. Top-10 under 25% is the common case (86% of scored coins) and the young coins under that cut still go to −70%. A MELT-style coordinated-supply feature is a pipeline, not a column we already have.
+- Shipping a wider SOL-below because Bid-Ask −90% prints +2.6% at 24h on the later pools. That number is +4.3% of simulated pool-average fees against −1.6% of inventory. The fee term does not know that the capital is sitting far from the active bin. The capture study has to measure it before anyone trades it.
+- A 75% value stop, or a volume-dying exit, as the fix for SOL-below. On the later pools the stop matches the loss and the volume exit is still −4.7% at 24h.
 
 ## The plan you wrote, against this
 
@@ -235,7 +313,7 @@ A 10 point lift on a 12% upside rate needs about 220 coins per arm. A cut from 1
 
 3. **Per sweep: outcomes, refit, adopt only if better out of sample, score every rule against the baseline, retire what loses after 20 calls.** The factory is right. Point it at the 24h coin question and at LP-versus-nothing, and make the champion "age" (or "do nothing", for LP) rather than "the base rate". A rule that beats the base rate and loses to age is not an adoption. Twenty calls is the wrong retirement threshold; use the power table. Kill the auto-picker before the factory runs, or the factory will adopt `dev_bundled_7d`.
 
-4. **Real LP fee capture from Meteora positions, yours and top LPs.** This is the LP work. The pilot shows the endpoints and shows top LPs roughly flat. It does not show the 2.2× multiple. Build the contemporaneous comparison. Do not run the on-chain owner scan.
+4. **Real LP fee capture from Meteora positions, yours and top LPs.** This is the LP work. The endpoints answer 200 with no key. A bounded study is on the order of 1,500 GETs, a couple of minutes, and it must not page a wallet's entire closed-position history. `total_claims` is lifetime fees for a wallet in a pool, so it is the wrong numerator. The pilot shows top LPs roughly flat. It does not show the multiple. Build the contemporaneous comparison, and split it by width: the −50% shape needs 3.8× at 24h, and the −90% Bid-Ask shape needs 0.65× only because the sim still pays pool-average fees. Do not run the on-chain owner scan. The fee cap, the $5M tier, and the stables trigger were tested. They tie zero or lose.
 
 5. **GMGN 1m candles cross-checked against pump.fun, phantom spikes dropped.** Needed before any chart feature, including a Gecko-confirmed version of the drawdown bucket above, enters a rule. Not needed for the age card. The 1h label is already Gecko minute bars, with the quote-token mismatch check in `score()`.
 
@@ -253,4 +331,4 @@ A 10 point lift on a 12% upside rate needs about 220 coins per arm. A cut from 1
 
 ## What is wrong with the approach, in one place
 
-The hour-scale drop is a real event (49 coins) and age ranks it. The trade is a day to three days, and over that horizon age ranks ruin and also ranks the wick, in opposite directions, with a negative median end in every bucket. Improving the 1h AUC, adding Jev, adding isitbundled's 7-day counts, or refitting three inputs every sweep all spend the next hundred coins on a question you are not trading. The LP sim has already answered "naive SOL-below on hot pools loses" tightly enough that more rule search on 73 pools is the same mistake. The open LP question is empirical fee capture over the position's own life, and the open coin question is whether any bucket other than "young" ever shows a positive median end once Agency-sized winners are not allowed to set the mean. This snapshot says no.
+The hour-scale drop is a real event (49 coins) and age ranks it. The trade is a day to three days, and over that horizon age ranks ruin and also ranks the wick, in opposite directions, with a negative median end in every bucket. Improving the 1h AUC, adding Jev, adding isitbundled's 7-day counts, or refitting three inputs every sweep all spend the next hundred coins on a question you are not trading. The LP sim has already answered "naive SOL-below on hot pools loses." The fee cap, the $5M cut, the stables trigger, and the 75% stop were the practitioner version of the next search, and on the later pools they tie zero or they lose. A wider Bid-Ask only looks green because the fee formula pays the pool average to capital that is not in the active bin. The open LP question is empirical fee capture over the position's own life, split by how far below the price the range sat. The open coin question is whether any bucket other than "young" ever shows a positive median end once Agency-sized winners are not allowed to set the mean. This snapshot says no. Raw top-10 under 25% does not change that.
