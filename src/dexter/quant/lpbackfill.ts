@@ -179,6 +179,7 @@ export interface LpRealRow {
   fee_usd: number | null;
   pool_fees_usd: number | null;
   fee_share_of_pool: number | null;
+  fee_window: "1h" | "24h" | null;
 }
 
 const mean = (xs: number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -284,14 +285,20 @@ export function buildReport(rows: LpRealRow[]) {
   const stableRows = (flag: boolean | null) => sol.filter((r) => stablesPartial(r.drawdown_3d, r.range_2h, r.range_6h) === flag);
   const feeByHold = (["<1h", "1-6h", "6-24h", "1-3d", ">3d"] as const).map((name) => {
     const xs = sol.filter((r) => holdBucket(r.hold_h) === name);
-    const shares = xs.map((r) => r.fee_share_of_pool).filter((x): x is number => x != null && x >= 0 && x < 5);
+    const shares = (window: "1h" | "24h" | null) => xs
+      .filter((r) => (window == null || r.fee_window === window) && r.fee_share_of_pool != null && r.fee_share_of_pool >= 0 && r.fee_share_of_pool < 5)
+      .map((r) => r.fee_share_of_pool!);
+    const all = shares(null);
+    const hourly = shares("1h");
     return {
       bucket: name,
       n: xs.length,
       fee_over_deposit_median: round(median(xs.map(feeRatio).filter((x): x is number => x != null)), 4),
       pnl_over_deposit_pool_weighted: withCi(xs, (r) => r.pool, ratio).mean,
-      fee_share_of_pool_fees_median: round(median(shares), 4),
-      n_with_pool_fees: shares.length,
+      fee_share_of_pool_fees_median: round(median(all), 4),
+      n_with_pool_fees: all.length,
+      fee_share_1h_median: round(median(hourly), 4),
+      n_fee_share_1h: hourly.length,
     };
   });
   const wallets = [...new Set(sol.map((r) => r.wallet_id))].sort();
@@ -385,7 +392,7 @@ export function formatReport(report: ReturnType<typeof buildReport>, extra: Reco
     `stables partial (3d drawdown >= 50% and tight 2h/6h; two-way unobserved) match ${line("", report.stables.partial_drawdown_and_tight_range.match).trim()}`,
     `stables partial miss ${line("", report.stables.partial_drawdown_and_tight_range.miss).trim()}  unknown ${report.stables.partial_drawdown_and_tight_range.unknown}`,
     "fee capture vs pool average: not identified (no TVL history). 2.2x is unanswered.",
-    ...report.fee_capture.by_hold.map((b) => `${b.bucket.padEnd(8)} fee/deposit median ${pct(b.fee_over_deposit_median)}  pool-wt pnl ${pct(b.pnl_over_deposit_pool_weighted)}  median share of pool fees ${pct(b.fee_share_of_pool_fees_median)}  n ${b.n_with_pool_fees}/${b.n}`),
+    ...report.fee_capture.by_hold.map((b) => `${b.bucket.padEnd(8)} fee/deposit median ${pct(b.fee_over_deposit_median)}  pool-wt pnl ${pct(b.pnl_over_deposit_pool_weighted)}  share of pool fees ${pct(b.fee_share_of_pool_fees_median)}  1h-window share ${pct(b.fee_share_1h_median)} (n ${b.n_fee_share_1h})`),
     "consistent wallets (prefix, green days / days, SOL-below pnl/deposit):",
     ...report.consistent_wallets.wallets.filter((w) => w.consistent).map((w) => `  ${w.wallet_prefix}…  ${w.green_days}/${w.days} days  ${pct(w.pnl_over_deposit)}  n ${w.n}`),
   ];
@@ -605,6 +612,7 @@ function buildPosition(walletId: string, walletPrefix: string, meta: SlimPool, b
     fee_usd: feeUsd,
     pool_fees_usd: window ? window.fees : null,
     fee_share_of_pool: share,
+    fee_window: volWidth === HOUR ? "1h" : volWidth === 24 * HOUR ? "24h" : null,
   };
   const record = {
     wallet_id: walletId,
@@ -790,25 +798,26 @@ export async function lpBackfill() {
   writeFileSync(outFile, JSON.stringify(payload));
   const sample = pickSample(built.map((b) => b.record));
   const sampleFile = path.join(process.cwd(), "docs", "lp-real.sample.json");
-  writeFileSync(sampleFile, JSON.stringify({ note: "Redacted sample of data/quant/lp-real.json. Wallet addresses are prefixes. shape is null because the API does not report per-bin liquidity.", positions: sample }, null, 1));
+  mkdirSync(path.dirname(sampleFile), { recursive: true });
+  writeFileSync(sampleFile, JSON.stringify({ note: "Redacted sample of data/quant/lp-real.json. Wallet addresses are prefixes. shape is null because the API does not report per-bin liquidity. One row per hold bucket, then a second row from a different pool.", positions: sample }, null, 1));
   console.log(formatReport(report, { discovery: summary }));
   console.log(`saved ${outFile} (${built.length} positions) and ${sampleFile}`);
   console.log(`http network ${meteoraStats.network} cache ${meteoraStats.cache}`);
   return payload;
 }
 
-function pickSample(records: Record<string, unknown>[]): Record<string, unknown>[] {
-  const sol = records.filter((r) => r.side === "sol_below");
+export function pickSample(records: Record<string, unknown>[]): Record<string, unknown>[] {
+  const sol = records.filter((r) => r.side === "sol_below" && (r.at_open as { ret_6h?: number | null })?.ret_6h != null);
   const want = ["<1h", "1-6h", "6-24h", "1-3d", ">3d"];
   const out: Record<string, unknown>[] = [];
-  for (const name of want) {
-    const hits = sol.filter((r) => holdBucket(num(r.hold_h)) === name && (r.at_open as { ret_6h?: number | null })?.ret_6h != null);
-    out.push(...hits.slice(0, 2));
-  }
-  if (out.length < 8) {
-    for (const r of sol) {
-      if (out.length >= 8) break;
-      if (!out.includes(r)) out.push(r);
+  const used = new Set<string>();
+  for (const pass of [1, 2]) {
+    for (const name of want) {
+      if (pass === 2 && out.length >= 8) break;
+      const hit = sol.find((r) => holdBucket(num(r.hold_h)) === name && !out.includes(r) && !used.has(String(r.pool)));
+      if (!hit) continue;
+      out.push(hit);
+      used.add(String(hit.pool));
     }
   }
   return out.slice(0, 8);

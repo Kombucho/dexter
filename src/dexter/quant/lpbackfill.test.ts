@@ -73,6 +73,7 @@ test("a large deposit does not outweigh a small one in the same pool", () => {
     fee_usd: 0,
     pool_fees_usd: 10,
     fee_share_of_pool: 0,
+    fee_window: "1h",
   });
   const report = buildReport([row("A", "w0", 1, 1), row("A", "w0", -500, 1000), row("B", "w1", 0, 10)]);
   assert.equal(report.sol_below.pool_weighted.mean, 0.125);
