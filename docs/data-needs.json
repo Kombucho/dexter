@@ -1,0 +1,2860 @@
+{
+ "generated_at": "2026-10-11T20:40:00Z",
+ "blocked": [
+  {
+   "id": "training-1m",
+   "why_blocked": "GeckoTerminal free tier is about 30 calls/min. 343 mints from 2026-10-03 to 2026-10-11 is on the order of a few thousand 1m pages. GMGN 1m has been IP-banned when used as the primary feed. This agent is not pulling it.",
+   "source": "https://api.geckoterminal.com/api/v2/networks/solana/pools/{pair}/ohlcv/minute?aggregate=1&limit=1000&before_timestamp={unix}&token={mint}",
+   "fallback_source": "GMGN kline 1m only for mints with pair=null, then drop minutes that fail the phantom checks in src/dexter/quant/training.ts (validate).",
+   "fields": [
+    "t unix seconds minute open",
+    "o",
+    "h",
+    "l",
+    "c",
+    "v USD"
+   ],
+   "date_range": {
+    "from": "first_read minus 6 hours",
+    "to": "2026-10-11T20:40:00Z"
+   },
+   "format": "data/training/candles/<mint>.json = [{\"t\":number,\"o\":number,\"h\":number,\"l\":number,\"c\":number,\"v\":number}]",
+   "manifest": "data/training/manifest.json",
+   "mints": [
+    {
+     "mint": "7VertkgF9KLhxxJXHX6uaWuoYZTP9LdGj2bWmVXVpump",
+     "symbol": "Agency",
+     "pair": "CyJwKnLiiY4fmiwqMCSWFSHxo7T9Ubshgs2uRAuJCrk5",
+     "first_read": "2026-10-03T09:31:27Z",
+     "reads": 41
+    },
+    {
+     "mint": "BXoHJddsWJLHtAopeiSbKUSELsu8hSFMs8baGMDkpump",
+     "symbol": "CRAWL",
+     "pair": "2B8tftZ5ww8TREMr3pgkgERLNjJyJxEAPWMENViGMsL4",
+     "first_read": "2026-10-04T07:19:43Z",
+     "reads": 31
+    },
+    {
+     "mint": "DoVAVzViX8Bjy3r15nwikSaSbzE6dV4ovd28aWpJpump",
+     "symbol": "HIGGS",
+     "pair": "BFrSZakeqNzVtM3EFhroo4eRhagmmWN8BRntiQKFH6Ru",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 29
+    },
+    {
+     "mint": "GTBxUiw6wJdmmkCGZgRHLyYxqu1vG4KtRpeox6yDpump",
+     "symbol": "JEANPHIL",
+     "pair": "4R8CiMnJWDNoes3fQi1ccPFJygPXazaHaWpHrN3rZeNj",
+     "first_read": "2026-10-03T15:25:31Z",
+     "reads": 25
+    },
+    {
+     "mint": "5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+     "symbol": "swordcat",
+     "pair": "8ewuF2o8ACro7fqWepZ3tKhkbBjndZU4Ldk9scRPw83d",
+     "first_read": "2026-10-03T17:41:30Z",
+     "reads": 24
+    },
+    {
+     "mint": "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+     "symbol": "SI",
+     "pair": "B4VFURUHHzyt8YzBGBV9jiarBvjh1EbMAbRNBnNqaxUD",
+     "first_read": "2026-10-03T09:25:27Z",
+     "reads": 24
+    },
+    {
+     "mint": "7KEPApdbBMByrmqihz3bht2uMhFQcatjfSFQCKq66kH3",
+     "symbol": "DARK",
+     "pair": "Cprsvqk2riV3WmTewKK9m6cm62zaAqLDArAbBmN3pe4f",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 23
+    },
+    {
+     "mint": "Hg5Ja55T5wESq4vyFoiVCMeHXtGyVA69X2UHq8hgpump",
+     "symbol": "baton",
+     "pair": "Cb7ZRgPLhji3Th7htXyKEqbXvNjPpeTvckXuWakBUhXu",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 22
+    },
+    {
+     "mint": "8nnaeWCw8mUypcGAgbmSuzAT85uWx4UN12adDrMhXrGF",
+     "symbol": "HOTBOT",
+     "pair": "GLL3CzybpSCLZdoACf8QUM5YrKVwyA65kQ2RcTsJxxzV",
+     "first_read": "2026-10-03T09:30:22Z",
+     "reads": 21
+    },
+    {
+     "mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+     "symbol": "STONK",
+     "pair": "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX",
+     "first_read": "2026-10-03T09:28:11Z",
+     "reads": 20
+    },
+    {
+     "mint": "C1mBfBoDkwWfd6uTFZp62ARHLjeVp3bDpCDMfMZtPngE",
+     "symbol": "HOOKED",
+     "pair": "C7r9jXWiVYmBYR2Jj5YSLiEitUGJPjQXWeg7HPU8NwUk",
+     "first_read": "2026-10-03T17:28:59Z",
+     "reads": 20
+    },
+    {
+     "mint": "CbcyNo7m1amFWqEQm2m4PLv1UNvpcL3C1Ujm6AkzpKoU",
+     "symbol": "e/acc",
+     "pair": "4JAnKFddd5fFTk5PxDj3PpTWJuTEfSWQEjZJcgKQ9KwW",
+     "first_read": "2026-10-03T17:44:00Z",
+     "reads": 20
+    },
+    {
+     "mint": "8TiMkgvsrat9tM2esko8zVTt99LZLpefUM4SnZaziXaQ",
+     "symbol": "QI",
+     "pair": "cb4GFRgEitfu5qtxfRMiqzsaVPwgbD3HEor4cs2jFpn",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 19
+    },
+    {
+     "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+     "symbol": "CLAUDIA",
+     "pair": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 18
+    },
+    {
+     "mint": "7K52aYQW9rWGjwZmQ7o2d1P6E7bji6hSMsqaLy5EcxLh",
+     "symbol": "PQC",
+     "pair": "6qUUCwD9fyRafora8XVmdApQBxCkbUiZTMkcYD47rWsS",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 18
+    },
+    {
+     "mint": "GAwhcphCqCv5bKHmCiN4VDdNWfbXJL4npmkc8L3Q9S9H",
+     "symbol": "www",
+     "pair": "Cr469Kh7oCPtQk5YADEmjVpBWx1DiXXLiooPFJn23jsg",
+     "first_read": "2026-10-03T09:33:36Z",
+     "reads": 18
+    },
+    {
+     "mint": "9aqmJjCnnMQv42TXLk921ceUkN35nea2QP969n1caqjj",
+     "symbol": "SI",
+     "pair": "7Nj7mBE7iVmjvnBHNvjgaz6G3ZktTHFNbf7aQDfZ7iNR",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 15
+    },
+    {
+     "mint": "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+     "symbol": "MASK",
+     "pair": "4GWh5saKgzoukhhj4Rh3p5FmPU6yPuAexV6FaH5JQYfm",
+     "first_read": "2026-10-03T09:32:32Z",
+     "reads": 15
+    },
+    {
+     "mint": "98kfF7rmsg1QDUEoCqNE7g7M1FdrTt92TEp2CLzypump",
+     "symbol": "PAID",
+     "pair": "6e3jZLtf4tQbWZm3f7A66jF8tfZn6MRQVrbDFgcNWarA",
+     "first_read": "2026-10-03T09:29:32Z",
+     "reads": 14
+    },
+    {
+     "mint": "HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
+     "symbol": "ZCAT",
+     "pair": "BTccxxTFi7a9xJTE1exKn38Jgie35s6gNeRxd8DM61Rc",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 14
+    },
+    {
+     "mint": "MukLDtJ8Cx9DxLbeyLRSWPSposTMWuwHANbuaudpump",
+     "symbol": "OTC",
+     "pair": "DA4pM4xSDY4M9V4CgAKKBVH1pw1yscTQQa5nEkGHuKpt",
+     "first_read": "2026-10-04T07:23:23Z",
+     "reads": 14
+    },
+    {
+     "mint": "Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump",
+     "symbol": "CATE",
+     "pair": "HMzvsEEmtzHhvZNw9uwbaG85HCTmFnkbhzUx16cy7ca3",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 13
+    },
+    {
+     "mint": "Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+     "symbol": "USELESS",
+     "pair": "Q2sPHPdUWFMg7M7wwrQKLrn619cAucfRsmhVJffodSp",
+     "first_read": "2026-10-03T09:34:41Z",
+     "reads": 13
+    },
+    {
+     "mint": "3Dgwn5E7H5a8k6iGrz3qirkaJqUaJrKHEZ2xPcLRpump",
+     "symbol": "knightcat",
+     "pair": "DreMAMRc83uJtbvWuWrDqDaQUGHDbFGopmbTYbM3tJFW",
+     "first_read": "2026-10-04T07:13:31Z",
+     "reads": 12
+    },
+    {
+     "mint": "8nPoBHiBM6pybxMws9PA2JRb9BjkppBfqcZGmot4DMBC",
+     "symbol": "Human",
+     "pair": "FB2Dw7CBcc2D1hKyf21kXKexESQFvsBNTVDjaUoGMRws",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 12
+    },
+    {
+     "mint": "6Mix12LiHrQFojaQEnfPUC65Qkwd6X4Y5Qg93oFbordr",
+     "symbol": "BORDR",
+     "pair": "4xp7kN4nVt19caq4kM629vL8vJEqpSFVdZAh27wvYPh8",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 11
+    },
+    {
+     "mint": "DioisRY2M15WKza2te7pCvEAe7B1EVp4N1ZrM6tn52Sp",
+     "symbol": "HAMSTER",
+     "pair": "9yS6kearLBYAKeXoPr8adHirSa2mwUT86PkPgRrMkDqN",
+     "first_read": "2026-10-03T17:44:06Z",
+     "reads": 11
+    },
+    {
+     "mint": "EEpng77ZPn9FbgbT4xsRjwuxNCcMBYq3HTwEscyTpump",
+     "symbol": "HeeHaw",
+     "pair": "6QyYdc6jgeKnfP1FWhiexMYq3JQ3sidSYoubjWUTo3rm",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 11
+    },
+    {
+     "mint": "F5WvFdG9sCfhv3bVYAMJNWiwpx5e3X2uvpXDtLtdsDJs",
+     "symbol": "Ash",
+     "pair": "6e4wZ83xEmcj3LP9JNwzncW2hu3qXDEKLQUw3G6LKT8U",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 11
+    },
+    {
+     "mint": "GoADAwux19tGxb3W4ykPzZz8p5JCSYaxBRpuW7s9pump",
+     "symbol": "OCTO",
+     "pair": "3uXWc5dnrU6rz7t23PpJirZQnwfw9huq8LnNhorLXTK5",
+     "first_read": "2026-10-03T18:18:49Z",
+     "reads": 10
+    },
+    {
+     "mint": "HwJyyniKKDRLXxjRSzyLtpvxzqecqrhrbcSbKRm7STNK",
+     "symbol": "SWOLF",
+     "pair": "6brAAmd965v3amhS6nFX2Fr6ytQC2dPY7M8XkxYRrsNn",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 10
+    },
+    {
+     "mint": "4MMQY9bwkxxTtsK3W227Q5ABT6yFY8Pmn9Ze7wmAXKY8",
+     "symbol": "ALLINU",
+     "pair": "4iVHkn5WhmGwrKb2fYFNPnTkqhwYTEEezvsju9YEBY76",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 9
+    },
+    {
+     "mint": "BCdwQBAn8dYB5YjTsoB6TdHAWokxv28k2oZUodERpump",
+     "symbol": "MANIFEST",
+     "pair": "2DVbU5h8JCd37gaXAJUZ4t77HsjJW22LLduTZk7GSa43",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 9
+    },
+    {
+     "mint": "BZFYNPeQAEW3HWQ4DNsTVahC1n4ZjTgn6jB2nnBbB96W",
+     "symbol": "SAPLING",
+     "pair": "6ejg4aYJM3Mk1t2zBKjbJ43df3s7rBMpC9mgo526K51G",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 9
+    },
+    {
+     "mint": "CTPoyCwkjMvoJwU4xvZZqoD8tiYk6yDchySiN5gGpump",
+     "symbol": "fone",
+     "pair": "3dcwhqJp6JBTJPq8ga335HWgSQVS7uQmdmeX7iGjMNpj",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 9
+    },
+    {
+     "mint": "HMYd9tosnUXuNHmq7pXmoePRVBLBBjA3JBfydq6upump",
+     "symbol": "SI276",
+     "pair": "12jc1DzJpzbCDaKuM4brAKh9jcFry2TLG1FfGsL4ftCG",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 9
+    },
+    {
+     "mint": "HbPDWSqu8hpVMX6gMjwMDGe5rVgicWo3Qh3Jaojypump",
+     "symbol": "Frank",
+     "pair": "745ATaSSWxvry5qt1XVv9eXuG884hDvNJfvA2o82dNBi",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 9
+    },
+    {
+     "mint": "XLBLxbY1Mr7aadnqAbmqSBXLEyUdjvUXtXCnz8Mpump",
+     "symbol": "SOCKET",
+     "pair": "BA2YYZ4YUKsMCMDGpqrV5FQiotGnyKrc571pFhc66Gje",
+     "first_read": "2026-10-03T14:00:15Z",
+     "reads": 9
+    },
+    {
+     "mint": "46doJPsSjEVMsNZm4b32UbbvbUXjFTM3TDPBWMM3pump",
+     "symbol": "Cadence",
+     "pair": "4TjiqZQoCtTNtmDqqmEV2SPoeGZipueRFyRamnFXV9su",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 8
+    },
+    {
+     "mint": "6hTLdzZaaCjmqtn7RtaEMQsCbXT5Pg8q76tRViEGpump",
+     "symbol": "ABU",
+     "pair": "2qWF4dn1JnqhCpAYJQnKVaKezzuUiG4xdnbnCSK1Pgcw",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 8
+    },
+    {
+     "mint": "CBLx6CRcCTtbmgTdxpqnF2dP1MpWbMUjngtNbFTApump",
+     "symbol": "BACKERS",
+     "pair": "p977G14fUkDL3AoH97MAmqQ4V7Ecav5AZKhtPn21EHC",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 8
+    },
+    {
+     "mint": "HKZDfZnkHZxd9agRDNPyDv4iT6LmAurJnpRtj9wpump",
+     "symbol": "MISTAKE",
+     "pair": "867dKvaCcyRrUDP66bqNXbujXfjaxsNB9wTpc4CmBdAD",
+     "first_read": "2026-10-04T07:11:47Z",
+     "reads": 8
+    },
+    {
+     "mint": "33jENUQnjoitkMFpvNJcSHyLAHFWJuHwT6E3E8CNpump",
+     "symbol": "DOPE",
+     "pair": "6iep3EgqksbZwgzMBCyAJtiVtVYkCgL9BnPBEwLR8AGQ",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 7
+    },
+    {
+     "mint": "6KDpQM4BVDdtAkjtyFDiBCkbii8q8BieEyXXm6kNpump",
+     "symbol": "TM",
+     "pair": "ARcvd2GiVSmz7oR2ozpe3KzVBadsVrEav5DdnVJ8sjhK",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 7
+    },
+    {
+     "mint": "7bC8ugu1ZJn21MhA4ht483nX8brLNesa8R7XLimpFyhq",
+     "symbol": "SPLICE",
+     "pair": "61Xw4Vm2AHZiQ2bQPtHZynuHoDzpJ2TKnYNjHN4Sjpmm",
+     "first_read": "2026-10-04T07:19:43Z",
+     "reads": 7
+    },
+    {
+     "mint": "8dBnKHwNYH3hz2fFTJczVwzBTpJFAMtc53k3uA4zpump",
+     "symbol": "FILLED",
+     "pair": "A8JMWc6ijm7dUUBFTgRcPG9hqGsN9gipKj39q1hbhQZk",
+     "first_read": "2026-10-03T18:46:34Z",
+     "reads": 7
+    },
+    {
+     "mint": "9XKzy4KahcZaGJPJtz1PtqGPB3CiseoBrx7TcQhEpump",
+     "symbol": "GOMO",
+     "pair": "5a7QurJLARt146JajJYPe5nh6vLyFpN2QrHUSLqbsCZy",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 7
+    },
+    {
+     "mint": "CscZaq5twomhUkvCY8Jdd1tge32L4Yj9FbkFFEZQpump",
+     "symbol": "PLAGUE",
+     "pair": "9GBXHym9gxDZH3u6UnW71yXaixaBkG8K7EegywH2WQGg",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 7
+    },
+    {
+     "mint": "Gyk9Z93Ri2JUjqES9HTpc7pxCJTLD7vhBhEjBhyApump",
+     "symbol": "Altai",
+     "pair": "DMEUT8UV5JX8G7jB7TP9XyfBUrP5z7p6VPLSE2WbbRHt",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 7
+    },
+    {
+     "mint": "5dvXTZ5qwgafnHtwu3Ls3QrWx1U4LQsFeCuJgkk4QEC6",
+     "symbol": "EMBER",
+     "pair": "2y6PCqa4fEp3jLiFdan9jVMw7LSK8F3gwsTfy8p7traE",
+     "first_read": "2026-10-03T18:47:30Z",
+     "reads": 6
+    },
+    {
+     "mint": "68AGsjomsgTtiTaDhF6XGCeVJDnFeh415ngYYgVxGzns",
+     "symbol": "OWL",
+     "pair": "AVaw6h3zE2eU57zDTMqPwdmxJnrFbuBcKoJ3FsdKdL49",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 6
+    },
+    {
+     "mint": "7Xgc5RacHtGzfhw2HukUBk5V986yBbvshr7rrCoopump",
+     "symbol": "DRMR",
+     "pair": "4wbt5gf46kCt9dhzNFVtAEn5PnFr56U5HTpw27TVytvV",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 6
+    },
+    {
+     "mint": "8k4sBtEeK4pf26noKqApv8NBTnuSJcbdwpKYknk5PbAA",
+     "symbol": "CALI",
+     "pair": "2i2iULr7UwK1SDRB17T5FUtiMnFQL7fyy7rh69brZihc",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 6
+    },
+    {
+     "mint": "9CPfv7rc6vxBd3jtovmZtf5Zy8bdvssv8c4BwzbGk147",
+     "symbol": "NINJACAT",
+     "pair": "HSJ3UmgN1HpVVhY3kQi1V3kmASxFDSGeVVWSxp5MAJzw",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 6
+    },
+    {
+     "mint": "Aqv8Gj8MesSzuEsgigq4kEDWVRFHgPUZq4Po4Q1Mpump",
+     "symbol": "SM",
+     "pair": "bAfKrMEaiNsf1uZHd9g9KFd1fUtqqDnpWAtY19rziAd",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 6
+    },
+    {
+     "mint": "DzMwArmdzPqcqgvyqAmTxy79XdA9NwK9mMteqWLJpump",
+     "symbol": "Normie",
+     "pair": "4powEghZAR3Qd2HpbKrkyq8bB3dy7vAnSZHbQ3rSXrYh",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 6
+    },
+    {
+     "mint": "HAcEqEVru6dRbe1grLFTPBxjxGgjn1tVpR7bLgYXdust",
+     "symbol": "DUST",
+     "pair": "9KBF3KqYErfs1NXRK35gb4J8wnAD2i9ePZAzcwn7yhFT",
+     "first_read": "2026-10-03T12:29:03Z",
+     "reads": 6
+    },
+    {
+     "mint": "JCsKWhELRJ8MhEZjUDdCL49mntw8fx27bKAgCMgSGhcQ",
+     "symbol": "SAM",
+     "pair": "FSX1VaQ8kWRmrY8S5SpCxU94Q6WKUWRP1yJkUS9GYwpK",
+     "first_read": "2026-10-03T17:35:52Z",
+     "reads": 6
+    },
+    {
+     "mint": "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL",
+     "symbol": "MET",
+     "pair": null,
+     "first_read": null,
+     "reads": 6
+    },
+    {
+     "mint": "PLaYu3PKhGqtmvuwp7GuyTY1PG6JkwgE7R45Zqystar",
+     "symbol": "PLAY",
+     "pair": "F3XBLXejAn8YBS3qQao4u4fiijH4eaiHw7F68ovLz5Fq",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 6
+    },
+    {
+     "mint": "apiANKWvjcSFhavFEXvuE5wX8n312sVFtRpLQpX1api",
+     "symbol": "API",
+     "pair": "4AYdMCxwpeu6L5HCy8xa6maquchFLMWY6XtuXqYfhB6z",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 6
+    },
+    {
+     "mint": "2AVjqmGbMqg7rSyHVv2deVdggsBgBtu1Bi69BUvE5WRv",
+     "symbol": "SPEC",
+     "pair": "BKH29Cr5mZf8eahp7vD28jaBqU9HavY9v6SAbphbSA2D",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 5
+    },
+    {
+     "mint": "3HKKrXhDvGFWPdkALw3KofESZexsEx9opGtq37n9pump",
+     "symbol": "SIB",
+     "pair": "HEJfRQiuirFN9QmLUCiLfcDv6FXiTvxGWZamJoqsbEYv",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 5
+    },
+    {
+     "mint": "4mbPZzDCWXvTCJbscMWeDD7TT1pra9mkZHGaBxc2jupx",
+     "symbol": "JPAD",
+     "pair": "8FoQfA6pYc7Mgbab3ijTtWhq692p85enWRSTV6y6VVJW",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 5
+    },
+    {
+     "mint": "6iAj2oywQMiD9NeyTcW1S7UtG7e3jSK7Ud5ZJDqJpump",
+     "symbol": "HI",
+     "pair": "FdFVc4hkRieRp9kBKNJpq1FxJYZbqrSi8PRy21MQvR27",
+     "first_read": "2026-10-03T09:25:46Z",
+     "reads": 5
+    },
+    {
+     "mint": "7MuvW6G2pDTGSjzpjqeDYigUsXqqd6TmEzLgvRRopump",
+     "symbol": "USDF",
+     "pair": "Aqp9EKhgp1U35UsBDaYgLpgnVZUyeZLsHFXfzKw3cYE9",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 5
+    },
+    {
+     "mint": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+     "symbol": "ANSEM",
+     "pair": "FnzKY6x7entQ1eR3D225dQyT7ybfka4PskBMQhb8L3CC",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 5
+    },
+    {
+     "mint": "9fJAWKQpkY93hfuZxrHfh5wEh2AV9vjkWNQfzfbziHd2",
+     "symbol": "PUMPE",
+     "pair": "G7iLGa5Y8CERJaW2asC4bMV5SWjijQ1y2SWU5sBdZxr2",
+     "first_read": "2026-10-03T09:27:06Z",
+     "reads": 5
+    },
+    {
+     "mint": "H4KUxsEgCp2yDpFvyDuGM5k6XevSKKrrKUxZ3Zr6nyJc",
+     "symbol": "COCKROACH",
+     "pair": "5d1MwACzebHE96bX8ZN3jQGjwPuBjQF7vcbmmhr5Gskb",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 5
+    },
+    {
+     "mint": "H7TuvDxEKygh27zGfGcjKG8JGWgrbyKpPtvJEpGosfas",
+     "symbol": "CLAUDIA",
+     "pair": "C2agfYkMTrQp9G34KXcX5J44eLuUseqySZmkQUQ2fXK7",
+     "first_read": "2026-10-03T17:28:12Z",
+     "reads": 5
+    },
+    {
+     "mint": "HsRpHQn6VbyMs5b5j5SV6xQ2VvpvvCCzu19GjytVSCoz",
+     "symbol": "STRK",
+     "pair": null,
+     "first_read": null,
+     "reads": 5
+    },
+    {
+     "mint": "HzYCHqAN2uoHGRnL9v2ChCfFQX3bvJuJd5zu2Hd5MZQy",
+     "symbol": "TWEETCRAFT",
+     "pair": "3NBq9zynLPDQQDvYf8xiMbWywQfKZD7m7fyprY524efq",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 5
+    },
+    {
+     "mint": "2Dx7XJQp2LGdq14nP98swmtUhfhHz8FVs98bt11Mpump",
+     "symbol": "ALOIS",
+     "pair": "3N91PMvHgu6mntZjYZPJ1f7U8vToWxkpp8zNYtUWkjgU",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 4
+    },
+    {
+     "mint": "2Fad8taWxbaso6u1Cb91oV14p6m4PR52Gwc7TJRPpump",
+     "symbol": "STRKT",
+     "pair": "ChRE2kRDxyMpBMLVwxCMMG3tofXPxyfqheQ8BsKoPhkX",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 4
+    },
+    {
+     "mint": "2GYMvnSv37djKecDshE8bYe2sRypcETeAF8G9h6un4J2",
+     "symbol": "SpaceXSI",
+     "pair": "7HNBrAqWdM6978EYTJR2kcnZV3NHQ1YpaAhvBCC8Q3fR",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 4
+    },
+    {
+     "mint": "64oAuE88tNP7KsSyaiJTKGP4sWmLMFGWLUs9eBTLYgCp",
+     "symbol": "TikTok",
+     "pair": "Bjhum36bzoYbheRgSpkZLZsttbPBDbJCDoeKA7o9N2o",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 4
+    },
+    {
+     "mint": "6XhzSy3VTTkwqMUSQsStM3ncGy6ozcPnzLVmv4HZ64cC",
+     "symbol": "STONKINU",
+     "pair": "98T82C2aQXYBG72NfpWbtssV21J1VvxTE2fM7ixyyNmf",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 4
+    },
+    {
+     "mint": "75gGuxuqKhQQiHae8JKDQaetK3XguKf1rUJ1csispump",
+     "symbol": "Attention+",
+     "pair": "2QGRoYSrgEEPNC3GESizBikCkdV7fqsT86StY4D8xNdn",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 4
+    },
+    {
+     "mint": "85Mo19cmRzg89Vz1niSw7jRZtrtfvCrkEwFSW1CBaQcg",
+     "symbol": "SECRETFROG",
+     "pair": "7dWwLrscRgkuhTEBnZm6rLvekvS2uft3Sz8EBj4XLUMy",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 4
+    },
+    {
+     "mint": "8V2jTnUbfTDkzznAD2BwhCRR1jJrin3Exj5zPoU2AmJA",
+     "symbol": "FOMO",
+     "pair": "6tdNjDNFzDdEuKyyvtKtke4Zuarp3MyZwCiERwTsq5Xg",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 4
+    },
+    {
+     "mint": "ArenDYANqFNkp8ZqAXt69vT5Dz7WD4zDfSpVw6oPpump",
+     "symbol": "Cartridge",
+     "pair": "qikS6TVXgNocaDuhRB3B94cyeaUJevP1c7XEyMfYT7Z",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 4
+    },
+    {
+     "mint": "BBZ3sgY66QVsxcXXBVpuQfDzH2b5Ub8qmfKNQJjBpump",
+     "symbol": "Incognito",
+     "pair": "AJZPEX2nJCdkoXXQ6zExtpZFdbiG2LHGvtjSxV8U8F7u",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 4
+    },
+    {
+     "mint": "BQAeeSowpwEx8Km8GcporcbuLKq4a7EQceH3F2qZpump",
+     "symbol": "qOMPUTE",
+     "pair": "7F7Q1oKtpuyg7oYyHXzAUszcnmKHRi18BxBVx7DHazPb",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 4
+    },
+    {
+     "mint": "D1YZZg9dBZ7AbfknZVbaeVLto36eySwoFYEVhZrD4F4n",
+     "symbol": "GO",
+     "pair": "CheJUxVQrmpeb4UFWHZ72afQPTKM7AEb8giyzNR7cPvH",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 4
+    },
+    {
+     "mint": "D6f71N4KD5hRVLqsvcbCoeKSTY9SqaYWAhrhcvw5pump",
+     "symbol": "AIKOL",
+     "pair": "Anai8udbpKzqqpAgdac3f6Pq9vfg9QY3MqSa5MPtXX7t",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 4
+    },
+    {
+     "mint": "EkFRff9a2jKztJHML1LG9FRmEkPJDR6XAYp3uCPdpump",
+     "symbol": "SLOPCORE",
+     "pair": "3UMUTZeeVSLywQjeZ6sjngu3jc6oQSxpy2ApNH3xL8sf",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 4
+    },
+    {
+     "mint": "GYFLuEAZMDdpUsTmyGdHstuXQC3JB9ZqtZbfktpppump",
+     "symbol": "SWAP",
+     "pair": "AgcjmdfxxoCJjnW5ZHQmJCoDqacEpeEQvbLpqpuBKne5",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 4
+    },
+    {
+     "mint": "PEPEqnuuCDbBC89p1u9vpnP1KQ2oj1xTcQBsjt9X55m",
+     "symbol": "PEPE",
+     "pair": null,
+     "first_read": null,
+     "reads": 4
+    },
+    {
+     "mint": "gL9Q3xjXM1BdopmHn1R7Kb3Eim5NAQ1eWGNaTj3pump",
+     "symbol": "TIPTOE",
+     "pair": "BL7ban83XxQ5uxXUXFqKEti3Qgdx1QCpT7k4tpW9Ag6Z",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 4
+    },
+    {
+     "mint": "nDZknLvfFRp5rgUHdzTrQsmSY5NKzoavqdLjSHVpump",
+     "symbol": "COLLECT",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 4
+    },
+    {
+     "mint": "nxPqZ4F7ux8Vph5NFu25rEP6Kx9Gr1U6Fmj36Rjpump",
+     "symbol": "Dacity",
+     "pair": "G2UuRbmVDzDFP4qyoBJrSKBXSi7d6V4bPP9tHPs36y4b",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 4
+    },
+    {
+     "mint": "2ZEu5GTXVx61T7QwwN7RZhc8yktDC2eKyhXnwS77pump",
+     "symbol": "USDF",
+     "pair": "B2ZshLKQ4rrB9bgkKDup4xFrwh2iK73gYfD2mfLT76ua",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 3
+    },
+    {
+     "mint": "53gTSW4WFgrRHgQCtf5CyXgrEBNyNWHobYBAhqQJpump",
+     "symbol": "SARP",
+     "pair": "DfSPxKSfu54iWjHDyGb4QeskRdewizhAwcZj97XKp5qj",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 3
+    },
+    {
+     "mint": "5VnbrKp28Qs9CAH6PyZdxBNvLxZcbeX3YBsozgWnpump",
+     "symbol": "darwin",
+     "pair": "53W7r4XUxCSnLGoAvj3nPiXnSzyWGZkYHVavYtLpyaXM",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 3
+    },
+    {
+     "mint": "6GGY8GViCR5v4xR4Lxb4nfiAJsEoJua5Gj6YecxbJ4BQ",
+     "symbol": "CLAWHUNTER",
+     "pair": "F6veTYFBPSYZiQSbNUDQCeMpDuSyR3pxghhfbEU2spfR",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 3
+    },
+    {
+     "mint": "6UtY9iTZMQQ5QZVrbzFnNaJntV7oySm9k97mvwnuZcxr",
+     "symbol": "NEARKAT",
+     "pair": "G19cwhvY4teiUm3jgjrDX5RfzfCnSXe1s5upRXVmTQki",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 3
+    },
+    {
+     "mint": "6d82cCtC1LktWWgjUz5h3vMenFj5EDHLMBFvcpmvrRi",
+     "symbol": "shoggoth",
+     "pair": "8RdbS9dStwL1HK4tVzkgwG84TmREU947BRBXf6fQRJus",
+     "first_read": "2026-10-03T17:40:06Z",
+     "reads": 3
+    },
+    {
+     "mint": "8RNUw4N655VSrZKuhGdywhbSMDTrheguFPfxbpE2NZHQ",
+     "symbol": "PURR",
+     "pair": "Ad7pbBvVRNofo96WR6eHwmU2o4naZ6Lao1J98hW8a1TQ",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 3
+    },
+    {
+     "mint": "9ZmkKpVR3NdUcCmG5NByMHBzvjuqGnYpCPYu4zSSBtJv",
+     "symbol": "TERMINAL",
+     "pair": "7jk1E9izLtLyR6BsyaAdCAPzoWTnq49sxyA5wzZbjRET",
+     "first_read": "2026-10-04T07:11:47Z",
+     "reads": 3
+    },
+    {
+     "mint": "9dSMwFfPezQ8WPcW1uZV7ns4rcviEj2LssSAg75WBLXd",
+     "symbol": "Aiden",
+     "pair": "5VbavvxS1NLmyNJLS3QbDoRFsUHKn6rBzmfVQdWWSniq",
+     "first_read": "2026-10-04T07:25:43Z",
+     "reads": 3
+    },
+    {
+     "mint": "9g4Pib6AM3oVdP9YA7ZcssAXAuhoUzkjR8w27doYpump",
+     "symbol": "Pepper",
+     "pair": "GKVfZiv4EUNViMRfUejEn5QJN29oXGCyk7FY2iUv3bGi",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 3
+    },
+    {
+     "mint": "9pZL5BtFgYFeSGrGMeMf8sKyNX1Mg4R7LjfbpLkJAYT",
+     "symbol": "Jarvis",
+     "pair": "3atxWPUUTYW9P1pTmkW55EErdYYervnjqobKanz5T48j",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 3
+    },
+    {
+     "mint": "AXC2XcQiVx6UfCgLHjpRBU4nupF4WdsptydKQCvxsRuU",
+     "symbol": "AI",
+     "pair": "hbXdZafYL5u1KCyXhwgPe3hwU1dJxcP31jwgmTkk4n7",
+     "first_read": "2026-10-03T12:42:31Z",
+     "reads": 3
+    },
+    {
+     "mint": "CBcjQNdtgb4SHwKDqKFxD3yPSk7pEMpKHQiMmZrgpump",
+     "symbol": "phubber",
+     "pair": "BaiHzFqngF1EspbdcVUCH9iKyLcKQZDwWPh7ZmZsqJ5t",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 3
+    },
+    {
+     "mint": "Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump",
+     "symbol": "neet",
+     "pair": "5wNu5QhdpRGrL37ffcd6TMMqZugQgxwafgz477rShtHy",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 3
+    },
+    {
+     "mint": "CwSNUU54NLJt4qbGg5S8TUzJYxjYAfL4VrPr7zvJpump",
+     "symbol": "SIGF",
+     "pair": "3cK7Bf6Ejih4NGshnE5VPy2eCVVfGb6dpp1cnHGbQYuK",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 3
+    },
+    {
+     "mint": "DQysBW79uHzZAWd2ahVQrf89CuSFqVzuNA3ijHbjVJfG",
+     "symbol": "SXSI",
+     "pair": "GNNDoaH6fEZ8NHhzYRbZuwGTkTfSZhzUmwJU8j9GbD8r",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 3
+    },
+    {
+     "mint": "E6vtwCUtcNJdQEPGY8vWKahtu2sfwxQ4j68pUKm7pump",
+     "symbol": "EVERYTHING",
+     "pair": "FcfEJ9uJFnfcSiaZgDueseCmj2np6MYxdm5h2JpFZBDc",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 3
+    },
+    {
+     "mint": "ERkmk5rs8KKD9u2fxoDZUmwwuVc7rT3sSeowGTrQuBit",
+     "symbol": "QUBIT",
+     "pair": "9d6fbbtAGjM6eFHo4NpsPrDgnwhZNdetgewHmupZTVjV",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 3
+    },
+    {
+     "mint": "GFkfaUEJApu9Jf2AmAN2hgk5SteXRXJ19opJoL5bZwKw",
+     "symbol": "JUF",
+     "pair": "AxsATeRkuWjW9eP8HB6uGu6teumn1hoah8rJHZbz4KUP",
+     "first_read": "2026-10-03T17:32:42Z",
+     "reads": 3
+    },
+    {
+     "mint": "HTmQz7My6MehV7bjhJ6jde8nDND1yvsz68d24LP7YgUQ",
+     "symbol": "GP",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 3
+    },
+    {
+     "mint": "L2YCdhFYuMEXNz2X9nNjSKjqCBLZbRF8kDodZqbBbEp",
+     "symbol": "GTA 7 VII",
+     "pair": "A8K8AMEtcqxudi1P719qrKB3rBvYbNKxJAKXPvsne9MH",
+     "first_read": "2026-10-03T08:21:37Z",
+     "reads": 3
+    },
+    {
+     "mint": "Pren1FvFX6J3E4kXhJuCiAD5aDmGEb7qJRncwA8Lkhw",
+     "symbol": "ANTHROPIC",
+     "pair": null,
+     "first_read": null,
+     "reads": 3
+    },
+    {
+     "mint": "a3W4qutoEJA4232T2gwZUfgYJTetr96pU4SJMwppump",
+     "symbol": "WhiteWhale",
+     "pair": "4qxSqMh6iEdbdvtMp8r5MK2psAGKNk57PfGeVo2VhczQ",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 3
+    },
+    {
+     "mint": "mGzw6zwvig3GitrCM6sGJXdRWeWz81X2vyzVH3Upump",
+     "symbol": "REELS",
+     "pair": "591v7K7B9P4o6e4viL3YGzmZywogpbE3andVvvJi983z",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 3
+    },
+    {
+     "mint": "2KbRLsBVEXdF3YJm35yjvCHr8gC5o1wzRzQpbDhjpump",
+     "symbol": "AODF",
+     "pair": "GN6FDN3pCxPd3CCznq37eDhifTXZgZxYBatqAsyk6Yf1",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 2
+    },
+    {
+     "mint": "2mCHyxwTMn83dZktP1m57kmyA8MjkJYk2uv1Uh7AgHxS",
+     "symbol": "DOTF",
+     "pair": "Aunh9yVqZxDPCBpeQ8xPxonKSpWHtsHxoTsPoXMTBqn9",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 2
+    },
+    {
+     "mint": "37vV3bR2ewPZL9CWPn3atGWao3qLD3uUkYAxpLqJpump",
+     "symbol": "JETPACK",
+     "pair": "7xz9efja18mk7cRrBDrAuCNS5cvJGUooC47CswDpq6g1",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 2
+    },
+    {
+     "mint": "3cFGx2Kwiwicvmgs215nK6PvaAcKRGQiCj59hiTKpump",
+     "symbol": "TOKEN2049",
+     "pair": "FNMHyjaZ1BwBCVuFrx7XEaXqmnjEL6dQ6gX9CEr6a3oe",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 2
+    },
+    {
+     "mint": "3kmygWKZBkCYrgZHKfiuB9UFKTcDLTFFsKo3BWpmpump",
+     "symbol": "PARASITE",
+     "pair": "4zLRGHwKdXyaTovP8UkV66CskWgo9E7kAaGYcw1vFh7E",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "4zWNzT8Luxfk7PgyWysqMfmPxpQFyZ7xmzgfKAYGpump",
+     "symbol": "SpaceX",
+     "pair": null,
+     "first_read": null,
+     "reads": 2
+    },
+    {
+     "mint": "55Vr2VpSwxsDkB6uGGHAvRv86K6zax2Zb4TT8ivwDEzW",
+     "symbol": "slopcannon",
+     "pair": "BNG5962Zkbd6ZFmfAKjtCF6Z2mJbA7qn97oMsQShspLP",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 2
+    },
+    {
+     "mint": "5F7NPbzv4PoPsNf4GKbDogG5RHo9mNeeUNnzjcFupump",
+     "symbol": "FOMO",
+     "pair": "HrrTfNLtnhpUYrqv6N7LcYWcgAphu2aUMHnkhdEBu8MV",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 2
+    },
+    {
+     "mint": "5FKPLjhNrez3iu2oSKfFjy6kNxRVf2jL1jc8dAwCbu9E",
+     "symbol": "STUPIDINU",
+     "pair": "EvEV7ie5Dwd7r25YR5UyshFqSJdy32nztwT5AZytPRSE",
+     "first_read": "2026-10-03T12:39:45Z",
+     "reads": 2
+    },
+    {
+     "mint": "5GDX5fJTQns4arM1J94wjxdA8KXFsV5qW46MLFpHpump",
+     "symbol": "OMNI",
+     "pair": "QVCymnis5qQJEJRZPgbEJnNKrQdNkhJtTFk7v1xqu9D",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 2
+    },
+    {
+     "mint": "5GefefPX1mDs6ZJB1apYmz6fCTCiNJpHturZ9bvFpump",
+     "symbol": "Pumpoween",
+     "pair": "8NVFB1unNk9aDtL5hooF8Hahf2rt4GLPWx9ctEadikHg",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "5YfBLGhU7k5YDcfMUjNmftv7crbZCHoh2shScZVXnbKo",
+     "symbol": "BNKR",
+     "pair": "CsyrjLfQToSe5srcM825Bjs4UoghM1uVvPXe845TPu5D",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 2
+    },
+    {
+     "mint": "69LjZUUzxj3Cb3Fxeo1X4QpYEQTboApkhXTysPpbpump",
+     "symbol": "CODEC",
+     "pair": "HH4D2z7SkBtoS2DAwzs1XCwSRWYbk14KNueU1KhmZcEV",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 2
+    },
+    {
+     "mint": "6FhVPctYg363pQbs4iSvqyHe2cJzfsvFD96gePy6pump",
+     "symbol": "EXFIL",
+     "pair": "2zPfdGd48k7B2U9yqZ4hJSPAPtoVU9uiEbFQYXEoeXkv",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "6YuVyHbjdwxiH1CLCSusP9yjXmsVvQfcTbSSPcFuXDew",
+     "symbol": "JITI",
+     "pair": "DwcuBtho5M97awSAwHSJ98KrHz5GV1zH2WZ14dWLjYxf",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 2
+    },
+    {
+     "mint": "6fbJo6khLSGN46afFRbkKHvG9qcxD3gdcTjtZsoDpump",
+     "symbol": "XRPN",
+     "pair": "Dy5Jrp1UYV8urD6nzERVJDUTnr6n8sDVWNj4H85vYZ59",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 2
+    },
+    {
+     "mint": "6ntEWhrnmBngysNPmwcF3dk5oANHSbfsdovDHqudpump",
+     "symbol": "TESLASI",
+     "pair": "Mhv5sxspWjgXcb82oRqu4Kbg6T62Q8iXcKux9UYEQBF",
+     "first_read": "2026-10-11T18:00:40Z",
+     "reads": 2
+    },
+    {
+     "mint": "76fvXLL5hPsr6CQUs6PrXTY7VgdyY5tPidjPrpaepump",
+     "symbol": "ore",
+     "pair": "7LKLcSiDQw9zEpM6hXekDwWqxEkw4jUcGcGVR28s86AR",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 2
+    },
+    {
+     "mint": "7b6dX3nE25xrfNViEKZHL9wVJFcBxQYuWPpmzHUxx28H",
+     "symbol": "ROSE",
+     "pair": "9CDKMMGWEnr6ZyU725fr4jdyyFojPW8gz1KKNrYLekCg",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 2
+    },
+    {
+     "mint": "88jUcA4vvbiyXxhhnk6RHyxuGaHhR7NQnfVwd6hBpump",
+     "symbol": "Jef",
+     "pair": "Gdu39i69mZn5w3sdJQjmZgdpBvxGXJTP1pqeSp6p9rdg",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 2
+    },
+    {
+     "mint": "8cp1WhUDxTbfX8nDe1kAB1ogPUyQvUSKgzFz365LbQyZ",
+     "symbol": "CAESAR",
+     "pair": "9ebYNt7c7aZtaKQS8UPbCT6gdzyXWAje3x8Ca28ysyGT",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 2
+    },
+    {
+     "mint": "8qfyGBXhN43m8nWcLeTVZVdCVyH554F5gpEWFBAYpump",
+     "symbol": "Instinct",
+     "pair": "GnGUDAKwTMsmMWneHtWusDnAxzYDt82SQx6C6c9QHhPe",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 2
+    },
+    {
+     "mint": "9YNBVS6z9UJCwCrrmdGwzh3niPuuAei8Z8jaqA3Rpump",
+     "symbol": "Open AI",
+     "pair": "637Yq4tzXJGWvZr71ddt5Mx8BpqGFazn4T1RMA4VArpV",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 2
+    },
+    {
+     "mint": "ASr6b7avDCN5eftxCm5qfcPxwhmbyag5jTsLfgdwZ5qe",
+     "symbol": "POKEMON",
+     "pair": "GrF6LTz64TjHFPgJAL79HMbfhDDsGUT86gySrTKzhJyy",
+     "first_read": "2026-10-03T08:25:47Z",
+     "reads": 2
+    },
+    {
+     "mint": "AUS5XNraVCj9obuKMU618MkmqbY4PtXwXd1VnNuNpump",
+     "symbol": "ADTF",
+     "pair": "56GqHB3Eqb4qCvehYWQJKHKvrNLhFzZbvegyNhajRizF",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 2
+    },
+    {
+     "mint": "Ax5dAamJPeuaLpFUzs9FdcpoUhHDcxyjPzxCJQidjups",
+     "symbol": "MINI",
+     "pair": "CP222Ubb6wY2J3EnMbMmEGGQdgGWDcUADa358LDN7HxX",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "Ay9V3r9JSNXrmGPJxYGeVG1Vm6vb1edrmQabEoScpump",
+     "symbol": "SUKI",
+     "pair": "5yFCN6Gy6DGuek33DiSdt2AHHrdeqVk7eppaovJWywf7",
+     "first_read": "2026-10-03T08:28:06Z",
+     "reads": 2
+    },
+    {
+     "mint": "BHdfzHB5NHU4wfF7P46cJkA4PogmHYfnp51ijLSgpHa4",
+     "symbol": "ZSHIB",
+     "pair": "CaREMnjWjZ1Pb4Rf1W8Y4XZbi7S6iMP526yZvteTeCUv",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 2
+    },
+    {
+     "mint": "BxftAowY2dVa2h9KMqDTPk4oMxzU9k6uVbZuoorXpump",
+     "symbol": "Holdoween",
+     "pair": null,
+     "first_read": null,
+     "reads": 2
+    },
+    {
+     "mint": "CB4f3tTUckrtSJxfyCvsURLYhedkdkKPCm1mewbVpump",
+     "symbol": "Samur\u2022ai",
+     "pair": "GPBdLUEeBWqL7EyQpu8VVaUZwF4thFPJAYma3vPtJVz9",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 2
+    },
+    {
+     "mint": "CEYc86XEYrazdWMy3RPWRuvUV11LRbBd37vE36UApump",
+     "symbol": "NVIDIA",
+     "pair": "ArPVvdSdSewtEaoMNC3CfNUyrSiZpceCjAynnyPJUsfN",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 2
+    },
+    {
+     "mint": "CZJfrAmMs5Cz4H22PWzfqTJu5FkP7Q2Vvx1oPVL9pump",
+     "symbol": "AGENTCAT",
+     "pair": "HyLTPacbYR4V8yQw5bbWwAETZkjcsRw9xzCbayMnU45o",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 2
+    },
+    {
+     "mint": "CbyTNf7UPzvewHh4Zp6umogM2RWahhmGRJWLJnPwpump",
+     "symbol": "biketyson",
+     "pair": "41rzTMB7JHPTyMXzrYwdqnBecJRhkb8KHYAjrQ9cYxJx",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "DuFkeKBzCHYuvUZRhBJNm4zX7hmkcG7gtQZJVjXXpump",
+     "symbol": "Gizmo",
+     "pair": "AARHDvMUm4V3i9bqjkMomexQGbgrzMkDP99FHgimawBZ",
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 2
+    },
+    {
+     "mint": "DvdmEnztCmXwBnAbedD48XVGZJSxq31zNvnyftXdpump",
+     "symbol": "pill",
+     "pair": "Bof2XL9zAbLZ15kzAXcXy39wDeZFgKwyvb3UVkv3FhsX",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 2
+    },
+    {
+     "mint": "EcZndAERfzNhLirHwfsy44dAyPSZazjDU83pa6RApump",
+     "symbol": "Circuit",
+     "pair": "XYxUqk6dCnNy5wMwXeDj13KJjh8uG2dtJFx8NPiSy3P",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 2
+    },
+    {
+     "mint": "FVX7TS82GoJaK7iVcWuqNhr6vb4vRB6oTBfRAazEpump",
+     "symbol": "USDF",
+     "pair": "95nHD1CfvbgjFzhHiuvLb7vQctHqt54ZBEqyJUdkaYpJ",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 2
+    },
+    {
+     "mint": "FiLRrZ7Bt2HHGfs83RFJdGmp3mLceycq3zkDN6Apump",
+     "symbol": "DOPE",
+     "pair": "H68Z3uxoJjezyqt5uSvEAeq6JftMWKz6RKXaw2S2pRBa",
+     "first_read": "2026-10-11T18:00:40Z",
+     "reads": 2
+    },
+    {
+     "mint": "FqSJDT8LnTAuigkPjcs4tDcpJUPxMNL1h15Nfsm4pump",
+     "symbol": "NVIDIA",
+     "pair": "24ctYywoi3PkgfoX8qSGv5FkDoPgrQnazvFTwfmyw57Z",
+     "first_read": "2026-10-11T18:00:40Z",
+     "reads": 2
+    },
+    {
+     "mint": "FsJAn2icHwMM68bB67ccZfog4czywSioTgiHrDVSpump",
+     "symbol": "GOIF",
+     "pair": "B1bbUf8XhwMBQmDEM8vKz7HS1k5R9gpyq6zX9ygZ6b2w",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "GKboyzRdB93iEpfr6Gjs8A2wXe7Tp4kVD5WwkNfepump",
+     "symbol": "TANG",
+     "pair": "Fd2JgWzgt5ba9WbnJnRqNuf9NNTTu6eMHWpFpEWwyPfQ",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 2
+    },
+    {
+     "mint": "GSRkwgt5uioDBUm59nHVb67FS9aQMGAfrmnGZqeVpump",
+     "symbol": "COINPUTER",
+     "pair": "6cHBrkEtu8ndQUZu7nsS1qFSuvKnu9ohT8qgnzxXnuQP",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 2
+    },
+    {
+     "mint": "GWTP6M5bxhaJ1k2Kxvf8hhYaHE6jZMhh4cKzFuCpnc83",
+     "symbol": "USEFUL",
+     "pair": "FZuTAARDYJapX7HqniQEzzDboNY8RT4FXCrakVFJap2R",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "GgdAua8qfnwFKZxKEnDqTcJz5jQ81NURPWBK1qDzpump",
+     "symbol": "PURRSWORD",
+     "pair": "6LPvVdHuSFBfgC5Dtx6QKUgzo6d9brJhqNhCBpQZqkn7",
+     "first_read": "2026-10-03T17:35:46Z",
+     "reads": 2
+    },
+    {
+     "mint": "GyWkSn2ah7dqLyPeZAjEZmfxuU2H4nwfGvgJhfYDVegn",
+     "symbol": "bul",
+     "pair": "CNwmUoEhUfXQ2y1hfQ67TTNks8ziS3EuJY6ksfSSpsPh",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 2
+    },
+    {
+     "mint": "HHymDB1L65R8QwBTCzRVCgLjCSJ1MH9abWJtCMJHpump",
+     "symbol": "QI",
+     "pair": "H3Atu5svNQ7bAJdqZpWCqqqxQj6MQhEf2dmCSib8cYhy",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 2
+    },
+    {
+     "mint": "HUgsWdKLVgsFbuwu7TBKaZxPLquG4Uabj6pmVyMGpump",
+     "symbol": "higgsfield",
+     "pair": "2Ahxme4Do8ukBXKLptD41zsG3tJ5DjmWxNkeZoq3kkgj",
+     "first_read": "2026-10-03T08:24:45Z",
+     "reads": 2
+    },
+    {
+     "mint": "HY12bvLrHENUcNqiCSaiiwLA8oBecuS37J3KCV7Wpump",
+     "symbol": "Gemini",
+     "pair": "CLypXZXWyyyXxVF8un1Uy9kwhZDB6MAnNVHuSKk25dJD",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 2
+    },
+    {
+     "mint": "HoLyRoDEQvK5zPsGpcz3BbCWhceTGhWAGnVifSoUShit",
+     "symbol": "holyshit",
+     "pair": "5rW6Ki6tvjuALE3nScdGHp4HKHMGQDoVXxgTocpQhMvE",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "J8PSdNP3QewKq2Z1JJJFDMaqF7KcaiJhR7gbr5KZpump",
+     "symbol": "TripleT",
+     "pair": "3KFCgJ5R3zshW8hTDbzjSrrKSRYmKvsMfhc4Vo4iddxD",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 2
+    },
+    {
+     "mint": "PerPsCe2SJ7Q25CN4R5TTX4fmBdmknE2hQmqCt96fHL",
+     "symbol": "PERPSPAD",
+     "pair": "84uf4YpzybB4vm8RsermBFqjGxThAETpyMbp5HvkVRJQ",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "SPCXxcqXj6e5dJDVNovHN8744zkbhM2bYudU45BimGb",
+     "symbol": "SPCX",
+     "pair": null,
+     "first_read": null,
+     "reads": 2
+    },
+    {
+     "mint": "X6xxPu48zUHNUTTuo6HrqqY3227p9ns6kXFKHZmpump",
+     "symbol": "WOTF",
+     "pair": "AK5msPzpRUhrtV3B5zWQ3ybGeEXFtVwE4QHQJ7DnyiDQ",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "ZQDwN18jG3a76eUejYbJvcEm66QQ4sDZrRGtyd5pump",
+     "symbol": "GOIF",
+     "pair": "AvVGTqmP9beVokU8ZGcEfqUXQjbeyYpd6bEDuFfbMVsC",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "aERXfDgCcFg4pDGHK7WwNGQdxBoDp4q8RK8vvPGpump",
+     "symbol": "SARP",
+     "pair": "GZW3Ky67ZW9LKpYcwAfS6kdF8zJgKTbYPL3Z8sRZPTTJ",
+     "first_read": "2026-10-03T18:47:37Z",
+     "reads": 2
+    },
+    {
+     "mint": "iSzq7i8iqeViJ8oV2K8ZHs1QmrUK8yUXAMC4WdJpump",
+     "symbol": "Rolex",
+     "pair": "56FKzkxdCKpPt2bRoFqSiCHz3SeUQQCKErxJ7rvRStFa",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 2
+    },
+    {
+     "mint": "oEW8nfAXWBqkWmGSEVa8HqF2u4CNAn5n1Auh4tmpump",
+     "symbol": "FILLED",
+     "pair": "HqufEPhrBmKBtKUFZqs1qUtdZBgw4SGmZ7y18zPbYu5e",
+     "first_read": "2026-10-03T08:22:24Z",
+     "reads": 2
+    },
+    {
+     "mint": "oreoU2P8bN6jkk3jbaiVxYnG1dCXcYxwhwyK9jSybcp",
+     "symbol": "ORE",
+     "pair": null,
+     "first_read": null,
+     "reads": 2
+    },
+    {
+     "mint": "tY5KSvxu3iBMwVZzVpYqrVbxAVbAXMKTJ7SxW6Wpump",
+     "symbol": "DOTF",
+     "pair": "FKajTTeLMZ59oxNhrNf9YTbG8GkAgwe2ELDEbQ2iM7mp",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "yXJ9cYmX2Mp7JFhwZWz9NESbVes3VFAEGPf3rgKpump",
+     "symbol": "UDR",
+     "pair": "78zo9ubx8aFLoc6tQLTgNvtnPFHbHXTTe3Eyp89KM5WU",
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 2
+    },
+    {
+     "mint": "13AUN8rcAKoyC1o5VYULeA5y36VFHPymWmXuFVK3pump",
+     "symbol": "biketyson",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "28tPfU8h3MZVHN3hLzaqSzgKf3acWdb4K9yvhaUqpump",
+     "symbol": "Basin8",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "2BkV1JWeRTqMeLPkcSFVj75GJ7opDy93ofaX82cHpump",
+     "symbol": "pup",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "2DWfLx5Kqvb2oayegbpAytRM242Sqsn6KboT2Q4MgWxv",
+     "symbol": "ZUCKAI",
+     "pair": "CfnF1PPEGyd2h5wEhMoUdgZYomgXZDpzDURV875VVRjb",
+     "first_read": "2026-10-03T09:04:53Z",
+     "reads": 1
+    },
+    {
+     "mint": "2Fjyt6UJrKnB3U8oP2E3gf9bx57JBSiKFaNLc6z444eE",
+     "symbol": "CHATON",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "2ZJFFHDB82SKU5iB7jz9J9fRnQuSD5pgzWKtBhLaEg15",
+     "symbol": "ZEROCOIN",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "2bN51Rmq9bxXoafZMP6m26HfiEB8uqxdD4SpuyPCCASH",
+     "symbol": "CASH",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "2cDJsuMK91tWE3FhtMFP3Pi9g7hYkcktPLhsf9mapump",
+     "symbol": "Gemini",
+     "pair": "qHu3NMh1vacbzYMkpPiqpogQJRX3NoCKaLGeLhbZj7b",
+     "first_read": "2026-10-03T08:26:33Z",
+     "reads": 1
+    },
+    {
+     "mint": "2xh4WAoS7u6Cfs8QdZF6uWJamWF83rRR8neu3RcgBxDv",
+     "symbol": ".",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "2zNDBDwdUHA3VufD9RrjqV9igVm58ETDfds4Jvhopump",
+     "symbol": "antfarm",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "37nYd8BsYcVEs8tE6riw6hnUZa3KCT7e6NpnjiQzpump",
+     "symbol": "GOIF",
+     "pair": null,
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "3PQjmGbfafbDiMH1HfRNePNd44zCcSWAyaLTLxJEARLY",
+     "symbol": "EARLYCAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "3VPoXaRcXxju8qgkVRN87UuXZxbdBD7zyaXPDqqmpump",
+     "symbol": "SI",
+     "pair": "GnpvosiacUQbkxPPTFo2C79CX2qTuKgXAwHekyLJoDbe",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 1
+    },
+    {
+     "mint": "3bHzNdUb9Ko2EZyYvg2okPHQt1tJP8CFLZfkKrvBNtAc",
+     "symbol": "KNOWER",
+     "pair": "GdmoTDXi4NgHQFUeR2v6BDuCKQQbtCWiVt6vTHzohq2W",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "3iUTyNYW6xKv5kZUjtbrEDTsuJTrSVwvB3bQtxkLpump",
+     "symbol": "bukangi",
+     "pair": "si9vpHXMQJFqoBwAwHUUtHrRagjYb2FBFKQwyX2gPuC",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 1
+    },
+    {
+     "mint": "3nm1s5FJxGBgNnF9hppdnNphKwVD15Acvg8ptHqupump",
+     "symbol": "Minecraft",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "3sL58KKh2QdNSfN9VRz8bHGGU5zStdfManVHCTkhpump",
+     "symbol": "PI",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "3st8R9eftjF5GnuhaeeMNGSKMFQbBxFpKg1ZrKh9tBaV",
+     "symbol": "MIND",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "3wtGGWZ8wLWW6BqtC5rxmkHdqvM62atUcGTH4cw3pump",
+     "symbol": "ALPHA",
+     "pair": "H6gcHGx6HrDtwjBLfcRrNvp1yqNnXsYCwaNVhcSSnLdc",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 1
+    },
+    {
+     "mint": "3x2NqY94bxePELsKqF3yn94iRSk8NvPd7MndeV1ypump",
+     "symbol": "HUMAN",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "3ykvcjrzbb5nyJRnzHVEA12sQsZfnTijwxUusN4f8R3R",
+     "symbol": "HOOKI",
+     "pair": "Bht2py3CDiGuNwjdaVRX8ryi2GScveWxU48ZSfB4tMaR",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 1
+    },
+    {
+     "mint": "42iUUFsg1AgJsbXyvFB1aDYiG8h589rQpDNvxxxzpump",
+     "symbol": "XBusiness",
+     "pair": "C95hqp9qJfYEM4eZdrPUtm4Jzvw5qTaGvMf1BxHYpU1M",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 1
+    },
+    {
+     "mint": "46YzZrL66v9Ddo4zxFxwTXCe3i34gGjWNyiHSdE6swap",
+     "symbol": "SWAP",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "4WPn1oGVE7rza6PjFJwYpEXZn6qtjwxEKkCV9EtAxhUU",
+     "symbol": "BOT",
+     "pair": "B7nYoGHqCGoFRiPB4AoT1NqbqrFWJDfiEkD3WNXxSCnt",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 1
+    },
+    {
+     "mint": "4mS5JinFf5f1GCr5K2MRLgQiu95ifd4X763Uhj2Ypump",
+     "symbol": "UDR",
+     "pair": "E3fvyZyvr3pbhvgHTNXxbnu7Uvr9KG3wUY9TWijSv1kN",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 1
+    },
+    {
+     "mint": "4zWD7Lo2AE8wjdXeANYoLoiLNnRiEjkadHyiHcpJ8Nfw",
+     "symbol": "RONNIE",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "54PK3LB53gFQhu4F5MCuNwdL8u6TsQD9nbSE2Xevpump",
+     "symbol": "Musk",
+     "pair": "3n1Zsirc7oUXqFMH8F48UwJnoz8w8FmYBngHkE1XktDZ",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 1
+    },
+    {
+     "mint": "5R7EZqAQxm3AzxSVgCMcBLxPdkQbsX5MEJBybGvCQocf",
+     "symbol": "SISTERS",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2",
+     "symbol": "TROLL",
+     "pair": "4w2cysotX6czaUGmmWg13hDpY4QEMG2CzeKYEQyK9Ama",
+     "first_read": "2026-10-11T18:00:40Z",
+     "reads": 1
+    },
+    {
+     "mint": "5dLsM4Tp5EnYyCztXF9HptiPDhUGp9QP7EdruxrckUjz",
+     "symbol": "ZEME",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "5rcNskHGHW5yo38f4tuTqffBPWw5fT5T1dyAtPsHpump",
+     "symbol": "DrawPad",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "69okNLgixyKsS6AhWeQTPMMqpAMeCYjgw97fET84McJW",
+     "symbol": "Eve",
+     "pair": "Avs55eYSLQdy4pEegTQHveXX9Ad5ZiAoUauXY3NSCA64",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 1
+    },
+    {
+     "mint": "6AezArESTaqRbSc5sAc8jpYLk3wCJhC5Ki37pqFp49zm",
+     "symbol": "SpongeBob",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "6HU4CmRb15C2nQDx8Ld2f2W2wTdmog6aZiiXdrT5Pzi8",
+     "symbol": "GROK",
+     "pair": "3NAxQ3UgevvpTLSTjT4e6PuzLrk8YoW6BsLhTYcU9XeG",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 1
+    },
+    {
+     "mint": "6UfcobgLA3LWSSRYMhnm78bNikDszNLpV84X95T5meta",
+     "symbol": "TEST",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "6Yxks7FgPuqntLizPRAbsd5wWvD3Wqa4F7nYXrP6pump",
+     "symbol": "MOONDUST",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "6dX5M8DY6VTFtVRX5yzWn9RE4MkJTyoAVbAodk6cpump",
+     "symbol": "GEOM",
+     "pair": "9nHqVFew1awxmtMjaoeY5K6beH3xUwzPjGVWBHcoyxv7",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 1
+    },
+    {
+     "mint": "6io9KMxgTaHm6R1z4Uq3DnTJzaqS5DvbBvi7knEdpump",
+     "symbol": "Rizzmas3",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "6n7BA6Xm7C122dgffUXwzicYH2AjeCEEKspbds7bpump",
+     "symbol": "John",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "6o8QVhkARAchGLeNSfH82juqLzTYNLWzRDfVUi2FUmvM",
+     "symbol": "Army",
+     "pair": "2FPoW8aAFrEmBk4ANd6Fi3h18aU63AR8dpBH9fJQRhwM",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 1
+    },
+    {
+     "mint": "6oU7wAq6dhCt4ExwR5xuEvEx52aXqHJj9d9E7uSUATfD",
+     "symbol": "CLAWD",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "6yE4hFwwLzNbUjJCoA99Z12gA3yjaK1KAQTVG32dFtoo",
+     "symbol": "Ada",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "739dnZEG4yaBWFsY8L8ZwrfhGG6dhtCSercW8Umspump",
+     "symbol": "CLAW",
+     "pair": "CqC3Hz1VLgRtoy8Kcahif6vxAcYNyQVM7SWxLXCQAfcK",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 1
+    },
+    {
+     "mint": "74yJPG3gqQByxMpKauwadXXzYGX71FX4P5AG894wFHWt",
+     "symbol": "SGI",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "76DB6y9JG6XfgmeRVPi3z3kQtmwcB4PhVjhHmE2zVLD7",
+     "symbol": "Mr Beast",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "7BN68PVzqWV6EjK8J8Y6Q1h5C8FFD5ZRZVscXyJDpump",
+     "symbol": "20xx",
+     "pair": "GvdfErkq5mvvphEriajrjArakyqqUXXiyBWdzMoxS3Tk",
+     "first_read": "2026-10-05T14:17:17Z",
+     "reads": 1
+    },
+    {
+     "mint": "7CTRbkV1tVuq1f59pRxT1Pb2W5AHG4gM9FMH4rGzKiXv",
+     "symbol": "si.gov",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "7GTggjTZH74NJ1D1WH8AoUaPTiorPmC5FEVLzydhCfGD",
+     "symbol": "\uc81c\ub85c",
+     "pair": "GtsHUH8Gdmk77P4HiywKaFv7ZtFsiZhbEaw9XCSD8eQo",
+     "first_read": "2026-10-03T08:29:09Z",
+     "reads": 1
+    },
+    {
+     "mint": "7Hg2oSCqV9698iacjYu36FBqAA2YrogXGUmQkQFAkp1b",
+     "symbol": "RAMCAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "7M48ST5HSB2qfYTTsEfvrRCenjMPjuoeqoU5CU2Apump",
+     "symbol": "RAPEINU",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "7TLXzyQRo437z62RBVL3mfyazePLVixMkqpTKj7CAaDu",
+     "symbol": "cockroach",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "7U62Lm4CKa25eRdBdYv3QeTJjJirxTVGJpA3ePkkpump",
+     "symbol": "LIFE",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "7XoR4H5FGMtbbYGG5jypAnwsQStpJ8muAQVnotA27ecz",
+     "symbol": "WWWCAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "7idgxmBRZzr3KwSJZQFoujmd3GdRs9mWuAW79z6vpump",
+     "symbol": "HOTBOT",
+     "pair": "9fVcLctQaqyfXu9jJGSgudZWA54d8RbPzCfRSnjsdeMz",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 1
+    },
+    {
+     "mint": "7ssJZGFT3twGqeYA1kvpoMWwZYvMZvrMEbjRaWgg46BL",
+     "symbol": "BUTTHOLE",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "7tBjwuotkrExqAGYro5UgNaR5AXqcaazBMUts3oS1RYz",
+     "symbol": "ChatGPT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "847pLdvdhQ6sXatRW349XnEeC2dSjppZD839NRCVpump",
+     "symbol": "GODMODE",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "8DXqVUopcdviLvujTcpwEqkKzB43Arp6E1axzsEE5Btq",
+     "symbol": "moin",
+     "pair": "CbR2UL7ktBr8MUUTj3FYcURZerp28GA2p1vPuMeKy1Je",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 1
+    },
+    {
+     "mint": "8f1s4geCH5RGdNryihNLSw9xg9ZijUrHmCke7BLApump",
+     "symbol": "ELPEPE",
+     "pair": "BjbhXbeEVHjZ9V8rQWDnidH1W9bZ6Vap1kgStCvc1nVV",
+     "first_read": "2026-10-03T08:20:34Z",
+     "reads": 1
+    },
+    {
+     "mint": "8mwUoUu6fJCxWuZG2iiqT7yiwp1gyGoa1NpY5nAvRRGs",
+     "symbol": "chiquito",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "8t5C4AWDg4CroMChxdo7rG2e8nJM31QG2GG7Czx9X7x2",
+     "symbol": "SNDK",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "8yghugG9jP2M65gjxSms8qbTzXPGwW6jaRemt7tApump",
+     "symbol": "BORDR",
+     "pair": "DGDsYXmUZCrbbDNLRq1VnfPS8Nqa6NE5rYZk3LqxPtyd",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "93mEUXxZNyWGqp6ZHsEgfVLrSGeyUYaBu1b8h7s6uWJn",
+     "symbol": "CAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "9D4wZPME5tDgiM878ASBgHoUtGg4trJZw5dGWNximeta",
+     "symbol": "AUTONOMOUS",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "9ZhBWrsVTgdWsM31EP9nBEvw3KXEE4qL4Aq2FFZrhLxX",
+     "symbol": "GOLDCAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "9ih3mzqiU7VwbRwoWRoMmqMKFmwE65WoQSgRjitxpump",
+     "symbol": "VSOF",
+     "pair": "9tkQMRwwJmbKsJJhXiKZ676Fi6zd7j6VTcvFhCd18C57",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 1
+    },
+    {
+     "mint": "9kpHmcAjabZksyon8KVA2FQPyp9kMtLiTRaFGRTkmqd",
+     "symbol": "clout",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "9pJWJdpPebyANys45eetpemLJo8yTz4n5B9zbpYw9ZMr",
+     "symbol": "Jane",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "A6nmQEYUdBUdSZiJGjWCJp6aHqGgQmE8SjwEF8S7pump",
+     "symbol": "Human",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "ACMQawemVmvywyr7JX1gQsaiZ8rX91SJat4HnhUXpump",
+     "symbol": "TM",
+     "pair": "E6a8F4mytCJpriTTSjXmB4R9JKQLFepgLSrdcgDcu5ax",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 1
+    },
+    {
+     "mint": "AGi2s9zPRPHs3zEDPhPTroumTEXK5ufymYSfEFndCSSW",
+     "symbol": "LEVERCAT",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "AJHea5jNM22QyAJTkYc44LSfNCpfnbd5aQYJWqV4JwyD",
+     "symbol": "ZEBRA",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "AJPertGGMDmM75fb6jiB8MPfFu61ouLDtW6UBvf3pump",
+     "symbol": "BRUME",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "APmLv2VarkC5yEjjutYkeK3byr9L2KwCgrVMWHWsgaG7",
+     "symbol": "GUANO",
+     "pair": "9sPu6bU4vKWHWMWfjf74CicziAYtX9VSuin7LmJEsqnP",
+     "first_read": "2026-10-11T18:00:40Z",
+     "reads": 1
+    },
+    {
+     "mint": "AUUeDvfh9YqkkevoF6JTXeR2FpdtGvHQaCBJ9fB8pump",
+     "symbol": "PUMPEPE",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "AWGCDT2gd8JadbYbYyZy1iKxfWokPNgrEQoU24zUpump",
+     "symbol": "Clude",
+     "pair": "7udbgT6w6X5VpdZuEm4UHbkuUaULYFZmKhntbNuNmaUt",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 1
+    },
+    {
+     "mint": "AXQuLhRSrZ2vvBQjvt1VZUNrRMp1YvxfpyWd9Zwpump",
+     "symbol": "TIMECUBE",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "AfvgxDMqAePrxeriL7U3obz9R8ckDCwynrsSmpWBpump",
+     "symbol": "NVIDIA",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "AmesTJgzynv4oLEzDnmxdNcfWfJX6yz3wFMfwZm3pyir",
+     "symbol": "SCAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "Ao9RY3wVZDrppYxJKu38tXuTFNKBFDX8sLgUJyLpump",
+     "symbol": "USOR/SOL",
+     "pair": "CguVZXCHWJ5Sxx5zPX8nVtwCvJbxkENKuF8ffKPq2g7a",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 1
+    },
+    {
+     "mint": "AqdRyPmPB18LHdxMbRurVGsRUfnmopEHw4N6HC395NQP",
+     "symbol": "RUPERT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "AyYNfPtftg2zDP4ZbgcoQMggQtwLh4zpfVVmUJs2thto",
+     "symbol": "Tilcayo",
+     "pair": "ASgoadVEDL8zJn6KLUiMSh9m8x2yYAEZPsUSpvxHj3LY",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 1
+    },
+    {
+     "mint": "B2WpigCCNfT1sDyNgxMWJCBeAzJT3q4Qx6EKhd2zpump",
+     "symbol": "IOF",
+     "pair": null,
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "BJJNSDdTs8zgCe3u9N9CRpzXH8BzQgj9FAvoTBujpump",
+     "symbol": "ATFS",
+     "pair": null,
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "BJUiNooYiZ4ojatPVeJAUXGEd3dcGzQ1ApWDoVTzpump",
+     "symbol": "FEEBITS",
+     "pair": "8527Ja8HFCsKYWUtyubFqJp1GaKzJEMSup16ScVRPvWG",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 1
+    },
+    {
+     "mint": "BL5DL5pvVL1tZn8feA51LEkL2NqSQtKrp7p4Smqpump",
+     "symbol": "WCOR",
+     "pair": "7f9ogtLnAQNF3meedcsvS5c3MvTTzpwYqRQVfPXXEi2D",
+     "first_read": "2026-10-03T09:00:33Z",
+     "reads": 1
+    },
+    {
+     "mint": "BXcVVYNa3eojfTuJfmqEtzxHmqLJD5obUDbZiYrGpump",
+     "symbol": "MSAI",
+     "pair": "UiWzhZDLxwEnfui6QfuKMDh3Zrjms98fAk4NB9wUYdG",
+     "first_read": "2026-10-03T09:04:05Z",
+     "reads": 1
+    },
+    {
+     "mint": "BiMmccfx991s8A5Mjcq2oWwbB3Nt3xcJ9PFv8nbppump",
+     "symbol": "GOONESE",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "BjvMPkjfRD7srEJg1RhKLTomM1DDde8GuceCwbdXpump",
+     "symbol": "YUZU",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "Bo4UrPD2ifNaNfE5zskMwgufuZjpYVgQ8FmzS8NepTFN",
+     "symbol": "SpikingBrain",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "BpiHPgU64gzmZwdwfr6e1xBVXNqiqxUpBQHwkxEVpump",
+     "symbol": "XingXing",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "BsbsB3WLq7vbY5En3MBCAsTrcwaCxNKY2Mp5pGuLpump",
+     "symbol": "GTA",
+     "pair": "5iSVs31h7HMdGGmyUvzmHDsYwV7cydD6CZJTbqzCtLii",
+     "first_read": "2026-10-11T18:00:40Z",
+     "reads": 1
+    },
+    {
+     "mint": "ByBbVAwxryhY72teEG9ht2uLAYqPawUAiQRGwQfopump",
+     "symbol": "Bad Art",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "C6YyGisqmf2Wmd2UGwzsTdsJcoeupxkHradv4yXfpump",
+     "symbol": "VSOF",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "C8TR3q2RGadpWH13tfK4QrMxqj7S4MRc76gvMD31pump",
+     "symbol": "SARP",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "CJZaHX5RQbvKrRyMoUU9D3jyvXj8Yy7QLLmcKvoopump",
+     "symbol": "Pumpkinu",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "CSRRgTwf9o5KLgguS2M16aEAhV5PUUzfshrAAQ8opump",
+     "symbol": "RETARDIO",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "CW3h5W2VYgqb35Mk98CyEw1WYEFccUEkPb9SWxH5meta",
+     "symbol": "AUTOCAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "CWKbSd7jwMXXexP3pbwLAWMzr4HXAXTvt4R9pk2Vyyyc",
+     "symbol": "AnyPS5",
+     "pair": "GV5G2ZGz2vKzhXcSoUxgpFbLYanNgSRth1c3NxjWbbYk",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "ChbVsh6prPJaLf1Gj3jgY74rg2NXryFwfkoijPwnSN15",
+     "symbol": "Airling",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "Cncdrg3zyz2WsTLMHEkr8K4uXvZj77AAQQCeQRWDX5ZL",
+     "symbol": "Charlie",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "CvUX4G2tzq7J3ECmNvWZLayZYV6KpgQp6SJ5K8Uvsu5g",
+     "symbol": "parafactual",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "DDGPxc1kb2EFV5zmwznRQGkRdmmSuuHffths1NsEASY",
+     "symbol": "CNDT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "DLGRpmkMGr7J4KD1xR5x2XjaGeQH64PLFQkyxNNSpump",
+     "symbol": "TCG",
+     "pair": "9NcS7HT3tfw35PXBhG9JKPqHQnHvTUabQtJiDSMmpVV",
+     "first_read": "2026-10-05T08:55:11Z",
+     "reads": 1
+    },
+    {
+     "mint": "DUWsYuiCzjwZ5UZihUKdzsAMG2BpuSj5UmaYXnyypump",
+     "symbol": "AMD",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "DW8JhAj25sr2gpnZeuG8FmK3tePvWSRRG9b58tGhpump",
+     "symbol": "Scramble",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "Dnbnj5R7Z3NWq8rH4QuuoHfBGVtgZtVy9XFTWtxiRZUt",
+     "symbol": "Octopus",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "DvNcJZTiSMD1RBCtZ2J31mh7s42CVCwrzGapv1Lypump",
+     "symbol": "MICRO",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "DytLa1UCLFo966L4YSJv6ZAoEnE7XrjVHzfQUADWUspc",
+     "symbol": "CLAUDECHAN",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "EAMWBvTLa2sW9irbhASGfzWPPHCUGRqXe62RDtYppump",
+     "symbol": "ChatGPT",
+     "pair": "GDthPQqktou1YgYfcDmRopxPncgXG7RWsoa1fFx3omG9",
+     "first_read": "2026-10-03T09:03:09Z",
+     "reads": 1
+    },
+    {
+     "mint": "EFn88CiiFHhihqdr1Y11XBDxbbYarBf1ij92DsrigYwR",
+     "symbol": "RARI",
+     "pair": "ioaDGkQUh6h5nNTmcv8k3NvAgSTiS3xMFNaN3j11KzV",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 1
+    },
+    {
+     "mint": "EGxBQN1iPbmfuzc3Ctw24puUma9R4o1SsWFsC3Jzpump",
+     "symbol": "SARP",
+     "pair": "5sV5dzZzDwz9SN8ivzVLwLPFB2hWxRfuVUHFKptkQKdD",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 1
+    },
+    {
+     "mint": "EH18vbreR4679esq26an1MyyBNxdThhcFxmnwXMEpump",
+     "symbol": "Life",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "EVCx8yhknFxZ7MnYRK1LEmL4ycxBKHxSSZ8Gyyaopump",
+     "symbol": ">_",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "EcvBm1MDtbczzhums87Kz3GA9YFFkHNygS5QQKQepump",
+     "symbol": "VSOF",
+     "pair": "EjsMCAt9hw76adGNFRzLtrJe1ktScnheQHWLLwaV9ENm",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "EhxQh3Nai8NxQruzWVwWXqy4cNHPN3PzGhSssxacpump",
+     "symbol": "roaaaaarr",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "Eqs3QLzusg5GP6PjADVssdPykbPpHYgfnUXU1FdUMSUR",
+     "symbol": "Van Cleef",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "ErQAbZefBTCp5uG4fBsVJLjq3CrDdBhZALgn6L7CyRoF",
+     "symbol": "BARRON",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "EyomTo4XtbHAvUvxe9MMg1veh98WZhy5NoSsB1uNnCEz",
+     "symbol": "DUST",
+     "pair": "Fz7WdaoRMcjWUrJkCHQAXHs6nDw1Z699nFeSFRMVjbVj",
+     "first_read": "2026-10-03T08:29:57Z",
+     "reads": 1
+    },
+    {
+     "mint": "EzP5qbAXBfYc2qXu5mKEEkztF9PU91GdGbfJCwYipump",
+     "symbol": "TTWO",
+     "pair": "HRQSwkXDgk5ZWeG6Pv6xvnZw4Un37ngxjbNgo4URSUWi",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 1
+    },
+    {
+     "mint": "F4K2SbLNgyz9gzNqT8bPeLpRkxy4oMA9twaffUDdZtB6",
+     "symbol": "POD",
+     "pair": "4759SGgn3ypWtPHoBq65wCWa1t1tbdA5cwsKjoHuX39d",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 1
+    },
+    {
+     "mint": "FL8W19SHi8J7KePnHGDAmtmduq5zstapjW6CmU9Burve",
+     "symbol": "7",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "FMGvwDw5CcSjdt2pDgxXSV6tDwNRUp12LTXMhrhzpump",
+     "symbol": "Jizz",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "FpM94Uw5DpyHB2Fa5wG7L3HexmkW3VzU2zsW2Wdipump",
+     "symbol": "IOF",
+     "pair": null,
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "FtPgCJkZhb7RLVpU5ysH2UPTFwtRYb3EriABP1EHpump",
+     "symbol": "Morrow",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "FzPujTgKNJVim7YYa5HYHngGtf19QwV6ACJ1zDLWpump",
+     "symbol": "UP",
+     "pair": "5fAjXZGX3eMkyzGmuKTSEM4CRjVQXdj1R7ge4s4TPyd8",
+     "first_read": "2026-10-06T11:39:27Z",
+     "reads": 1
+    },
+    {
+     "mint": "G7k8YPnJL6jKmA1H5Pt9sPLXhcd6YXjexHgmRQ4zpump",
+     "symbol": "TOKEN2049",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "GBJUUm9VZ8a2gjJoKaw2tmqgxxSP79DSCXFQJCiopump",
+     "symbol": "INU",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "GKeUT73KRsvWVYNfQPdghxdHTKKGUAESf3t8BZmfXvih",
+     "symbol": "GROK",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "GMs6WtQSRoqKcTq2JaGYPE2o55XKD58cJiLDyhUHYnr3",
+     "symbol": "PIGEON",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "GY9mZfyPpxXxBXBxS2hB2XjhP3kfUsywTvgveozxpump",
+     "symbol": "ELON",
+     "pair": null,
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "GYHdoj51x95dZabW4n4s7fXLXXnqjcqti8LRQfwgn3W2",
+     "symbol": "ZEBRA",
+     "pair": "8kVka4yQFrqRUXewPkBFwUgQEAHULiDf6wzn4Rjtgz1u",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 1
+    },
+    {
+     "mint": "GbHQZxEEyeykPXoGLSb9PGP9dhvy2UWwjBiDfhDBPkCz",
+     "symbol": "ELON",
+     "pair": "fg843HcpD9Xp8ScJZTdpf7SVxMwSzgpegzwPf9xgnB9",
+     "first_read": "2026-10-03T08:27:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "Gz7U3pLBRtx6ayyTgqXj9QmkafNoH284kcnwAnQpb47N",
+     "symbol": "Haaland",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS",
+     "symbol": "BAGSPAY",
+     "pair": "DxSBgaYreFNFxGu9TEC17n4Usq5jjy4Zf9djT7RBLrGf",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 1
+    },
+    {
+     "mint": "HE2kCYoqisUpFCjVa6QDat8Aqrn4DWkxaRbF7CPpump",
+     "symbol": "ATFS",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "HPcG2DDjb1Dk7dUrvNXka8ZcU5zwnRiSVXZE9bxGhhLZ",
+     "symbol": "LOOP",
+     "pair": "3w61Gfbu58ZVTYHYyUyvdwag3TTCWEJP6qpimU5Domse",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 1
+    },
+    {
+     "mint": "HThm7CgmzkAeX32TQhb6cKhdyvWcCVui9whfgtrfXWL1",
+     "symbol": "APP",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "HUzsazhQoEBooLPQktSoYTVcKKVSZ9AyhZPs3x93pump",
+     "symbol": "WIFWWW",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "HZ4qZQJ7yf6WR1D24GLRLJ3cKUfgtJEF3B7SdLMLvCPZ",
+     "symbol": "9e9",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "HyQ2eXhfB2LAdMddE7pGuBvwSdvZUXrgFWSLHzo2pump",
+     "symbol": "SARP",
+     "pair": null,
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "J1iLSWqYdaLXtQHkRAYhqg4SWwNmV4cZuciqHhiHpump",
+     "symbol": "Tesla",
+     "pair": "DqJHw6c7cAqpUAh1T2dTUFxVobzRRRGhsjyRyVvpPMoo",
+     "first_read": "2026-10-03T08:23:58Z",
+     "reads": 1
+    },
+    {
+     "mint": "J63CgnjfNxa47zpfpMqgiSzMrW5np62N5gjKRv17HSjS",
+     "symbol": "CAT",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "JE3HT7SbCgXDQWV6xp3oiiAisDzq4HyZ8wyEVBDCs45Z",
+     "symbol": "PENIS",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "JZ6hZeE5zgqvtKvkBh75rAqgGsifMi2DVdZEN95pump",
+     "symbol": "DOT",
+     "pair": "7yqcgxZWEqK6wSAQaEUghGsWdFuZ9yr68JSDZwF46vry",
+     "first_read": "2026-10-10T12:15:18Z",
+     "reads": 1
+    },
+    {
+     "mint": "NnjgRoYrF4eg4qYQBXRLonvwpYUitoSqwA8UgUZpump",
+     "symbol": "USDF",
+     "pair": "Fcx9uPm32dxwFBqHrpz5FGcAx2GUz2XoYLKsjNCiwMR9",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 1
+    },
+    {
+     "mint": "PzohcMZwj8rQL8CRP34Wgb1tYooVuGvJUsxkhrppump",
+     "symbol": "DOTF",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "SadFNaxi3FocLQn8ViKQh5kzy1Km9XqNBrLtrcMeypJ",
+     "symbol": "00",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "T6QteEAgXUpNnCYREjeKANrRkTtGCpxgjkSXz74pump",
+     "symbol": "USDF",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "UcGUXygAKj5sWotr1uFJUrCzbseyGeWzChFkdpPpump",
+     "symbol": "XBC",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "UuixLakpdyvT54pM7CPxHqX5o8KDyY3cBL1syExpump",
+     "symbol": "ConConAI",
+     "pair": "Cmz6J5q9j9bbbn7P7j6UnL5RaTBcx7Vnq4z8PJ8qW87a",
+     "first_read": "2026-10-03T08:23:11Z",
+     "reads": 1
+    },
+    {
+     "mint": "WBeE75pkA8HxYTpmgcfWrwumFZGGTkMKjsxpRGBpump",
+     "symbol": "SARP",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+     "symbol": "NVDAx",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "ZVMihT6DKXWKRGX54VGvnYv4ndES8XtneUUYMCLpump",
+     "symbol": "SNARKSTR",
+     "pair": "9MroUBa4XXCcgf2aCyJeM8bJG82BwURn5oX3EkYCi6Rw",
+     "first_read": "2026-10-11T15:33:56Z",
+     "reads": 1
+    },
+    {
+     "mint": "dQKeBzLmXUZWYm9dqwCZf6gZsVwvMvwpTLd4Xx6pump",
+     "symbol": "TDF",
+     "pair": "rbo3FRjyZpNLenhnZypALkuvV6313xGStdHSKfuzHNm",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 1
+    },
+    {
+     "mint": "fHF5ZPCmY1NHN4K4aD6dTyoFG9wE8TJU5qp6zPGpump",
+     "symbol": "artcoin",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "fyhFYwQ4knLUwXbTRoHRJovGCpnH1Tvw3WeRivhpump",
+     "symbol": "USWR",
+     "pair": "FGdGihHZ3e7wBrFWwwowBjj1pkbjmNPM2VcbYgjvyY2t",
+     "first_read": "2026-10-09T10:39:16Z",
+     "reads": 1
+    },
+    {
+     "mint": "j1rtNArLnQHfwSF5dZhRaWBsJVYtyXyD33BcJE3pump",
+     "symbol": "UDR",
+     "pair": "wmkdA4gSnjdgcwFokCLmLQh3atuY7RCgxvNfN3rvf97",
+     "first_read": "2026-10-10T10:06:24Z",
+     "reads": 1
+    },
+    {
+     "mint": "jCrbGfYnXdMv46NuWutpZcSeCeriWzSfdeVgpnzpump",
+     "symbol": "ATFS",
+     "pair": "4zsuopfsRmGk2rhHxaQfSnv7xKYBEYegin4jyDAsBds8",
+     "first_read": "2026-10-03T08:58:41Z",
+     "reads": 1
+    },
+    {
+     "mint": "jSC3hfcrTcxQzRQ3DhbhQvjB86z8ubFY5N6BsGw38pu",
+     "symbol": "TED",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "ms2h8PXByzqfc48dpf1my1NZYXRngcd73kg8NCipump",
+     "symbol": "SARP",
+     "pair": "7WGdD6sMZbTzRVhR2Zpgi2ogYj4YS6UsMkbHYQu7t9nH",
+     "first_read": "2026-10-03T08:20:51Z",
+     "reads": 1
+    },
+    {
+     "mint": "mxWmKY3wrLZDjxnUGXXphvJHXv5jUXkWhMtJwR1pump",
+     "symbol": "Agency",
+     "pair": null,
+     "first_read": "2026-10-04T08:28:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "ngiZtAd85hfU4rda8bs8d66VXAWUPxSeEoLurfUpump",
+     "symbol": "Minecraft",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "oPAiAikWTaFj9RYoRFD35ccfwhnMcB3ThgBZRHSkjTZ",
+     "symbol": "tOpenAI",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "vSXp6xL1Vqh4QRSZw4Upp56c75AhZGS1upapLeLYYoJ",
+     "symbol": "MuseAgent",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    },
+    {
+     "mint": "wdysfTqUsJ8qAVB1796BXgGisThoBzu1keQmdgswdyt",
+     "symbol": "WDYT",
+     "pair": "Bu65yUfdrxgwSnXXvrKxeNzmcjaSCsAEn5JtPMWYZVQG",
+     "first_read": "2026-10-09T13:35:31Z",
+     "reads": 1
+    },
+    {
+     "mint": "xrb6oe7Er6xS6ji3eJ4bNMRYuRKDd4uick37AHdpump",
+     "symbol": "WOTF",
+     "pair": null,
+     "first_read": "2026-10-05T06:35:19Z",
+     "reads": 1
+    },
+    {
+     "mint": "zh2Yu6bBE7KW9LrxkJk2ravdgWy3EDbK1p1RSdWpump",
+     "symbol": "WISP",
+     "pair": null,
+     "first_read": null,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "id": "call-outcomes",
+   "why_blocked": "The 20 calls were logged 2026-10-11 17:13\u201318:11 UTC. A 24h path does not exist until 2026-10-12 18:12 UTC, and a 72h path until 2026-10-14 18:12 UTC.",
+   "source": "GeckoTerminal hourly candles on each call's pair: /pools/{pair}/ohlcv/hour?aggregate=1&limit=1000&token={mint}",
+   "fields": "same as outcomes.json h6 and h24: max, min, end (return fractions from the price at `at`), up50_first, down35. h72 the same way.",
+   "date_range": {
+    "from": "2026-10-11T17:13:13Z",
+    "to": "2026-10-14T18:12:00Z"
+   },
+   "format": "merge into data/quant/outcomes.json under the key call:<id>",
+   "calls": [
+    {
+     "id": "mv430l5k-33jE",
+     "at": "2026-10-11T17:13:13Z",
+     "mint": "33jENUQnjoitkMFpvNJcSHyLAHFWJuHwT6E3E8CNpump",
+     "symbol": "DOPE",
+     "pair": "6iep3EgqksbZwgzMBCyAJtiVtVYkCgL9BnPBEwLR8AGQ",
+     "action": "avoid",
+     "grade": "strong"
+    },
+    {
+     "id": "mv430m68-DzMw",
+     "at": "2026-10-11T17:13:14Z",
+     "mint": "DzMwArmdzPqcqgvyqAmTxy79XdA9NwK9mMteqWLJpump",
+     "symbol": "Normie",
+     "pair": "4powEghZAR3Qd2HpbKrkyq8bB3dy7vAnSZHbQ3rSXrYh",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv430msj-nxPq",
+     "at": "2026-10-11T17:13:15Z",
+     "mint": "nxPqZ4F7ux8Vph5NFu25rEP6Kx9Gr1U6Fmj36Rjpump",
+     "symbol": "Dacity",
+     "pair": "G2UuRbmVDzDFP4qyoBJrSKBXSi7d6V4bPP9tHPs36y4b",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv430ne9-DoVA",
+     "at": "2026-10-11T17:13:16Z",
+     "mint": "DoVAVzViX8Bjy3r15nwikSaSbzE6dV4ovd28aWpJpump",
+     "symbol": "HIGGS",
+     "pair": "BFrSZakeqNzVtM3EFhroo4eRhagmmWN8BRntiQKFH6Ru",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv430o34-HuAX",
+     "at": "2026-10-11T17:13:17Z",
+     "mint": "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+     "symbol": "MASK",
+     "pair": "4GWh5saKgzoukhhj4Rh3p5FmPU6yPuAexV6FaH5JQYfm",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv430orm-BBZ3",
+     "at": "2026-10-11T17:13:18Z",
+     "mint": "BBZ3sgY66QVsxcXXBVpuQfDzH2b5Ub8qmfKNQJjBpump",
+     "symbol": "Incognito",
+     "pair": "AJZPEX2nJCdkoXXQ6zExtpZFdbiG2LHGvtjSxV8U8F7u",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv430pgl-7Xgc",
+     "at": "2026-10-11T17:13:19Z",
+     "mint": "7Xgc5RacHtGzfhw2HukUBk5V986yBbvshr7rrCoopump",
+     "symbol": "DRMR",
+     "pair": "4wbt5gf46kCt9dhzNFVtAEn5PnFr56U5HTpw27TVytvV",
+     "action": "buy",
+     "grade": "weak"
+    },
+    {
+     "id": "mv430q1h-9CPf",
+     "at": "2026-10-11T17:13:19Z",
+     "mint": "9CPfv7rc6vxBd3jtovmZtf5Zy8bdvssv8c4BwzbGk147",
+     "symbol": "NINJACAT",
+     "pair": "HSJ3UmgN1HpVVhY3kQi1V3kmASxFDSGeVVWSxp5MAJzw",
+     "action": "watch",
+     "grade": "weak"
+    },
+    {
+     "id": "mv430qpu-Hg5J",
+     "at": "2026-10-11T17:13:20Z",
+     "mint": "Hg5Ja55T5wESq4vyFoiVCMeHXtGyVA69X2UHq8hgpump",
+     "symbol": "baton",
+     "pair": "Cb7ZRgPLhji3Th7htXyKEqbXvNjPpeTvckXuWakBUhXu",
+     "action": "sol_below",
+     "grade": "weak"
+    },
+    {
+     "id": "mv430rou-HcRL",
+     "at": "2026-10-11T17:13:21Z",
+     "mint": "HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
+     "symbol": "ZCAT",
+     "pair": "BTccxxTFi7a9xJTE1exKn38Jgie35s6gNeRxd8DM61Rc",
+     "action": "sol_below",
+     "grade": "weak"
+    },
+    {
+     "id": "mv430stc-Gyk9",
+     "at": "2026-10-11T17:13:23Z",
+     "mint": "Gyk9Z93Ri2JUjqES9HTpc7pxCJTLD7vhBhEjBhyApump",
+     "symbol": "Altai",
+     "pair": "DMEUT8UV5JX8G7jB7TP9XyfBUrP5z7p6VPLSE2WbbRHt",
+     "action": "skip",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv430tib-7K52",
+     "at": "2026-10-11T17:13:24Z",
+     "mint": "7K52aYQW9rWGjwZmQ7o2d1P6E7bji6hSMsqaLy5EcxLh",
+     "symbol": "PQC",
+     "pair": "6qUUCwD9fyRafora8XVmdApQBxCkbUiZTMkcYD47rWsS",
+     "action": "skip",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv453ydz-6ntE",
+     "at": "2026-10-11T18:11:49Z",
+     "mint": "6ntEWhrnmBngysNPmwcF3dk5oANHSbfsdovDHqudpump",
+     "symbol": "TESLASI",
+     "pair": "Mhv5sxspWjgXcb82oRqu4Kbg6T62Q8iXcKux9UYEQBF",
+     "action": "avoid",
+     "grade": "strong"
+    },
+    {
+     "id": "mv453z28-FiLR",
+     "at": "2026-10-11T18:11:50Z",
+     "mint": "FiLRrZ7Bt2HHGfs83RFJdGmp3mLceycq3zkDN6Apump",
+     "symbol": "DOPE",
+     "pair": "H68Z3uxoJjezyqt5uSvEAeq6JftMWKz6RKXaw2S2pRBa",
+     "action": "avoid",
+     "grade": "strong"
+    },
+    {
+     "id": "mv453zr5-33jE",
+     "at": "2026-10-11T18:11:51Z",
+     "mint": "33jENUQnjoitkMFpvNJcSHyLAHFWJuHwT6E3E8CNpump",
+     "symbol": "DOPE",
+     "pair": "6iep3EgqksbZwgzMBCyAJtiVtVYkCgL9BnPBEwLR8AGQ",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv4540bj-DzMw",
+     "at": "2026-10-11T18:11:52Z",
+     "mint": "DzMwArmdzPqcqgvyqAmTxy79XdA9NwK9mMteqWLJpump",
+     "symbol": "Normie",
+     "pair": "4powEghZAR3Qd2HpbKrkyq8bB3dy7vAnSZHbQ3rSXrYh",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv454143-85Mo",
+     "at": "2026-10-11T18:11:53Z",
+     "mint": "85Mo19cmRzg89Vz1niSw7jRZtrtfvCrkEwFSW1CBaQcg",
+     "symbol": "SECRETFROG",
+     "pair": "7dWwLrscRgkuhTEBnZm6rLvekvS2uft3Sz8EBj4XLUMy",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv4541u3-HbPD",
+     "at": "2026-10-11T18:11:54Z",
+     "mint": "HbPDWSqu8hpVMX6gMjwMDGe5rVgicWo3Qh3Jaojypump",
+     "symbol": "Frank",
+     "pair": "745ATaSSWxvry5qt1XVv9eXuG884hDvNJfvA2o82dNBi",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv4542ej-9XKz",
+     "at": "2026-10-11T18:11:55Z",
+     "mint": "9XKzy4KahcZaGJPJtz1PtqGPB3CiseoBrx7TcQhEpump",
+     "symbol": "GOMO",
+     "pair": "5a7QurJLARt146JajJYPe5nh6vLyFpN2QrHUSLqbsCZy",
+     "action": "avoid",
+     "grade": "moderate"
+    },
+    {
+     "id": "mv454327-DEW9",
+     "at": "2026-10-11T18:11:55Z",
+     "mint": "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+     "symbol": "SI",
+     "pair": "B4VFURUHHzyt8YzBGBV9jiarBvjh1EbMAbRNBnNqaxUD",
+     "action": "sol_below",
+     "grade": "weak"
+    }
+   ]
+  },
+  {
+   "id": "pool-tvl-history",
+   "why_blocked": "Meteora DLMM Data API has no historical TVL. fee_tvl at open is null on all 6122 closed positions, so the 2.2x fee-capture multiple cannot be computed.",
+   "source": "any archive that has hourly Meteora DLMM pool TVL, LP fees, and volume. Not the live /pools fee_tvl field.",
+   "fields": [
+    "t unix seconds",
+    "tvl_usd",
+    "fees_usd",
+    "volume_usd"
+   ],
+   "date_range": {
+    "from": "2025-07-14T16:55:56Z",
+    "to": "2026-10-10T15:45:29Z"
+   },
+   "format": "data/quant/pool-tvl/<pool>.json = [{\"t\":number,\"tvl_usd\":number,\"fees_usd\":number,\"volume_usd\":number}] one row per hour",
+   "pools": [
+    "12wdirEChDdf2XoiUupZq3Y8TcCj4GjtGqm7zwrUVY6S",
+    "14fsb1LMT2iXMKvZDkv9Rkht3SdyVc46YkR516WsW3VW",
+    "24A3UwLnuuhGJP97EMe29XxXdneBkxFo34ZChCFeJm2F",
+    "2AvqsCzg31jLQ3L2GRAbnq8BjumoAQVah7kuBEz1Ymq7",
+    "2DXQZP7mhYtB8suujvLFf5EKyA8aU3KNH8rWxAT1PqTg",
+    "2KSwspZj2CQmbP1TAJGvVZXonLpz1F9mzH1AXjjs8Uba",
+    "2RX1ZogEMsjv1YjMF3m5U1DN7gVCtSLaQHs27F17ECve",
+    "2XkN2MPtiTp3qzMU5UbfFZT14rxvs5A4vXrj5eUZA1Wc",
+    "2e3dimMUyj67E8GELwcD96HiJeXa4diKVkmn8A5wf4rt",
+    "2enaos6QWfyE8fym74xAtQ9V36GxXtu2cPNFeMqFShHt",
+    "2meMYhDTjQJnUaciRWJP6xdd8kuFMh2GkEXUsgQ1YWnq",
+    "2n51q96tuzs85R9L3X3uuQdu9V3fKAnvTsVtf9xMSSH6",
+    "2tAy2bMBpbVMFnT5kZeTpfYKreghbmUvEydPYSsgSpv5",
+    "3C6qVymTAwWNKCSspmd1qbUH9avaqhsjgW2yntvEYBXt",
+    "3HPpJBCtbYpt8HwFcx4JHxXfo1jeAhqcbCo3Ez2MdnYw",
+    "3KmbWT4y3RcU6sLjjiykrZdA9tbLUNSLvE2P2W4QqFEt",
+    "3Mt1bpU3fnSXyPEm66HKKXyQTpLWrwYziPLqwTqK4ZT7",
+    "3S86WtfvZroac8tGH3h1bKZmPK7uaZWNCg2U6kZH9vvd",
+    "3WX3aun1AK9vU1WmAdwCLjd6aTufZHPyZku6KG6QHmKr",
+    "3WY9N19nTtPSqrbWTeaFn2HfJ9MfdyLRSrRvy97GnDgY",
+    "3WcrNjBRbDsqk7ggcxUaEFCdsDCzrCD2ZcFZF9qTQAVA",
+    "3XrDjwbifkR5ezES5M5BZCxNHjWdZP2c4krG7VyYJrWR",
+    "3d8m2UMTudV4kW1WbjFzRVV9fbBmWVCfbCiB3wMJapZw",
+    "453Z9ggMEdMnBiMLc5hHthxC3P4qhmhFUoTqkRnHDhqr",
+    "46CgAPEz8V2e9UL5PDa3JNWFW6sk7uFCj7TjdB3XbKD3",
+    "47dAcATNUxPHg37Pfwe29i33DNz15d2F3Q4EQbLRfrhG",
+    "48M3tRdbVYmEbf5rCTFVAgqCCaZdChVmeg3VPBrmgT8m",
+    "4RdCniYQGUTDMCkDDrdZK4UQaKFxeJu8HMJfrt9YfB8y",
+    "4USRWoZ5ue7MB5cDGYqbv8cNt8D3tMf8wFkLtq1bi9iK",
+    "4WbL8FAxfACzopRt2UX1z1no9fK72RkrBxbL7BMCMP1t",
+    "4ZeeNAHJJbLdoyaK7kjR3veLxCZmgjuBjr2AGS33Wu6f",
+    "4aZvMvJEc5fbCV3bDrStoPREpf3hEKBrDRmjdX5yruCV",
+    "4h8WoCSG2MStbjqY1dfCRYhqK3Ka5Aj8RhUfWXYSrphH",
+    "4osuQeRfBdtZnCtoPEH1k4vWonyXuW8uiD9bx4fbdxgi",
+    "4qLjN2jnhCqS741hkkSP1DnznLNe5wA5buJRSUtbSWk7",
+    "53Gc9uyzrU1Cn82YxDqsgfRjptXecSsr3mLYYH7VWpjV",
+    "58jCaenubkhUDTcDn4XL5mAqhQSjQyizPjUHbTPWBYKg",
+    "5DwEV1y6RoR4iV9JbJAYeMZuCQA6YKUgVrrN52ApRs42",
+    "5QDzHoxdPeNmCqvbkPDpaZ715dQRmvKjQ3A7XPaxQy8G",
+    "5ijaSiZco7KYEov8WAYqdGR9PQuiqcsvFyHY5pWcvCbt",
+    "5kmhjLQoisLHAYytDENAixzCmNKCAVo9i8MpQchMMiUQ",
+    "5yw7RteoSYJ1Y4rp9hwNyj3NoxB3S72ws9bMNw9qAUqd",
+    "63ChtT5vH7YBnryKQJLUfRgY4ju7McntSq2v5UuHkuZH",
+    "63KMZiWnZBmup1Yjo5BL6YUHHhAaec4MadV9DsGgmq9N",
+    "65qQSuQDtSDrTbQVstWkCg2hELoXHYNAx3mpFoN6eFhd",
+    "67C4rdUriP9EFbUo7CeoiFhM52Jgu9LZpe37Jk2k1tHZ",
+    "68C62WPYiiNZxprbuaMj2ULXpiTDKcs5xsX7kBGnyajR",
+    "6NxcGCXFT1mYJMcr5uZuBEvLpqJ23Ntp6G3SJSDaMGRR",
+    "6b56mFU6GPopawa6hHtkpf5KYKGWPgGUuGNytCMvcZEp",
+    "6b9ZdnykBXZwRqw1xuS4McYxghAwocwZzrwijzcUVcxP",
+    "6e7V9eegCHw997T72MxgwwJipZ6GJyZF8NvjkzT1rvpN",
+    "6wJ7W3oHj7ex6MVFp2o26NSof3aey7U8Brs8E371WCXA",
+    "6wgEyQmy8Htb7X3oi47Yi2qSA6837KZzLRmJ7SzpX8R4",
+    "73LzLTzFN5dvYWqF2ut499DDGaTg2UA5AvLCT3wrSihX",
+    "7AqRdscJbVd2m3o3kPnNQHSMHNwFUyWNU2NRctyteADb",
+    "7E7KLbXg3uz1GL4KmLMrVWYmCCFShu8uq8iq65dvFktw",
+    "7EJqZHD4TTk8B9BCjUwLtfssGbxiDAsrbFHT8YWgrE7U",
+    "7JNqoSgiini26GrwMpa2X16yYbkFbgpTUNyKhgbUEyQg",
+    "7M7DU5Uf1BpUjC1t5nSfWA8YnwQU1sjijqgPLbE1w88L",
+    "7UXd3L81hNpoAsWo7vgBnoTFajHNHSiPBNbAQbwN2ET2",
+    "7Y9JYKKZV824idJewK6e4CN4C9jEm3x4xHzpZfhT3bAs",
+    "7bHEH5KgKJHdFjRNpJ4DFsjxWKxtmELQaA9g3WcZpWFJ",
+    "7d51qGEeAKiPakkxLoHda9egShXQLJcjFYpHEcX4d3EM",
+    "7hMhU52uguE8T5SZjFAqDgvBeeKm3g1KfivnmTPCxtd9",
+    "7hiPCWdLQe7eDLGFxp9RU2P3hdeGQGDFnT8yMNsGFYrD",
+    "7ik5kwcwjD9W22THNqU5spBA9pELjhzfPg2eGvKtNEGn",
+    "7iyWwX51LwktZoYbwjndBGwX98VYm3pqNRGoZLw1tB3s",
+    "7jfWod7G5YTFuhtvtKeKgRWipoMhS2LpSMAS1fVyo6WM",
+    "7o3bfXjeDL6Wzuwk1VR8nvEwSJTA2hHJhBgUA95nFDDa",
+    "7tfWuWM3eBMgxB6oAoqsvnNKPb582AfGzWwWEmbz5yCd",
+    "7xLfygtrTiJExAYgxLbBfV9faqN4Eu5zYifaAMWS7uqj",
+    "81GpCm4d13y8TozYtThabuSCLQN2o3bbrvDogXFPn8sA",
+    "81sLpPwoPx6Bn8nKsvMvEJA2AGSuySFikdZuvgc5aE6i",
+    "87ESAEYJKYpARBUeUioNjgadn9K4KhzoqJ95oN53oYkJ",
+    "8RC9NzU25nSKpx2iAWK99fc2iHrqD8q3E4wCvaMeQLfN",
+    "8S2XFMPBNnUNBuzKTb1ZFC1B2DMJSRUFZQsbpSwFXhkx",
+    "8UYCgRrxZc3XKY8PBJDSKubAUP4mpbxoj1EZJ7A5G9wy",
+    "8Ya4nn8M9HPPEYKjVKH1E7UP6RXzZ6BAhuC5FrPtbEQr",
+    "8aQBjuutghvFxJaiPiKNSgbmuAQcotyWpcmBFR9pkzsP",
+    "8eybKAvjKJryVweQLg8SRgwUfdP7wHYJ5yyqgfE82DQA",
+    "8f3K633N7zWC5UJPEqEf2Y5MKyqoAbYP7UNCBDrNyWzF",
+    "8fDyx75bVjnhPV11DAfki7f4MDYZLFrgV7cxogN7GoG3",
+    "8gAMmJxc8Pm8A6HwU7aJtHa8rNMtUiVbTidGsAyf11iU",
+    "8pKt3mAE3KVYCLCGWBMKScxoZ4EfzKEReGudVbJZG45N",
+    "8sQZ4H4jqnFwUG8e2Y9Sbr3gJxL4cVssc7eQz7M19t7y",
+    "8ztFxjFPfVUtEf4SLSapcFj8GW2dxyUA9no2bLPq7H7V",
+    "8zxAzEg1tuqJQx9NMZzgJkNA1SRw7sXUj9hAASTmxXbt",
+    "9QuTv7KA3T1DwYsGwWX5k7hLE8BgAxp4heiRtrZtrAhD",
+    "9RRDon6SarD7uR7VdoWfgQMQBgk9fAHDXgkY2nMcU4ri",
+    "9SbAVTWkcvQ5GugDS9eqcVGPBfeZGP5cXqb5aVCKn5dg",
+    "9X4UUhc23ZubHrc1JcavT9aksgy9o9RN7evL8F6udLKG",
+    "9ihTF35b8Uc6NSqMzRA6ejmja4vBTNCPR3FCYEsTqTdA",
+    "9yCyNi15aA7H7rCwzqrVMNkdsiE3VKU7jfLrJkwireec",
+    "9zEx1LSUpPqMuv6mcPmTzt9sGUGTE4tskkuHXaXN2S8m",
+    "A2Swwe76ZYanviL5KzedZx9BotKmVWv5YayeKAh5nigK",
+    "A2z9rsyMgF2ug9oEmeBZpRiTmcxAXgB9geTMrxuYZS19",
+    "ABq8CGNZUhpubpgUVrD1gEmcDSkysPyXqkdTDLpQ43rz",
+    "AFtwfYUT2uCuadW5D52HX46viaT8ZD5MxtDHNh3jWmPE",
+    "AGCBHFULSCgbukocriy15e2T3LaU1UiKHB2KEwdXovG4",
+    "AJxm68TtYrMBez1C1ghDLK3kDXkfyUrzfrfdntYj2X9b",
+    "AUaPMKd13d633cXRRrPRfTeL5XRN64ngDWLEfH5zfBML",
+    "AV55N8CyZaky2uCWzh5LNxVYqEFbuWKzFUV2Ph4EoptF",
+    "AY2GKBFGhFKJ7vzy5V7fYzRu7kbWByfFSG8zZQjPqVSe",
+    "AaCGocTxrRjqqRPsncCAYBGZJPS2faqsJzdpDizFufss",
+    "Adjc5ZVA5SXXfVoetF8NTsiGt1C8wm4gbEW89nys11JS",
+    "AeUfFU6LU159YSBQvhLbXmh5bW2BqCgAFi5zUSQMnUc7",
+    "AjM8Qn62EhR4ikJ1rvyeezB1NyvrSsb4zwJiFUFs9ycs",
+    "AsSyvUnbfaZJPRrNh3kUuvZTeHKoMVWEoHz86f4Q5D9x",
+    "Aumfa36gZwjPZMFdgProAJY55P2bUVxJHydcwPPXWLjs",
+    "BAaCcAHPEL2KLaVHeAiq7VTHura1S8bJw3avdWk51SWV",
+    "BKXWSPeUCxLtrNnMy2by3gdC7qMdPmdADPS4K5CneJZq",
+    "BLXWHac68U7FnKTGhv8t4NY4wzxrBkbhvVnbTZhfSB2M",
+    "BMCw8Zfu6ARVFSQDDekayQc9vtcZve862KMCYv6DD5rv",
+    "BMjAaKH6QnfRN9ZwwH7a4ikownwXjXTKMsWrBT956CJE",
+    "BMwKCRWeC8fDmWd9nxQyzxey2YNTzk4JazAHSXNBARdz",
+    "BXCm85pht93o9EJ3y89NmkDkwxa4q7WTYgSu5h6Jk7Xm",
+    "BgdLpSBcEny1QZLMQGxW42az4iAb38ijwq5bxyHTs1mV",
+    "BhjvwZoCir2jqVrdGemebDFmTeMW3eENFrxYffkPfj1Y",
+    "BjzwSHkW8C6gTzm5epAve3SgfJCFDD4E9TUHCnkjwx7F",
+    "BkocTzcvrhjwy38EYVyvhhVydeyqedasLVCJ8Z2HFyCN",
+    "Bmovbz2FMD3qgTYfKE7wJHJbm8MJDvHCn9ZCAreCA9RR",
+    "BrdkY6XrdWLMMwTUdXTfebtK3fZNUT8QudohNHhzCofK",
+    "BrxKsMhe5cweBWC1RLzWMmH5ufKLCU1FpygTkSiapnHN",
+    "CCPxE4WQCsk2qzyiUBrUCT9h9qDHDcH29KrLr2M1Uksx",
+    "CEpuUo4kSFv4aM7TSat4NpjjJ2YYbcYKuaear8gqmjWc",
+    "CFC6n181TdaxSZWNxYH5MmoLsVAf2V94bzWSbdhu8TgH",
+    "CNU1FQNdm2RXUotU8sw7HttcN5WsXVfsn28c8NDEvEN7",
+    "CQmyALxEkk3gxELhNHE5Eb4ZoC6jzxX1jPkG1igoM5FZ",
+    "CU9G7NV93eoqcS9iXWfZPtkNvB4nV4ZmdaN9LpFtPLwz",
+    "Cgnuirsk5dQ9Ka1Grnru7J8YW1sYncYUjiXvYxT7G4iZ",
+    "CnK82s8exdsK9nwqQ55kd9wcxoA22NwTchZJCBdu8LDa",
+    "D3sdsdqSUMYrqZFNqL18qe6cn1525w8VmGVNu2hcqLAo",
+    "D7Uv4gwwb5aRffBRjVpg3JSuMbeRPVjmweUenZ1YwEAm",
+    "DLy1wzQvR6Nn6xgRDPTMdYV53g9hCEdjK5SUrT3oiumk",
+    "DURPqvrVa1CVUwCoAaexni6WERbNHWHHesKU4VhyL5d2",
+    "DWXUaegRjxF8tfJduahTSLt2rbBRhqWCUAayTUmUVrYQ",
+    "DZQxKSC79umfyyvJVqPM9m6FRmnkUSH1xAafWAPg3hTd",
+    "Da6gBAjx2G4V1zbk7DNkKfDAzk3VVxS3aCoe5QN3TbxJ",
+    "Diy8bJcVUqwEtXaRXBADEKBYSpH8MJNwmJ9vodMsHyKv",
+    "DrSo4GMLEZQHEWKDr9TEbzjoc7Yff5suQmNVKTNok8GK",
+    "E3GuTeRb8XU4cyDoFQzSEPSzLCorY27nHrSS641omzxX",
+    "E3SotafntrgRg9XjppxqoJWSR4GUaJV7sA8u4a89rYo6",
+    "EDeuGoVFTEUvWZvNGQH6UvSs5uk6RLgKTvr3MgY32ouw",
+    "EFeysyAM1mB8oT3FpK9xZsZRc8JRaj24g1XDSrg1VjSu",
+    "EGMufactM3sUrFpMncagVTtmoeeLWB3fSh6avjHcAxzv",
+    "EWBCL4hKY6VdzZVcCY7pMPvRhG78koHY6nQnt8EW99Br",
+    "EfH7PbYjVw1TeWYDJGgG5g6WTiKfbLWJya9WBwLwqEaF",
+    "EgGACLzNtvTWfjWopkMbbcRsUPAaSCcgPjbNqUCcLUCJ",
+    "EmNVhW6wrZgnBEmEoiuwGfT2Y536A2cWbpSKsUqMU9NS",
+    "EnWuoyUfQHBNN7zUpBLnbgarGwtW6pbLqV7NM3eXRHTM",
+    "ErwEeF8y8uLR7LkJcL3xRUuN1d8SrMLZJB92Ydq8vfdw",
+    "EtPcWELeHvrwaUwESUJTtvSAtmJS4DRbqtzMcY82s58J",
+    "EwGhoopqiijrQJQykZq2EZbUggibaEkiA54GMLt3LvGG",
+    "FCL8pjNQsDAggZVczYfnn6tfbYoMnJykGT2cpdTULAxB",
+    "FJRyfjwjTxcW6d5na84Q8tLx8FhDHMNhf9JyACUCFiU7",
+    "FJfe9ayR2RbEaoZbJ17f5CB6oQ4cEVoKbq1tehpabYRv",
+    "FMhuUk4EDLBykp5S6gw14fMbvKsFoFVg5YuuSvMn3fWh",
+    "FPJ3LGBpxi9vjBxZSHgm5iNrAyEQjNaEgLo8jqEFzmC3",
+    "Fh9xpqKKu1ypx4ZMe5gZTjEQffXvbn1K634jVkNgYPvX",
+    "FmMXv9kLxzn1vaJXMD4rnWumeYVchtwinyVJ9zxBJqjM",
+    "Fv9w9TQnqhzUszbDGRFPPkXwu5iJWG9VytmMJTCTnjxW",
+    "FzA8Fji7xdr9jfN7Y2YCUGLYwBzqP1eicKA4dX4m8BJg",
+    "G4uAonxJDNp8V7KhaYh14igJ6tFcTRV91RV8WcwTvHjb",
+    "G8Nec4gpaEgabHz3NfTGR7kfiFyLQypjjEL8KsigZniy",
+    "GE7q26KiBHLc5uahCs8cqfsb821aEzHLTfRsPq2NuMGz",
+    "GELokdvK95ZkkALbiw4fqFDo3V7TdXf5gxSZoPRY5VFW",
+    "GG1HGDojWXCGA2kdQJutGfUpjQmUA49JJcwfJY9fWe71",
+    "GbrDAq3RjcVWeroLDUwmnuQ8N5xaaKj2Rk2dJDg64CLY",
+    "GcbZqAaWWmCse1Q68sfd5Sh32ZuHWPugq1NYowQuc5k1",
+    "GfGMNgBVNzoQ5yrp61YrDw3r2NwLmC5aD1GhQvSDdtQt",
+    "Gi3959wDyHbQfs612ztsh3GWw8LYHhW4fx5YSJzbihy6",
+    "GuPbekwP9MqB23CghhiMQZTaigPdUJooovo1neCErhM8",
+    "H4NetgYsTZvh1uNgSWrbgzJZNFHagC5ziWaa8CtsNGhn",
+    "H4uj7z5LExamnP127jAQ5zsk2uqhLrqB3JttMMmZLdNx",
+    "HAZ4novSfgzC6F8mv3RG7VY2hQeq5NCssyFvZay2REzM",
+    "HBdya3uzChN6XwjL7E83pTDEnYzrEwzSwdjaB9b849eF",
+    "HEB7r3kVJLhocbWsgYSgQrTo88GRAtH29gX1ev3Cd9hX",
+    "HNPsPeDXAPN5keviUiJjzpGfATPNZb5PKpxtg1ex6kLp",
+    "HRgdZVnVSwYWS1ZVeA3TLQy1bycfpxCi1AUHbEUN1yAv",
+    "HVbTXMBy8aFaNCMhS5uN3vrN3QoYysYE1iBo8RVutYVC",
+    "HYtcpi5q3NgQ2y1W7D3jCnW7LvhfayBkFsr99J3UiVhp",
+    "HZeg4yK48F7PhSM7pLgQ7LXzWA2TX95wHWgSLdtj1xS1",
+    "HbjYfcWZBjCBYTJpZkLGxqArVmZVu3mQcRudb6Wg1sVh",
+    "Hi7NkpbM6CvDChK1zikXSPkEP68KNMojWDG9wSL4B5td",
+    "HiSBtzHFeFDADpUAhYDdftqJCAi3XzwsTYsDDHqfMjTJ",
+    "HqvTca1hY9sRwLsTnBYnfdLJ1vbhsJyKtToD9xxrRTPb",
+    "HsyX9wq8DN3N8Yc4vfAeceL7tofgPwnXtt2yBxQbs2xu",
+    "HvQNwkAcQuTak1N2eMS483DYHkA19CBiDK4BDmcxDPrp",
+    "HxyHYetN4JcPhW3QBBaw9ZRAJqcJR8NVyqYqMfdjrukn",
+    "J7z6TZgWecZughSLJ41FsttUBTjH5oX3CQ5ZmD182BpD",
+    "JCWhn7o8Lrj8Sf5c6caWngksVD2zb9eMEbQS4z619kFB",
+    "R88hawBDy3CTiX7F7woKgMJAXbed7f5H38qR4FB2eav",
+    "aqSh6iagsJnb7XCDiYT5EiYUd9yu27TADLZv2NcQVTT",
+    "fAeDy2q7ZjZZZFt6Q1FtbHaCU5dtLEPmYcwcwfAexNA",
+    "ptVzGfsAqXSqdmkQ2AmxSjbHxp4PL38oSajfSitRgwR",
+    "qhJ7kLjrE68sbDF11CpwMt3P9rqiwZtretM5ZzeAX6o",
+    "uw84JwsBzRVcQM1ykWGTwzxhPQB8tWECbYGaQA6VhBC",
+    "xx3geLdL3ZPHpTwHYY61G4TFoAvf1rrGvEt6u9CiSbS",
+    "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX"
+   ]
+  },
+  {
+   "id": "unfiltered-lp-wallets",
+   "why_blocked": "The closed-position file is 12 wallets that were already filtered for profit on 2026-09-28. Their forward window (13 days) has a mean of +0.10%/day and a 90% interval of -0.29% to +0.35%, so it is not adopted. A test on wallets that were not picked for profit is the next measurement.",
+   "source": "Meteora DLMM Data API positions for SOL-quote memecoin pools, wallets chosen without a profitability filter. Do not use the 12 addresses in src/dexter/lp/top_lps.json.",
+   "fields": "same position objects as data/quant/lp-real.json: opened, closed, side, deposit_sol, pnl_sol, fees_claimed_sol, pool, mint, hold_h, at_open. Wallet addresses stored as a prefix only.",
+   "date_range": {
+    "from": "2025-07-14",
+    "to": "2026-10-11"
+   },
+   "format": "data/quant/lp-real-unfiltered.json with a positions array. No full wallet address in the file."
+  },
+  {
+   "id": "more-sweep-days",
+   "why_blocked": "Dexter's own book is 6 coin days and 7 LP days, 2026-10-02 through 2026-10-10. That is the whole decision sample.",
+   "source": "the quant sweep this repo already writes",
+   "fields": "sweep files with kind screen, spot, and lp; outcomes.json rows with t0, h6, h24; lp-outcomes.json rows with read_at, p0, features.tvl, features.base_fee, h24.sol_below",
+   "date_range": {
+    "from": "2026-10-11",
+    "to": "whatever has closed 24h by the time it is dropped"
+   },
+   "format": "data/quant/YYYY-MM-DDTHHMM.json plus updates to data/quant/outcomes.json, data/quant/lp-outcomes.json, and data/quant/calls.json"
+  }
+ ]
+}

@@ -28,6 +28,13 @@ test("a bad week closes the gate and the later loss is not taken", () => {
   assert.ok(preservationCard(gated).max_drawdown > preservationCard([-0.02, -0.02, -0.02, -0.02, -0.02, -0.2]).max_drawdown);
 });
 
+test("a positive average whose interval includes a loss is not adopted", () => {
+  const c = preservationCard([0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, -0.02]);
+  assert.ok((c.mean_per_deployed_day ?? 0) > 0);
+  assert.ok(c.mean_ci90 && c.mean_ci90[0] <= 0);
+  assert.equal(beatsBaseline(c).ok, false);
+});
+
 test("a rule retires only after 20 scored calls that do not beat SOL", () => {
   assert.equal(retireAfterCalls(-0.05, 19).retired, false);
   assert.equal(retireAfterCalls(-0.05, 20).retired, true);

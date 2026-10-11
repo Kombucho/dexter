@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-10-11T20:34:06.837Z",
+ "generated_at": "2026-10-11T20:43:00.796Z",
  "north_star": "share of positive days, max drawdown, worst-decile loss, mean return per deployed day. Default is sit in SOL.",
  "fee_haircut": 0.1,
  "regime": "closed",
@@ -13,6 +13,11 @@
   "rule": null,
   "exit": "stop_tp"
  },
+ "copy_lp": {
+  "answer": "no",
+  "rule": "lp:real-sol-below-ranked-wallets",
+  "why": "out of sample: 90% interval of the mean -0.29% to +0.35% includes a loss"
+ },
  "rules": [
   {
    "id": "coin:buy-every-read",
@@ -25,6 +30,10 @@
     "max_drawdown": -0.09112017915647275,
     "worst_decile": -0.08148873873873871,
     "mean_per_deployed_day": -0.030457151596040465,
+    "mean_ci90": [
+     -0.06432376821265708,
+     0.003409465020576143
+    ],
     "total": -0.09112017915647275
    },
    "test": {
@@ -35,6 +44,10 @@
     "max_drawdown": -0.3414989793966512,
     "worst_decile": -0.15468000000000004,
     "mean_per_deployed_day": -0.12967848539057844,
+    "mean_ci90": [
+     -0.14866871794871797,
+     -0.11068825283243888
+    ],
     "total": -0.3414989793966512
    },
    "gated_test": {
@@ -45,10 +58,14 @@
     "max_drawdown": -0.2701897267692308,
     "worst_decile": -0.15468000000000004,
     "mean_per_deployed_day": -0.14566307692307695,
+    "mean_ci90": [
+     -0.15468000000000004,
+     -0.1366461538461539
+    ],
     "total": -0.2701897267692308
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive; max drawdown -34.1% is past -10%; worst decile -15.5% is past -5%; fewer than half the deployed days are green"
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -14.87% to -11.07% includes a loss; compounded result is not positive; max drawdown -34.1% is past -10%; worst decile -15.5% is past -5%; fewer than half the deployed days are green"
   },
   {
    "id": "coin:age-at-least-72h",
@@ -61,6 +78,10 @@
     "max_drawdown": -0.1670297154114293,
     "worst_decile": -0.07695833333333335,
     "mean_per_deployed_day": -0.05895416666666666,
+    "mean_ci90": [
+     -0.07232916666666667,
+     -0.04557916666666665
+    ],
     "total": -0.1670297154114293
    },
    "test": {
@@ -71,6 +92,10 @@
     "max_drawdown": -0.32232893199921187,
     "worst_decile": -0.14855319148936175,
     "mean_per_deployed_day": -0.12130621996631592,
+    "mean_ci90": [
+     -0.14093669556080907,
+     -0.10167574437182277
+    ],
     "total": -0.32232893199921187
    },
    "gated_test": {
@@ -81,10 +106,62 @@
     "max_drawdown": -0.25558320882584706,
     "worst_decile": -0.14855319148936175,
     "mean_per_deployed_day": -0.13712844759653273,
+    "mean_ci90": [
+     -0.14855319148936175,
+     -0.1257037037037037
+    ],
     "total": -0.25558320882584706
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive; max drawdown -32.2% is past -10%; worst decile -14.9% is past -5%; fewer than half the deployed days are green"
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -14.09% to -10.17% includes a loss; compounded result is not positive; max drawdown -32.2% is past -10%; worst decile -14.9% is past -5%; fewer than half the deployed days are green"
+  },
+  {
+   "id": "coin:hold-6h",
+   "sleeve": "coin",
+   "train": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0,
+    "positive_deployed_share": 0,
+    "max_drawdown": -0.15749830593837577,
+    "worst_decile": -0.07001013513513513,
+    "mean_per_deployed_day": -0.055416958625291966,
+    "mean_ci90": [
+     -0.06678453453453453,
+     -0.044049382716049405
+    ],
+    "total": -0.15749830593837577
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 0.3333333333333333,
+    "max_drawdown": -0.16289174472271906,
+    "worst_decile": -0.09493846153846154,
+    "mean_per_deployed_day": -0.04717328562909959,
+    "mean_ci90": [
+     -0.08831943947525343,
+     -0.006027131782945738
+    ],
+    "total": -0.13903415944731656
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 2,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 0.5,
+    "max_drawdown": -0.09493846153846153,
+    "worst_decile": -0.09493846153846154,
+    "mean_per_deployed_day": -0.03321923076923077,
+    "mean_ci90": [
+     -0.09493846153846154,
+     0.0285
+    ],
+    "total": -0.06914420769230767
+   },
+   "adopted": false,
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -8.83% to -0.60% includes a loss; compounded result is not positive; max drawdown -16.3% is past -10%; worst decile -9.5% is past -5%; fewer than half the deployed days are green"
   },
   {
    "id": "lp:sol-below-24h-hold-sim-fees",
@@ -97,6 +174,10 @@
     "max_drawdown": -0.3494370631560736,
     "worst_decile": -0.1385761904761905,
     "mean_per_deployed_day": -0.10118167388167387,
+    "mean_ci90": [
+     -0.1336956101190476,
+     -0.07082083333333332
+    ],
     "total": -0.3494370631560736
    },
    "test": {
@@ -107,6 +188,10 @@
     "max_drawdown": -0.11862169968611402,
     "worst_decile": -0.0572138888888889,
     "mean_per_deployed_day": -0.04110796296296297,
+    "mean_ci90": [
+     -0.05276703703703705,
+     -0.029448888888888896
+    ],
     "total": -0.11862169968611402
    },
    "gated_test": {
@@ -117,10 +202,14 @@
     "max_drawdown": -0.04387333333333332,
     "worst_decile": -0.04387333333333334,
     "mean_per_deployed_day": -0.04387333333333334,
+    "mean_ci90": [
+     -0.04387333333333334,
+     -0.04387333333333334
+    ],
     "total": -0.04387333333333332
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive; max drawdown -11.9% is past -10%; worst decile -5.7% is past -5%; fewer than half the deployed days are green"
+   "why": "sim fees are not a claim. out of sample: mean per deployed day is not positive; 90% interval of the mean -5.28% to -2.94% includes a loss; compounded result is not positive; max drawdown -11.9% is past -10%; worst decile -5.7% is past -5%; fewer than half the deployed days are green"
   },
   {
    "id": "lp:sol-below-24h-hold-fees-x0.1",
@@ -133,6 +222,10 @@
     "max_drawdown": -0.4557453738326537,
     "worst_decile": -0.1805238095238095,
     "mean_per_deployed_day": -0.14025976551226552,
+    "mean_ci90": [
+     -0.17479517113095233,
+     -0.11045225536616161
+    ],
     "total": -0.4557453738326537
    },
    "test": {
@@ -143,6 +236,10 @@
     "max_drawdown": -0.18728629610894054,
     "worst_decile": -0.08216333333333334,
     "mean_per_deployed_day": -0.06661498148148148,
+    "mean_ci90": [
+     -0.0802962037037037,
+     -0.05293375925925926
+    ],
     "total": -0.18728629610894054
    },
    "gated_test": {
@@ -153,10 +250,14 @@
     "max_drawdown": -0.08216333333333337,
     "worst_decile": -0.08216333333333334,
     "mean_per_deployed_day": -0.08216333333333334,
+    "mean_ci90": [
+     -0.08216333333333334,
+     -0.08216333333333334
+    ],
     "total": -0.08216333333333337
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive; max drawdown -18.7% is past -10%; worst decile -8.2% is past -5%; fewer than half the deployed days are green"
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -8.03% to -5.29% includes a loss; compounded result is not positive; max drawdown -18.7% is past -10%; worst decile -8.2% is past -5%; fewer than half the deployed days are green"
   },
   {
    "id": "lp:sol-below-24h-stop75-sim-fees",
@@ -169,6 +270,10 @@
     "max_drawdown": -0.2924694460361793,
     "worst_decile": -0.09817847222222222,
     "mean_per_deployed_day": -0.08276407828282828,
+    "mean_ci90": [
+     -0.09462743055555554,
+     -0.07009223484848487
+    ],
     "total": -0.2924694460361793
    },
    "test": {
@@ -179,6 +284,10 @@
     "max_drawdown": -0.12102594487791885,
     "worst_decile": -0.05757333333333333,
     "mean_per_deployed_day": -0.0419525,
+    "mean_ci90": [
+     -0.05459888888888889,
+     -0.029306111111111106
+    ],
     "total": -0.12102594487791885
    },
    "gated_test": {
@@ -189,10 +298,14 @@
     "max_drawdown": -0.057573333333333365,
     "worst_decile": -0.05757333333333333,
     "mean_per_deployed_day": -0.05757333333333333,
+    "mean_ci90": [
+     -0.05757333333333333,
+     -0.05757333333333333
+    ],
     "total": -0.057573333333333365
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive; max drawdown -12.1% is past -10%; worst decile -5.8% is past -5%; fewer than half the deployed days are green"
+   "why": "sim fees are not a claim. out of sample: mean per deployed day is not positive; 90% interval of the mean -5.46% to -2.93% includes a loss; compounded result is not positive; max drawdown -12.1% is past -10%; worst decile -5.8% is past -5%; fewer than half the deployed days are green"
   },
   {
    "id": "lp:sol-below-24h-stop75-fees-x0.1",
@@ -205,6 +318,10 @@
     "max_drawdown": -0.39245779470369524,
     "worst_decile": -0.13288687500000002,
     "mean_per_deployed_day": -0.11700436846139972,
+    "mean_ci90": [
+     -0.1314399479166667,
+     -0.10416121617965368
+    ],
     "total": -0.39245779470369524
    },
    "test": {
@@ -215,6 +332,10 @@
     "max_drawdown": -0.18694344960591613,
     "worst_decile": -0.09468133333333334,
     "mean_per_deployed_day": -0.06637525925925926,
+    "mean_ci90": [
+     -0.08517014814814816,
+     -0.04758037037037036
+    ],
     "total": -0.18694344960591613
    },
    "gated_test": {
@@ -225,10 +346,14 @@
     "max_drawdown": -0.0946813333333334,
     "worst_decile": -0.09468133333333334,
     "mean_per_deployed_day": -0.09468133333333334,
+    "mean_ci90": [
+     -0.09468133333333334,
+     -0.09468133333333334
+    ],
     "total": -0.0946813333333334
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive; max drawdown -18.7% is past -10%; worst decile -9.5% is past -5%; fewer than half the deployed days are green"
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -8.52% to -4.76% includes a loss; compounded result is not positive; max drawdown -18.7% is past -10%; worst decile -9.5% is past -5%; fewer than half the deployed days are green"
   },
   {
    "id": "lp:sol-below-24h-tp-sim-fees",
@@ -241,6 +366,10 @@
     "max_drawdown": -0.013271078699568561,
     "worst_decile": -0.0061125,
     "mean_per_deployed_day": -0.0020083863185425673,
+    "mean_ci90": [
+     -0.005400378787878787,
+     0.0013836061507936513
+    ],
     "total": -0.008047925086643204
    },
    "test": {
@@ -251,6 +380,10 @@
     "max_drawdown": -0.014097222222222205,
     "worst_decile": -0.014097222222222225,
     "mean_per_deployed_day": -0.0031912962962962975,
+    "mean_ci90": [
+     -0.008925925925925927,
+     0.002543333333333333
+    ],
     "total": -0.0096333162564044
    },
    "gated_test": {
@@ -261,10 +394,14 @@
     "max_drawdown": 0,
     "worst_decile": 0.0031066666666666664,
     "mean_per_deployed_day": 0.0031066666666666664,
+    "mean_ci90": [
+     0.0031066666666666664,
+     0.0031066666666666664
+    ],
     "total": 0.003106666666666591
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive"
+   "why": "sim fees are not a claim. out of sample: mean per deployed day is not positive; 90% interval of the mean -0.89% to +0.25% includes a loss; compounded result is not positive"
   },
   {
    "id": "lp:sol-below-24h-tp-fees-x0.1",
@@ -277,6 +414,10 @@
     "max_drawdown": -0.02989184059903527,
     "worst_decile": -0.010735606060606062,
     "mean_per_deployed_day": -0.0074180843028499276,
+    "mean_ci90": [
+     -0.010370097402597403,
+     -0.004375865575396824
+    ],
     "total": -0.02938559908765892
    },
    "test": {
@@ -287,6 +428,10 @@
     "max_drawdown": -0.014964722222222226,
     "worst_decile": -0.014964722222222223,
     "mean_per_deployed_day": -0.004837462962962963,
+    "mean_ci90": [
+     -0.009929259259259261,
+     0.00025433333333333335
+    ],
     "total": -0.014519114579076953
    },
    "gated_test": {
@@ -297,10 +442,14 @@
     "max_drawdown": 0,
     "worst_decile": 0.0003106666666666666,
     "mean_per_deployed_day": 0.0003106666666666666,
+    "mean_ci90": [
+     0.0003106666666666666,
+     0.0003106666666666666
+    ],
     "total": 0.0003106666666665703
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive"
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -0.99% to +0.03% includes a loss; compounded result is not positive"
   },
   {
    "id": "lp:sol-below-24h-stop_tp-sim-fees",
@@ -313,6 +462,10 @@
     "max_drawdown": -0.030549202918741636,
     "worst_decile": -0.01709848484848485,
     "mean_per_deployed_day": -0.007490109803391054,
+    "mean_ci90": [
+     -0.013466808712121213,
+     -0.00030285218253968345
+    ],
     "total": -0.029734402605956722
    },
    "test": {
@@ -323,6 +476,10 @@
     "max_drawdown": -0.006122222222222251,
     "worst_decile": -0.006122222222222223,
     "mean_per_deployed_day": -0.0005329629629629634,
+    "mean_ci90": [
+     -0.00360925925925926,
+     0.002543333333333333
+    ],
     "total": -0.001622207574210055
    },
    "gated_test": {
@@ -333,10 +490,14 @@
     "max_drawdown": 0,
     "worst_decile": 0.0031066666666666664,
     "mean_per_deployed_day": 0.0031066666666666664,
+    "mean_ci90": [
+     0.0031066666666666664,
+     0.0031066666666666664
+    ],
     "total": 0.003106666666666591
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive"
+   "why": "sim fees are not a claim. out of sample: mean per deployed day is not positive; 90% interval of the mean -0.36% to +0.25% includes a loss; compounded result is not positive"
   },
   {
    "id": "lp:sol-below-24h-stop_tp-fees-x0.1",
@@ -349,6 +510,10 @@
     "max_drawdown": -0.048781658146100804,
     "worst_decile": -0.02205344696969697,
     "mean_per_deployed_day": -0.012401644232503607,
+    "mean_ci90": [
+     -0.018070614741161617,
+     -0.006005939980158729
+    ],
     "total": -0.048781658146100804
    },
    "test": {
@@ -359,6 +524,10 @@
     "max_drawdown": -0.006974722222222174,
     "worst_decile": -0.006974722222222223,
     "mean_per_deployed_day": -0.00217412962962963,
+    "mean_ci90": [
+     -0.004602592592592593,
+     0.00025433333333333335
+    ],
     "total": -0.006525500084094804
    },
    "gated_test": {
@@ -369,10 +538,446 @@
     "max_drawdown": 0,
     "worst_decile": 0.0003106666666666666,
     "mean_per_deployed_day": 0.0003106666666666666,
+    "mean_ci90": [
+     0.0003106666666666666,
+     0.0003106666666666666
+    ],
     "total": 0.0003106666666665703
    },
    "adopted": false,
-   "why": "out of sample: mean per deployed day is not positive; compounded result is not positive"
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -0.46% to +0.03% includes a loss; compounded result is not positive"
+  },
+  {
+   "id": "lp:sol-below-1h-hold-sim-fees",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 1,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.0018000000000000002,
+    "mean_per_deployed_day": 0.002707697510822511,
+    "mean_ci90": [
+     0.0019000000000000002,
+     0.004151785714285715
+    ],
+    "total": 0.010871512383513915
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 1,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.0001777777777777778,
+    "mean_per_deployed_day": 0.0011367592592592595,
+    "mean_ci90": [
+     0.000340462962962963,
+     0.001933055555555556
+    ],
+    "total": 0.0034125617204838754
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 1,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.0001777777777777778,
+    "mean_per_deployed_day": 0.0011367592592592595,
+    "mean_ci90": [
+     0.000340462962962963,
+     0.001933055555555556
+    ],
+    "total": 0.0034125617204838754
+   },
+   "adopted": false,
+   "why": "sim fees are not a claim. Unscaled, this would have cleared the bound; the haircut rule is the one that can be adopted."
+  },
+  {
+   "id": "lp:sol-below-1h-hold-fees-x0.1",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0,
+    "positive_deployed_share": 0,
+    "max_drawdown": -0.004680882403026887,
+    "worst_decile": -0.0021823809523809526,
+    "mean_per_deployed_day": -0.0011719643984487735,
+    "mean_ci90": [
+     -0.001852922867063492,
+     -0.0004613368055555555
+    ],
+    "total": -0.004680882403026887
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 0.3333333333333333,
+    "max_drawdown": -0.0008809615900000622,
+    "worst_decile": -0.0008350000000000001,
+    "mean_per_deployed_day": -0.00022011111111111114,
+    "mean_ci90": [
+     -0.0005720000000000001,
+     0.00013177777777777783
+    ],
+    "total": -0.0006604893221909824
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 1,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.00022066666666666673,
+    "mean_per_deployed_day": 0.00022066666666666673,
+    "mean_ci90": [
+     0.00022066666666666673,
+     0.00022066666666666673
+    ],
+    "total": 0.0002206666666666468
+   },
+   "adopted": false,
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -0.06% to +0.01% includes a loss; compounded result is not positive; fewer than half the deployed days are green"
+  },
+  {
+   "id": "lp:sol-below-1h-stop_tp-sim-fees",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 1,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.0005999999999999998,
+    "mean_per_deployed_day": 0.0010684738005050504,
+    "mean_ci90": [
+     0.0008081597222222223,
+     0.0013287878787878785
+    ],
+    "total": 0.004280559690403418
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 1,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.00015,
+    "mean_per_deployed_day": 0.0006897222222222222,
+    "mean_ci90": [
+     0.00017305555555555553,
+     0.001206388888888889
+    ],
+    "total": 0.0020698271808876623
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 1,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.00015,
+    "mean_per_deployed_day": 0.0006897222222222222,
+    "mean_ci90": [
+     0.00017305555555555553,
+     0.001206388888888889
+    ],
+    "total": 0.0020698271808876623
+   },
+   "adopted": false,
+   "why": "sim fees are not a claim. Unscaled, this would have cleared the bound; the haircut rule is the one that can be adopted."
+  },
+  {
+   "id": "lp:sol-below-1h-stop_tp-fees-x0.1",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0,
+    "positive_deployed_share": 0,
+    "max_drawdown": -0.0017576797730520788,
+    "worst_decile": -0.0008859523809523809,
+    "mean_per_deployed_day": -0.0004396557088744588,
+    "mean_ci90": [
+     -0.0007359970238095238,
+     -0.00014331439393939398
+    ],
+    "total": -0.0017576797730520788
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 0.3333333333333333,
+    "max_drawdown": -0.00015058324583316907,
+    "worst_decile": -0.00015000000000000001,
+    "mean_per_deployed_day": 0.000002472222222222231,
+    "mean_ci90": [
+     -0.00010019444444444446,
+     0.00010513888888888892
+    ],
+    "total": 0.000007392962014129978
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 1,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.00015800000000000005,
+    "mean_per_deployed_day": 0.00015800000000000005,
+    "mean_ci90": [
+     0.00015800000000000005,
+     0.00015800000000000005
+    ],
+    "total": 0.0001580000000001025
+   },
+   "adopted": false,
+   "why": "out of sample: 90% interval of the mean -0.01% to +0.01% includes a loss; fewer than half the deployed days are green"
+  },
+  {
+   "id": "lp:sol-below-6h-hold-sim-fees",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.25,
+    "positive_deployed_share": 0.25,
+    "max_drawdown": -0.06126328883116883,
+    "worst_decile": -0.0409030303030303,
+    "mean_per_deployed_day": -0.01479974071067821,
+    "mean_ci90": [
+     -0.031065800865800866,
+     -0.0002821428571428558
+    ],
+    "total": -0.0585340079987684
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.6666666666666666,
+    "positive_deployed_share": 0.6666666666666666,
+    "max_drawdown": -0.020944444444444432,
+    "worst_decile": -0.020944444444444446,
+    "mean_per_deployed_day": -0.004770092592592593,
+    "mean_ci90": [
+     -0.01297851851851852,
+     0.003438333333333333
+    ],
+    "total": -0.014438583666539162
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 1,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.0029533333333333334,
+    "mean_per_deployed_day": 0.0029533333333333334,
+    "mean_ci90": [
+     0.0029533333333333334,
+     0.0029533333333333334
+    ],
+    "total": 0.0029533333333333633
+   },
+   "adopted": false,
+   "why": "sim fees are not a claim. out of sample: mean per deployed day is not positive; 90% interval of the mean -1.30% to +0.34% includes a loss; compounded result is not positive"
+  },
+  {
+   "id": "lp:sol-below-6h-hold-fees-x0.1",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0,
+    "positive_deployed_share": 0,
+    "max_drawdown": -0.11878802016621648,
+    "worst_decile": -0.05245795454545455,
+    "mean_per_deployed_day": -0.030903754509379516,
+    "mean_ci90": [
+     -0.05000145292207794,
+     -0.014259270833333332
+    ],
+    "total": -0.11878802016621648
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0,
+    "positive_deployed_share": 0,
+    "max_drawdown": -0.03679391397681675,
+    "worst_decile": -0.027977777777777785,
+    "mean_per_deployed_day": -0.012352314814814816,
+    "mean_ci90": [
+     -0.02128718518518519,
+     -0.003417444444444444
+    ],
+    "total": -0.03679391397681675
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 1,
+    "positive_day_share": 0,
+    "positive_deployed_share": 0,
+    "max_drawdown": -0.007905999999999969,
+    "worst_decile": -0.007906,
+    "mean_per_deployed_day": -0.007906,
+    "mean_ci90": [
+     -0.007906,
+     -0.007906
+    ],
+    "total": -0.007905999999999969
+   },
+   "adopted": false,
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -2.13% to -0.34% includes a loss; compounded result is not positive; fewer than half the deployed days are green"
+  },
+  {
+   "id": "lp:sol-below-6h-stop_tp-sim-fees",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.5,
+    "positive_deployed_share": 0.5,
+    "max_drawdown": -0.008324931742424213,
+    "worst_decile": -0.005782575757575759,
+    "mean_per_deployed_day": -0.0009751206259018761,
+    "mean_ci90": [
+     -0.004169859307359308,
+     0.0022196180555555554
+    ],
+    "total": -0.003920468955947554
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.6666666666666666,
+    "positive_deployed_share": 0.6666666666666666,
+    "max_drawdown": -0.00462499999999999,
+    "worst_decile": -0.004625000000000001,
+    "mean_per_deployed_day": -0.0003730555555555559,
+    "mean_ci90": [
+     -0.0029502777777777787,
+     0.0022041666666666663
+    ],
+    "total": -0.0011341468034152813
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 1,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.0031066666666666664,
+    "mean_per_deployed_day": 0.0031066666666666664,
+    "mean_ci90": [
+     0.0031066666666666664,
+     0.0031066666666666664
+    ],
+    "total": 0.003106666666666591
+   },
+   "adopted": false,
+   "why": "sim fees are not a claim. out of sample: mean per deployed day is not positive; 90% interval of the mean -0.30% to +0.22% includes a loss; compounded result is not positive"
+  },
+  {
+   "id": "lp:sol-below-6h-stop_tp-fees-x0.1",
+   "sleeve": "lp",
+   "train": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0,
+    "positive_deployed_share": 0,
+    "max_drawdown": -0.018488230590289034,
+    "worst_decile": -0.008919015151515148,
+    "mean_per_deployed_day": -0.004646734194624818,
+    "mean_ci90": [
+     -0.008337075216450215,
+     -0.0010812065972222223
+    ],
+    "total": -0.018488230590289034
+   },
+   "test": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 0.3333333333333333,
+    "max_drawdown": -0.00563274813020842,
+    "worst_decile": -0.0052875,
+    "mean_per_deployed_day": -0.0017746388888888888,
+    "mean_ci90": [
+     -0.0036406944444444442,
+     0.00009141666666666662
+    ],
+    "total": -0.005323831370627641
+   },
+   "gated_test": {
+    "days": 3,
+    "deployed_days": 1,
+    "positive_day_share": 0.3333333333333333,
+    "positive_deployed_share": 1,
+    "max_drawdown": 0,
+    "worst_decile": 0.0003106666666666666,
+    "mean_per_deployed_day": 0.0003106666666666666,
+    "mean_ci90": [
+     0.0003106666666666666,
+     0.0003106666666666666
+    ],
+    "total": 0.0003106666666665703
+   },
+   "adopted": false,
+   "why": "out of sample: mean per deployed day is not positive; 90% interval of the mean -0.36% to +0.01% includes a loss; compounded result is not positive; fewer than half the deployed days are green"
+  },
+  {
+   "id": "lp:real-sol-below-ranked-wallets",
+   "sleeve": "lp",
+   "train": {
+    "days": 385,
+    "deployed_days": 385,
+    "positive_day_share": 0.8441558441558441,
+    "positive_deployed_share": 0.8441558441558441,
+    "max_drawdown": -0.04542495347796327,
+    "worst_decile": -0.0030046633549169663,
+    "mean_per_deployed_day": 0.005013157814394263,
+    "mean_ci90": [
+     0.004175360096128293,
+     0.005535876455438924
+    ],
+    "total": 5.7215421934956145
+   },
+   "test": {
+    "days": 13,
+    "deployed_days": 13,
+    "positive_day_share": 0.9230769230769231,
+    "positive_deployed_share": 0.9230769230769231,
+    "max_drawdown": -0.02290806874921869,
+    "worst_decile": 0.00004716668126389357,
+    "mean_per_deployed_day": 0.0009647974546747563,
+    "mean_ci90": [
+     -0.002925457882677348,
+     0.0035378962036970766
+    ],
+    "total": 0.012275949948816756
+   },
+   "gated_test": {
+    "days": 13,
+    "deployed_days": 9,
+    "positive_day_share": 0.6153846153846154,
+    "positive_deployed_share": 0.8888888888888888,
+    "max_drawdown": -0.02290806874921869,
+    "worst_decile": -0.022908068749218666,
+    "mean_per_deployed_day": -0.00037451857142236354,
+    "mean_ci90": [
+     -0.005786722526686597,
+     0.0030741835321758944
+    ],
+    "total": -0.003666783067661772
+   },
+   "adopted": false,
+   "why": "out of sample: 90% interval of the mean -0.29% to +0.35% includes a loss"
   }
  ],
  "retired": [
@@ -396,6 +1001,10 @@
    "max_drawdown": -0.4015017103687484,
    "worst_decile": -0.15468000000000004,
    "mean_per_deployed_day": -0.08006781849330945,
+   "mean_ci90": [
+    -0.11953686609686613,
+    -0.03965005411394299
+   ],
    "total": -0.4015017103687484
   },
   "lp_hold_24h": {
@@ -406,6 +1015,10 @@
    "max_drawdown": -0.4266079444772901,
    "worst_decile": -0.1385761904761905,
    "mean_per_deployed_day": -0.07543579777365492,
+   "mean_ci90": [
+    -0.101560681560503,
+    -0.04926783008658008
+   ],
    "total": -0.4266079444772901
   },
   "lp_stop_tp_24h": {
@@ -416,6 +1029,10 @@
    "max_drawdown": -0.032121853344590834,
    "worst_decile": -0.01709848484848485,
    "mean_per_deployed_day": -0.004508475443207587,
+   "mean_ci90": [
+    -0.00900430426716141,
+    -0.0000953287981859415
+   ],
    "total": -0.03130837480704485
   },
   "lp_hold_24h_haircut": {
@@ -426,6 +1043,10 @@
    "max_drawdown": -0.5576768069076921,
    "worst_decile": -0.1805238095238095,
    "mean_per_deployed_day": -0.10869771521335807,
+   "mean_ci90": [
+    -0.13819509547000616,
+    -0.0782895257936508
+   ],
    "total": -0.5576768069076921
   }
  },
@@ -439,6 +1060,7 @@
    "max_drawdown": 0,
    "worst_decile": 0,
    "mean_per_deployed_day": null,
+   "mean_ci90": null,
    "total": 0
   },
   "lp": {
@@ -449,6 +1071,7 @@
    "max_drawdown": 0,
    "worst_decile": 0,
    "mean_per_deployed_day": null,
+   "mean_ci90": null,
    "total": 0
   }
  },
@@ -461,6 +1084,10 @@
    "max_drawdown": -0.3414989793966512,
    "worst_decile": -0.15468000000000004,
    "mean_per_deployed_day": -0.12967848539057844,
+   "mean_ci90": [
+    -0.14866871794871797,
+    -0.11068825283243888
+   ],
    "total": -0.3414989793966512
   },
   "lp_if_held_24h": {
@@ -471,6 +1098,10 @@
    "max_drawdown": -0.11862169968611402,
    "worst_decile": -0.0572138888888889,
    "mean_per_deployed_day": -0.04110796296296297,
+   "mean_ci90": [
+    -0.05276703703703705,
+    -0.029448888888888896
+   ],
    "total": -0.11862169968611402
   },
   "lp_if_stop_tp_24h": {
@@ -481,6 +1112,10 @@
    "max_drawdown": -0.006122222222222251,
    "worst_decile": -0.006122222222222223,
    "mean_per_deployed_day": -0.0005329629629629634,
+   "mean_ci90": [
+    -0.00360925925925926,
+    0.002543333333333333
+   ],
    "total": -0.001622207574210055
   }
  },
@@ -574,7 +1209,8 @@
  },
  "counts": {
   "coin_reads": 381,
-  "lp_reads": 228
+  "lp_reads": 228,
+  "real_positions": 5962
  },
  "replay": {
   "hold_matches_stored": 228,

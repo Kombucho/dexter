@@ -1,0 +1,13 @@
+# Data this book is blocked on
+
+Dexter stays read-only. These five pulls need keys, a rate-limit budget, or history this process does not have. The machine-readable list, including the 343 mints, the 20 calls, and the 199 pools, is `docs/data-needs.json`. Drop files at the paths below and rerun `npm run quant -- preserve`. Nothing else is waiting on them: the rules that can be scored on the snapshot already were, and none was adopted.
+
+1. **Training 1-minute candles.** GeckoTerminal free tier is about 30 calls a minute, and GMGN 1-minute has been IP-banned as a primary feed, so this run did not start the pull. Source: `GET https://api.geckoterminal.com/api/v2/networks/solana/pools/{pair}/ohlcv/minute?aggregate=1&limit=1000&before_timestamp={unix}&token={mint}`. For each mint in `data-needs.json`, from 6 hours before its first read through 2026-10-11T20:40:00Z. Mints with no pair need GMGN 1-minute, then the phantom checks in `src/dexter/quant/training.ts`. Fields: `t` (unix seconds, minute open), `o`, `h`, `l`, `c`, `v` (USD). Drop `data/training/candles/<mint>.json` as `[{t,o,h,l,c,v}]` and `data/training/manifest.json`.
+
+2. **Outcomes for the 20 calls.** They were logged 2026-10-11 17:13–18:11 UTC, so a 24h path starts existing 2026-10-12 18:12 UTC and a 72h path on 2026-10-14 18:12 UTC. Source: Gecko hourly on each call's pair. Fields match `outcomes.json`: `h6`, `h24`, `h72` with `max`, `min`, `end`, `up50_first`, `down35`, returns from the price at `at`. Merge into `data/quant/outcomes.json` under `call:<id>`.
+
+3. **Historical pool TVL.** The Meteora DLMM API has no historical TVL. `fee_tvl` at open is null on all 6,122 closed positions, so the 2.2× fee-capture multiple is still unidentified. Need hourly `tvl_usd`, `fees_usd`, `volume_usd` for the 199 pools listed in the JSON, from 2025-07-14T16:55:56Z through 2026-10-10T15:45:29Z. Do not use today's `/pools` fee/TVL. Drop `data/quant/pool-tvl/<pool>.json` as `[{t, tvl_usd, fees_usd, volume_usd}]`.
+
+4. **LP wallets that were not picked for profit.** The closed-position file is the 12 wallets in `src/dexter/lp/top_lps.json`, ranked 2026-09-28. Their forward book is +0.10%/day with a 90% interval of −0.29% to +0.35%, so it was not adopted. Need the same position schema from SOL-quote DLMM wallets chosen without a profitability filter, excluding those 12. Store wallet prefixes only. Drop `data/quant/lp-real-unfiltered.json`.
+
+5. **Sweep days after 10 Oct 2026.** The decision book is 6 coin days and 7 LP days, 2–10 Oct. Need new `data/quant/YYYY-MM-DDTHHMM.json` sweeps (screen, spot, lp) plus matching rows in `outcomes.json`, `lp-outcomes.json`, and `calls.json`, for any day whose 24h window has closed.

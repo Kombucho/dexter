@@ -39,4 +39,16 @@ Real closed SOL-below positions from the public top-LP sample claimed a median 0
 
 ## Learning loop
 
-`preserve` refits every rule on the first 60% of days and adopts it only when both halves beat sitting in SOL inside the bounds above. A rule retires after 20 scored calls whose mean 24h return is not positive. This snapshot has 20 calls and 0 with a 24h end, so nothing is retired. Both legacy rules stay on "keep watching".
+`preserve` refits every rule on the first 60% of days and adopts it only when both halves beat sitting in SOL inside the bounds above, and the 90% interval of the out-of-sample mean sits above zero. A positive average whose interval includes a loss stays off. A rule retires after 20 scored calls whose mean 24h return is not positive. This snapshot has 20 calls and 0 with a 24h end, so nothing is retired. Both legacy rules stay on "keep watching".
+
+Simulated fees are never a yes. The 1h SOL-below hold, unscaled, would have cleared the bound out of sample (3 days, mean +0.11%, interval +0.03% to +0.19%, no drawdown). Scaled to 0.1× it does not: mean −0.02%, interval −0.06% to +0.01%. The 6h hold at 0.1× is mean −1.24%, drawdown −3.68%. Holding the coin for 6h instead of 24h is still a loss out of sample: mean −4.72%, drawdown −16.29%, worst decile −9.49%.
+
+## Ranked-wallet book, scored and not adopted
+
+Closed SOL-below positions of the 12 public wallets ranked on 2026-09-28 (5,962 positions, pool-equal inside the day). Days before that date are how the wallets were picked, so the test is opens on or after 2026-09-28.
+
+| Window | Positive days | Max drawdown | Worst decile | Mean per deployed day |
+| --- | --- | --- | --- | --- |
+| Forward of the ranking (13 days, 172 positions) | 92% | −2.29% | 0.00% | +0.10% (90% −0.29% to +0.35%) |
+
+The point estimate is green and the loss is inside the bound. The interval includes a loss, so copy-LP stays **no**. It is a separate answer from Dexter's own screen and does not open an LP on a coin the lookout likes. What would change it is in `docs/data-needs.json`: wallets that were not picked for profit, historical pool TVL, and more sweep days.
