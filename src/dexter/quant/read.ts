@@ -1272,12 +1272,13 @@ async function main() {
   else if (cmd === "outcomes") return outcomes();
   else if (cmd === "backtest") return walkForward();
   else if (cmd === "lookout") return lookout();
+  else if (cmd === "training") { const { buildTraining } = await import("./training"); return buildTraining(); }
   else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
   else if (cmd === "lpsim") { const { lpBacktest, lpReport } = await import("./lpsim"); return lpReport((await lpBacktest()) as never); }
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | training | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint>");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
