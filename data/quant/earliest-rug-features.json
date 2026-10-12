@@ -1,0 +1,1905 @@
+[
+ {
+  "mint": "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+  "read_at": 1791019527,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 9,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "6iAj2oywQMiD9NeyTcW1S7UtG7e3jSK7Ud5ZJDqJpump",
+  "read_at": 1791019546,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 4,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.06153374707925293
+ },
+ {
+  "mint": "9fJAWKQpkY93hfuZxrHfh5wEh2AV9vjkWNQfzfbziHd2",
+  "read_at": 1791019626,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 10,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+  "read_at": 1791019691,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 10,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.00019511051842017636
+ },
+ {
+  "mint": "98kfF7rmsg1QDUEoCqNE7g7M1FdrTt92TEp2CLzypump",
+  "read_at": 1791019772,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 5,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "8nnaeWCw8mUypcGAgbmSuzAT85uWx4UN12adDrMhXrGF",
+  "read_at": 1791019822,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 5,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "7VertkgF9KLhxxJXHX6uaWuoYZTP9LdGj2bWmVXVpump",
+  "read_at": 1791019887,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 6,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.09932788993625846
+ },
+ {
+  "mint": "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+  "read_at": 1791019952,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 12,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "GAwhcphCqCv5bKHmCiN4VDdNWfbXJL4npmkc8L3Q9S9H",
+  "read_at": 1791020016,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 6,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.017637295615113582
+ },
+ {
+  "mint": "Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+  "read_at": 1791020081,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 8,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.000028714719439115134
+ },
+ {
+  "mint": "HAcEqEVru6dRbe1grLFTPBxjxGgjn1tVpR7bLgYXdust",
+  "read_at": 1791030543,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 8,
+  "renounced_mint": true,
+  "renounced_freeze_account": true,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "5FKPLjhNrez3iu2oSKfFjy6kNxRVf2jL1jc8dAwCbu9E",
+  "read_at": 1791031185,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 8,
+  "renounced_mint": true,
+  "renounced_freeze_account": true,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "AXC2XcQiVx6UfCgLHjpRBU4nupF4WdsptydKQCvxsRuU",
+  "read_at": 1791031351,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 10,
+  "renounced_mint": true,
+  "renounced_freeze_account": true,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "XLBLxbY1Mr7aadnqAbmqSBXLEyUdjvUXtXCnz8Mpump",
+  "read_at": 1791036015,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 1,
+  "renounced_mint": true,
+  "renounced_freeze_account": true,
+  "locked_ratio": 0.017717548589675614
+ },
+ {
+  "mint": "GTBxUiw6wJdmmkCGZgRHLyYxqu1vG4KtRpeox6yDpump",
+  "read_at": 1791041131,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 4,
+  "renounced_mint": true,
+  "renounced_freeze_account": true,
+  "locked_ratio": 0.0005945384983019313
+ },
+ {
+  "mint": "H7TuvDxEKygh27zGfGcjKG8JGWgrbyKpPtvJEpGosfas",
+  "read_at": 1791048492,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 0,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "C1mBfBoDkwWfd6uTFZp62ARHLjeVp3bDpCDMfMZtPngE",
+  "read_at": 1791048539,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 1,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "GFkfaUEJApu9Jf2AmAN2hgk5SteXRXJ19opJoL5bZwKw",
+  "read_at": 1791048762,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 2,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.054957864420887806
+ },
+ {
+  "mint": "JCsKWhELRJ8MhEZjUDdCL49mntw8fx27bKAgCMgSGhcQ",
+  "read_at": 1791048952,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 1,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.0051774153721541386
+ },
+ {
+  "mint": "6d82cCtC1LktWWgjUz5h3vMenFj5EDHLMBFvcpmvrRi",
+  "read_at": 1791049206,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 3,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+  "read_at": 1791049290,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 0,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "CbcyNo7m1amFWqEQm2m4PLv1UNvpcL3C1Ujm6AkzpKoU",
+  "read_at": 1791049440,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 0,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.00004103623926230107
+ },
+ {
+  "mint": "DioisRY2M15WKza2te7pCvEAe7B1EVp4N1ZrM6tn52Sp",
+  "read_at": 1791049446,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 0,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "GoADAwux19tGxb3W4ykPzZz8p5JCSYaxBRpuW7s9pump",
+  "read_at": 1791051529,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 0,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "8dBnKHwNYH3hz2fFTJczVwzBTpJFAMtc53k3uA4zpump",
+  "read_at": 1791053194,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 2,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0.006021068993181529
+ },
+ {
+  "mint": "5dvXTZ5qwgafnHtwu3Ls3QrWx1U4LQsFeCuJgkk4QEC6",
+  "read_at": 1791053250,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 0,
+  "renounced_mint": 1,
+  "renounced_freeze_account": 1,
+  "locked_ratio": 0
+ },
+ {
+  "mint": "aERXfDgCcFg4pDGHK7WwNGQdxBoDp4q8RK8vvPGpump",
+  "read_at": 1791053257,
+  "read_kind": "spot",
+  "funding_clusters_2plus": 0,
+  "renounced_mint": "1",
+  "renounced_freeze_account": "1",
+  "locked_ratio": 0
+ },
+ {
+  "mint": "FsJAn2icHwMM68bB67ccZfog4czywSioTgiHrDVSpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102511,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102511,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "4MMQY9bwkxxTtsK3W227Q5ABT6yFY8Pmn9Ze7wmAXKY8",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102522,
+   "minutes_after": 0.2,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.00043130720935440466
+  }
+ },
+ {
+  "mint": "ZQDwN18jG3a76eUejYbJvcEm66QQ4sDZrRGtyd5pump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102572,
+   "minutes_after": 1,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "yXJ9cYmX2Mp7JFhwZWz9NESbVes3VFAEGPf3rgKpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102579,
+   "minutes_after": 1.1,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "X6xxPu48zUHNUTTuo6HrqqY3227p9ns6kXFKHZmpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102628,
+   "minutes_after": 1.9,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "tY5KSvxu3iBMwVZzVpYqrVbxAVbAXMKTJ7SxW6Wpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102647,
+   "minutes_after": 2.3,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "6XhzSy3VTTkwqMUSQsStM3ncGy6ozcPnzLVmv4HZ64cC",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102718,
+   "minutes_after": 3.5,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "3kmygWKZBkCYrgZHKfiuB9UFKTcDLTFFsKo3BWpmpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791102723,
+   "minutes_after": 3.5,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "6hTLdzZaaCjmqtn7RtaEMQsCbXT5Pg8q76tRViEGpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791103469,
+   "minutes_after": 16,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.030900964026385782
+  }
+ },
+ {
+  "mint": "CwSNUU54NLJt4qbGg5S8TUzJYxjYAfL4VrPr7zvJpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "D1YZZg9dBZ7AbfknZVbaeVLto36eySwoFYEVhZrD4F4n",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "BZFYNPeQAEW3HWQ4DNsTVahC1n4ZjTgn6jB2nnBbB96W",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "HTmQz7My6MehV7bjhJ6jde8nDND1yvsz68d24LP7YgUQ",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "Ax5dAamJPeuaLpFUzs9FdcpoUhHDcxyjPzxCJQidjups",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "PerPsCe2SJ7Q25CN4R5TTX4fmBdmknE2hQmqCt96fHL",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "HKZDfZnkHZxd9agRDNPyDv4iT6LmAurJnpRtj9wpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "8V2jTnUbfTDkzznAD2BwhCRR1jJrin3Exj5zPoU2AmJA",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "GWTP6M5bxhaJ1k2Kxvf8hhYaHE6jZMhh4cKzFuCpnc83",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "9dSMwFfPezQ8WPcW1uZV7ns4rcviEj2LssSAg75WBLXd",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "nDZknLvfFRp5rgUHdzTrQsmSY5NKzoavqdLjSHVpump",
+  "read_at": 1791102511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "CZJfrAmMs5Cz4H22PWzfqTJu5FkP7Q2Vvx1oPVL9pump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182119,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": true,
+   "renounced_freeze_account": true,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "DuFkeKBzCHYuvUZRhBJNm4zX7hmkcG7gtQZJVjXXpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182119,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "46doJPsSjEVMsNZm4b32UbbvbUXjFTM3TDPBWMM3pump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182119,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "37vV3bR2ewPZL9CWPn3atGWao3qLD3uUkYAxpLqJpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182182,
+   "minutes_after": 1.1,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "DoVAVzViX8Bjy3r15nwikSaSbzE6dV4ovd28aWpJpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182189,
+   "minutes_after": 1.2,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "MukLDtJ8Cx9DxLbeyLRSWPSposTMWuwHANbuaudpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182282,
+   "minutes_after": 2.7,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.07441335484765552
+  }
+ },
+ {
+  "mint": "8nPoBHiBM6pybxMws9PA2JRb9BjkppBfqcZGmot4DMBC",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182327,
+   "minutes_after": 3.5,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "BXoHJddsWJLHtAopeiSbKUSELsu8hSFMs8baGMDkpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "F5WvFdG9sCfhv3bVYAMJNWiwpx5e3X2uvpXDtLtdsDJs",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182402,
+   "minutes_after": 4.7,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "3Dgwn5E7H5a8k6iGrz3qirkaJqUaJrKHEZ2xPcLRpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791182484,
+   "minutes_after": 6.1,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.020453341992962216
+  }
+ },
+ {
+  "mint": "7bC8ugu1ZJn21MhA4ht483nX8brLNesa8R7XLimpFyhq",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "75gGuxuqKhQQiHae8JKDQaetK3XguKf1rUJ1csispump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "CscZaq5twomhUkvCY8Jdd1tge32L4Yj9FbkFFEZQpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "2GYMvnSv37djKecDshE8bYe2sRypcETeAF8G9h6un4J2",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "GYFLuEAZMDdpUsTmyGdHstuXQC3JB9ZqtZbfktpppump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "7KEPApdbBMByrmqihz3bht2uMhFQcatjfSFQCKq66kH3",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "9aqmJjCnnMQv42TXLk921ceUkN35nea2QP969n1caqjj",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "gL9Q3xjXM1BdopmHn1R7Kb3Eim5NAQ1eWGNaTj3pump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "DQysBW79uHzZAWd2ahVQrf89CuSFqVzuNA3ijHbjVJfG",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "68AGsjomsgTtiTaDhF6XGCeVJDnFeh415ngYYgVxGzns",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "2AVjqmGbMqg7rSyHVv2deVdggsBgBtu1Bi69BUvE5WRv",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "H4KUxsEgCp2yDpFvyDuGM5k6XevSKKrrKUxZ3Zr6nyJc",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "CTPoyCwkjMvoJwU4xvZZqoD8tiYk6yDchySiN5gGpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "D6f71N4KD5hRVLqsvcbCoeKSTY9SqaYWAhrhcvw5pump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "6fbJo6khLSGN46afFRbkKHvG9qcxD3gdcTjtZsoDpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "3cFGx2Kwiwicvmgs215nK6PvaAcKRGQiCj59hiTKpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "AUS5XNraVCj9obuKMU618MkmqbY4PtXwXd1VnNuNpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "EkFRff9a2jKztJHML1LG9FRmEkPJDR6XAYp3uCPdpump",
+  "read_at": 1791182119,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "CBLx6CRcCTtbmgTdxpqnF2dP1MpWbMUjngtNbFTApump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791190511,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 4,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.16470437044748856
+  }
+ },
+ {
+  "mint": "Aqv8Gj8MesSzuEsgigq4kEDWVRFHgPUZq4Po4Q1Mpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791190511,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "HY12bvLrHENUcNqiCSaiiwLA8oBecuS37J3KCV7Wpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791190637,
+   "minutes_after": 2.1,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "Hg5Ja55T5wESq4vyFoiVCMeHXtGyVA69X2UHq8hgpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791190857,
+   "minutes_after": 5.8,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "AWGCDT2gd8JadbYbYyZy1iKxfWokPNgrEQoU24zUpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "9ih3mzqiU7VwbRwoWRoMmqMKFmwE65WoQSgRjitxpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "3wtGGWZ8wLWW6BqtC5rxmkHdqvM62atUcGTH4cw3pump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "9YNBVS6z9UJCwCrrmdGwzh3niPuuAei8Z8jaqA3Rpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "BCdwQBAn8dYB5YjTsoB6TdHAWokxv28k2oZUodERpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "4WPn1oGVE7rza6PjFJwYpEXZn6qtjwxEKkCV9EtAxhUU",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "CEYc86XEYrazdWMy3RPWRuvUV11LRbBd37vE36UApump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "DLGRpmkMGr7J4KD1xR5x2XjaGeQH64PLFQkyxNNSpump",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "BHdfzHB5NHU4wfF7P46cJkA4PogmHYfnp51ijLSgpHa4",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "6o8QVhkARAchGLeNSfH82juqLzTYNLWzRDfVUi2FUmvM",
+  "read_at": 1791190511,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "6YuVyHbjdwxiH1CLCSusP9yjXmsVvQfcTbSSPcFuXDew",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791209837,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "GSRkwgt5uioDBUm59nHVb67FS9aQMGAfrmnGZqeVpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791209837,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "9XKzy4KahcZaGJPJtz1PtqGPB3CiseoBrx7TcQhEpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791210019,
+   "minutes_after": 3,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791210155,
+   "minutes_after": 5.3,
+   "funding_clusters_2plus": 3,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "8qfyGBXhN43m8nWcLeTVZVdCVyH554F5gpEWFBAYpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791210178,
+   "minutes_after": 5.7,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "3VPoXaRcXxju8qgkVRN87UuXZxbdBD7zyaXPDqqmpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "8k4sBtEeK4pf26noKqApv8NBTnuSJcbdwpKYknk5PbAA",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "5GDX5fJTQns4arM1J94wjxdA8KXFsV5qW46MLFpHpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "42iUUFsg1AgJsbXyvFB1aDYiG8h589rQpDNvxxxzpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "7Xgc5RacHtGzfhw2HukUBk5V986yBbvshr7rrCoopump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "3iUTyNYW6xKv5kZUjtbrEDTsuJTrSVwvB3bQtxkLpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "7BN68PVzqWV6EjK8J8Y6Q1h5C8FFD5ZRZVscXyJDpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "69LjZUUzxj3Cb3Fxeo1X4QpYEQTboApkhXTysPpbpump",
+  "read_at": 1791209837,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "ArenDYANqFNkp8ZqAXt69vT5Dz7WD4zDfSpVw6oPpump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791286767,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.07977837396890285
+  }
+ },
+ {
+  "mint": "76fvXLL5hPsr6CQUs6PrXTY7VgdyY5tPidjPrpaepump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791286838,
+   "minutes_after": 1.2,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.020288551752928416
+  }
+ },
+ {
+  "mint": "8cp1WhUDxTbfX8nDe1kAB1ogPUyQvUSKgzFz365LbQyZ",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791286910,
+   "minutes_after": 2.4,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "CBcjQNdtgb4SHwKDqKFxD3yPSk7pEMpKHQiMmZrgpump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791287002,
+   "minutes_after": 3.9,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "5VnbrKp28Qs9CAH6PyZdxBNvLxZcbeX3YBsozgWnpump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "FzPujTgKNJVim7YYa5HYHngGtf19QwV6ACJ1zDLWpump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "GKboyzRdB93iEpfr6Gjs8A2wXe7Tp4kVD5WwkNfepump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "BJUiNooYiZ4ojatPVeJAUXGEd3dcGzQ1ApWDoVTzpump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "7MuvW6G2pDTGSjzpjqeDYigUsXqqd6TmEzLgvRRopump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "3ykvcjrzbb5nyJRnzHVEA12sQsZfnTijwxUusN4f8R3R",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "4mS5JinFf5f1GCr5K2MRLgQiu95ifd4X763Uhj2Ypump",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "GyWkSn2ah7dqLyPeZAjEZmfxuU2H4nwfGvgJhfYDVegn",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "8RNUw4N655VSrZKuhGdywhbSMDTrheguFPfxbpE2NZHQ",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "F4K2SbLNgyz9gzNqT8bPeLpRkxy4oMA9twaffUDdZtB6",
+  "read_at": 1791286767,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "8TiMkgvsrat9tM2esko8zVTt99LZLpefUM4SnZaziXaQ",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542356,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "7K52aYQW9rWGjwZmQ7o2d1P6E7bji6hSMsqaLy5EcxLh",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542356,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.018160327184844227
+  }
+ },
+ {
+  "mint": "EEpng77ZPn9FbgbT4xsRjwuxNCcMBYq3HTwEscyTpump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542424,
+   "minutes_after": 1.1,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "5F7NPbzv4PoPsNf4GKbDogG5RHo9mNeeUNnzjcFupump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542429,
+   "minutes_after": 1.2,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "HbPDWSqu8hpVMX6gMjwMDGe5rVgicWo3Qh3Jaojypump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542477,
+   "minutes_after": 2,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "PLaYu3PKhGqtmvuwp7GuyTY1PG6JkwgE7R45Zqystar",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542559,
+   "minutes_after": 3.4,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "5YfBLGhU7k5YDcfMUjNmftv7crbZCHoh2shScZVXnbKo",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542613,
+   "minutes_after": 4.3,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "a3W4qutoEJA4232T2gwZUfgYJTetr96pU4SJMwppump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791542688,
+   "minutes_after": 5.5,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.5191324306307803
+  }
+ },
+ {
+  "mint": "E6vtwCUtcNJdQEPGY8vWKahtu2sfwxQ4j68pUKm7pump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "HzYCHqAN2uoHGRnL9v2ChCfFQX3bvJuJd5zu2Hd5MZQy",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "EGxBQN1iPbmfuzc3Ctw24puUma9R4o1SsWFsC3Jzpump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "HHymDB1L65R8QwBTCzRVCgLjCSJ1MH9abWJtCMJHpump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "HMYd9tosnUXuNHmq7pXmoePRVBLBBjA3JBfydq6upump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "6Mix12LiHrQFojaQEnfPUC65Qkwd6X4Y5Qg93oFbordr",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "64oAuE88tNP7KsSyaiJTKGP4sWmLMFGWLUs9eBTLYgCp",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "2mCHyxwTMn83dZktP1m57kmyA8MjkJYk2uv1Uh7AgHxS",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "DvdmEnztCmXwBnAbedD48XVGZJSxq31zNvnyftXdpump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "6HU4CmRb15C2nQDx8Ld2f2W2wTdmog6aZiiXdrT5Pzi8",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "J8PSdNP3QewKq2Z1JJJFDMaqF7KcaiJhR7gbr5KZpump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "53gTSW4WFgrRHgQCtf5CyXgrEBNyNWHobYBAhqQJpump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "fyhFYwQ4knLUwXbTRoHRJovGCpnH1Tvw3WeRivhpump",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "9CPfv7rc6vxBd3jtovmZtf5Zy8bdvssv8c4BwzbGk147",
+  "read_at": 1791542356,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "HoLyRoDEQvK5zPsGpcz3BbCWhceTGhWAGnVifSoUShit",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791552931,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "HwJyyniKKDRLXxjRSzyLtpvxzqecqrhrbcSbKRm7STNK",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791552996,
+   "minutes_after": 1.1,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "6FhVPctYg363pQbs4iSvqyHe2cJzfsvFD96gePy6pump",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "wdysfTqUsJ8qAVB1796BXgGisThoBzu1keQmdgswdyt",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "CWKbSd7jwMXXexP3pbwLAWMzr4HXAXTvt4R9pk2Vyyyc",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "3bHzNdUb9Ko2EZyYvg2okPHQt1tJP8CFLZfkKrvBNtAc",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "CbyTNf7UPzvewHh4Zp6umogM2RWahhmGRJWLJnPwpump",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "5GefefPX1mDs6ZJB1apYmz6fCTCiNJpHturZ9bvFpump",
+  "read_at": 1791552931,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "6KDpQM4BVDdtAkjtyFDiBCkbii8q8BieEyXXm6kNpump",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791626784,
+   "minutes_after": 0,
+   "funding_clusters_2plus": 4,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "CB4f3tTUckrtSJxfyCvsURLYhedkdkKPCm1mewbVpump",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "BQAeeSowpwEx8Km8GcporcbuLKq4a7EQceH3F2qZpump",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791626851,
+   "minutes_after": 1.1,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": "1",
+   "renounced_freeze_account": "1",
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "4mbPZzDCWXvTCJbscMWeDD7TT1pra9mkZHGaBxc2jupx",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791626858,
+   "minutes_after": 1.2,
+   "funding_clusters_2plus": 3,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "ERkmk5rs8KKD9u2fxoDZUmwwuVc7rT3sSeowGTrQuBit",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791626989,
+   "minutes_after": 3.4,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.031345240540362265
+  }
+ },
+ {
+  "mint": "apiANKWvjcSFhavFEXvuE5wX8n312sVFtRpLQpX1api",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791627043,
+   "minutes_after": 4.3,
+   "funding_clusters_2plus": 2,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0.035732605537469986
+  }
+ },
+ {
+  "mint": "mGzw6zwvig3GitrCM6sGJXdRWeWz81X2vyzVH3Upump",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791627077,
+   "minutes_after": 4.9,
+   "funding_clusters_2plus": 0,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "2KbRLsBVEXdF3YJm35yjvCHr8gC5o1wzRzQpbDhjpump",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "3HKKrXhDvGFWPdkALw3KofESZexsEx9opGtq37n9pump",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "EcZndAERfzNhLirHwfsy44dAyPSZazjDU83pa6RApump",
+  "read_at": 1791626784,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "88jUcA4vvbiyXxhhnk6RHyxuGaHhR7NQnfVwd6hBpump",
+  "read_at": 1791634518,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791634583,
+   "minutes_after": 1.1,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "6UtY9iTZMQQ5QZVrbzFnNaJntV7oySm9k97mvwnuZcxr",
+  "read_at": 1791634518,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null,
+  "same_sweep_spot": {
+   "read_at": 1791634682,
+   "minutes_after": 2.7,
+   "funding_clusters_2plus": 1,
+   "renounced_mint": 1,
+   "renounced_freeze_account": 1,
+   "locked_ratio": 0
+  }
+ },
+ {
+  "mint": "739dnZEG4yaBWFsY8L8ZwrfhGG6dhtCSercW8Umspump",
+  "read_at": 1791634518,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "2ZEu5GTXVx61T7QwwN7RZhc8yktDC2eKyhXnwS77pump",
+  "read_at": 1791634518,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "6GGY8GViCR5v4xR4Lxb4nfiAJsEoJua5Gj6YecxbJ4BQ",
+  "read_at": 1791634518,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ },
+ {
+  "mint": "EFn88CiiFHhihqdr1Y11XBDxbbYarBf1ij92DsrigYwR",
+  "read_at": 1791634518,
+  "read_kind": "screen",
+  "funding_clusters_2plus": null,
+  "renounced_mint": null,
+  "renounced_freeze_account": null,
+  "locked_ratio": null
+ }
+]
