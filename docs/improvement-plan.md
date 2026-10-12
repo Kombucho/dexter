@@ -2,6 +2,14 @@
 
 ## Changelog
 
+### 2026-10-12, sol_usd and the rug fields
+
+`955514b` is scored. Nothing proposed. Capital stays in SOL. Detail is in `docs/landed-fields.md`.
+
+`sol_usd` is on all 410 forward rows, between $110.76 and $112.34. The log is four clock hours (21:00, 22:00, 03:00, 06:00 UTC), with the gaps left as gaps. 23 positions sit fully inside a logged pool's hours. Their capture multiple, position fees divided by the SOL deposit's share of that hour's pool fees, has a median of 0.13× (10th 0.00×, 90th 1.24×). Under 30 positions, so it is not judged, and it is not a book.
+
+The rug file is 167 mints. 139 join a local 1-minute path and an age at that read. On the later 56, age under 12h still catches 5 of 7 ruins and falsely rejects 3 of 13. As stored on the earliest read, clusters and a lock under 25% catch no extra ruin on that slice. Mint and freeze are stored as renounced wherever they are present, so those add-ons never fire. Filling nulls from the same sweep (at most 16 minutes later) raises coverage from 26 to 70. A lock under 25% then catches 7 of 7 ruins and falsely rejects 5 of 13. Clusters add false rejects and no extra later ruin. Neither source clears the bar.
+
 ### 2026-10-12, positions closed after 28 Sep
 
 `b221a6e` is scored. Nothing proposed. Capital stays in SOL. Detail is in `docs/after-cutoff.md`.

@@ -1,0 +1,292 @@
+{
+ "meta": {
+  "file": 167,
+  "scored": 139,
+  "skipped": {
+   "no candle": 21,
+   "no age": 0,
+   "no path": 7
+  }
+ },
+ "coverage": {
+  "stored": {
+   "clusters": 26,
+   "renounced_mint": 26,
+   "renounced_freeze": 26,
+   "lp_lock": 26
+  },
+  "sweep": {
+   "clusters": 70,
+   "renounced_mint": 70,
+   "renounced_freeze": 70,
+   "lp_lock": 70
+  }
+ },
+ "capture": {
+  "clock_hours": [
+   "2026-10-11 21:00 UTC",
+   "2026-10-11 22:00 UTC",
+   "2026-10-12 03:00 UTC",
+   "2026-10-12 06:00 UTC"
+  ],
+  "pools": 107,
+  "fully_covered": 23,
+  "partial": 89,
+  "dropped_share_above_1": 0,
+  "n": 23,
+  "median": 0.12969837742878265,
+  "p10": 0.0004184927060096343,
+  "p90": 1.2365966740204946,
+  "judged": false,
+  "why": "23 positions, under 30, so the multiple is not judged"
+ },
+ "adopted": [],
+ "blocks": [
+  {
+   "window": "All scored coins",
+   "source": "stored",
+   "rules": {
+    "age < 12h": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 11,
+     "false_rejects": 11
+    },
+    "age < 12h or clusters >= 1": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 12,
+     "false_rejects": 17
+    },
+    "age < 12h or mint not renounced": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 11,
+     "false_rejects": 11
+    },
+    "age < 12h or freeze not renounced": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 11,
+     "false_rejects": 11
+    },
+    "age < 12h or lp locked < 25%": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 12,
+     "false_rejects": 17
+    }
+   }
+  },
+  {
+   "window": "Earlier 60%",
+   "source": "stored",
+   "rules": {
+    "age < 12h": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 6,
+     "false_rejects": 8
+    },
+    "age < 12h or clusters >= 1": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 7,
+     "false_rejects": 14
+    },
+    "age < 12h or mint not renounced": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 6,
+     "false_rejects": 8
+    },
+    "age < 12h or freeze not renounced": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 6,
+     "false_rejects": 8
+    },
+    "age < 12h or lp locked < 25%": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 7,
+     "false_rejects": 14
+    }
+   }
+  },
+  {
+   "window": "Later 40%",
+   "source": "stored",
+   "rules": {
+    "age < 12h": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    },
+    "age < 12h or clusters >= 1": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    },
+    "age < 12h or mint not renounced": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    },
+    "age < 12h or freeze not renounced": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    },
+    "age < 12h or lp locked < 25%": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    }
+   }
+  },
+  {
+   "window": "All scored coins",
+   "source": "sweep",
+   "rules": {
+    "age < 12h": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 11,
+     "false_rejects": 11
+    },
+    "age < 12h or clusters >= 1": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 12,
+     "false_rejects": 22
+    },
+    "age < 12h or mint not renounced": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 11,
+     "false_rejects": 11
+    },
+    "age < 12h or freeze not renounced": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 11,
+     "false_rejects": 11
+    },
+    "age < 12h or lp locked < 25%": {
+     "n": 139,
+     "ruins": 16,
+     "positive": 41,
+     "caught": 15,
+     "false_rejects": 26
+    }
+   }
+  },
+  {
+   "window": "Earlier 60%",
+   "source": "sweep",
+   "rules": {
+    "age < 12h": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 6,
+     "false_rejects": 8
+    },
+    "age < 12h or clusters >= 1": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 7,
+     "false_rejects": 17
+    },
+    "age < 12h or mint not renounced": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 6,
+     "false_rejects": 8
+    },
+    "age < 12h or freeze not renounced": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 6,
+     "false_rejects": 8
+    },
+    "age < 12h or lp locked < 25%": {
+     "n": 83,
+     "ruins": 9,
+     "positive": 28,
+     "caught": 8,
+     "false_rejects": 21
+    }
+   }
+  },
+  {
+   "window": "Later 40%",
+   "source": "sweep",
+   "rules": {
+    "age < 12h": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    },
+    "age < 12h or clusters >= 1": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 5
+    },
+    "age < 12h or mint not renounced": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    },
+    "age < 12h or freeze not renounced": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 5,
+     "false_rejects": 3
+    },
+    "age < 12h or lp locked < 25%": {
+     "n": 56,
+     "ruins": 7,
+     "positive": 13,
+     "caught": 7,
+     "false_rejects": 5
+    }
+   }
+  }
+ ]
+}
