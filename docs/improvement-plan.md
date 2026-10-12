@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### 2026-10-12, LVR gate and rug screen
+
+Neither changes the default. Capital stays in SOL. Detail is in `docs/lvr-gate.md` and `docs/rug-screen.md`.
+
+The fee gate was locked first: deploy only when the trailing 24h fee/TVL, as an hourly fraction, is above twice the prior 6 hours' realized variance/8. The forward TVL log does not cover these reads. The gate is open on 150 of 225 reads, and on 77 of the 119 one-hour reads in the four scored days, so the sample is large enough to judge. On those four days the gated books are 1h Bid-Ask −0.002%/day (90% −0.01% to +0.01%, worst day −0.03%), 1h Spot −0.05%/day (worst day −0.20%), and calm 6h Bid-Ask −0.21%/day (worst day −0.83%, 37 reads). The later three days are −0.01%, −0.05%, and −0.27%. Every mean is negative or the interval includes a loss. The ungated books are worse. Nothing clears.
+
+Ruin is a 24h end at or below −80%, on the same 139 coins. The age rule is under 12h. On the later 56 it catches 5 of 7 ruins and falsely rejects 3 of 13 coins that ended positive. Adding top-10 at or above 25%, or bundler supply at or above 25%, catches no extra ruin there and adds false rejects. Dev holdings at or above 25% changes nothing. A negative 1h net flow catches one more ruin and falsely rejects 8 of 13. The earlier half does not rescue any of them. Shared-funder clusters, mint authority, freeze authority, and LP lock are stored on 32 of 139 earliest reads, so they are not a rule.
+
+What would let those four be scored on this same set: the earliest read (usually a screen) carrying renounced-mint, renounced-freeze, LP locked ratio, and the shared-funder cluster count. No other pull is waiting on these two tests.
+
 ### 2026-10-12, 201-mint candles
 
 `c3b68c7` is 201 mint files of 1-minute candles. 139 of them have a full 24h path after an in-universe read. The default stays sit in SOL. Detail is in `docs/mint-candle-oos.md`, `docs/coin-exit.md`, and `docs/avoid-age.md`.
