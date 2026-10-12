@@ -1,0 +1,84 @@
+{
+ "calls": 20,
+ "scored": 18,
+ "mismatch": 2,
+ "days": [
+  "2026-10-11"
+ ],
+ "by_action": {
+  "avoid": {
+   "n": 11,
+   "mean": 0.02754545454545455,
+   "median": -0.048,
+   "positive": 4,
+   "down_35": 6,
+   "down_70": 0
+  },
+  "buy": {
+   "n": 1,
+   "mean": -0.113,
+   "median": -0.113,
+   "positive": 0,
+   "down_35": 0,
+   "down_70": 0
+  },
+  "watch": {
+   "n": 1,
+   "mean": -0.039,
+   "median": -0.039,
+   "positive": 0,
+   "down_35": 0,
+   "down_70": 0
+  },
+  "skip": {
+   "n": 2,
+   "mean": -0.189,
+   "median": -0.189,
+   "positive": 0,
+   "down_35": 1,
+   "down_70": 0
+  },
+  "sol_below": {
+   "n": 3,
+   "mean": 0.043666666666666666,
+   "median": 0.095,
+   "positive": 2,
+   "down_35": 0,
+   "down_70": 0
+  }
+ },
+ "followed": {
+  "days": [
+   "2026-10-11"
+  ],
+  "daily": [
+   -0.007533
+  ],
+  "card": {
+   "days": 1,
+   "deployed_days": 1,
+   "positive_day_share": 0.0,
+   "max_drawdown": -0.007533333333333281,
+   "worst_decile": -0.007533333333333334,
+   "mean_per_deployed_day": -0.007533333333333334,
+   "positive_deployed_share": 0.0,
+   "compounded": -0.007533333333333281
+  },
+  "passes": false,
+  "why": "deployed on 1 days, 1 calls",
+  "deployed_calls": 1
+ },
+ "baseline": {
+  "coins": 161,
+  "reads_seen": 233,
+  "n": 161,
+  "mean": -0.11259627329192547,
+  "median": -0.105,
+  "positive": 60,
+  "down_35": 68,
+  "down_70": 22
+ },
+ "capture_n": 23,
+ "capture_why": "23 positions, under 30, so the multiple is not judged",
+ "proposed": []
+}

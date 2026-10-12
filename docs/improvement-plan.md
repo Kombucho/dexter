@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### 2026-10-12, call paths at 6h
+
+`33c1525` is scored. Nothing proposed. Capital stays in SOL. Detail is in `docs/call-h6.md`.
+
+20 calls, all on 2026-10-11. 18 have a 6h path. 2 are a price mismatch and are not scored. h24 and h72 are not in the file. Grades are not a rule. Eighteen paths on one day are under the line where a call is retired.
+
+The one buy ended −11.30% at 6h. The 11 avoids ended +2.75% on average and −4.80% at the median. None of them fell 70%, and 6 fell 35%. The earliest in-universe read of 161 coins, on the same 6h mark, ended −11.26% on average. Following the coin calls deploys that one buy and sits on the rest, which is one day, so it does not clear. The 3 sol_below calls are a token path (+4.37% mean), not an LP pnl. The SOL-quoted cache has no bar in the six hours after them.
+
+The forward log gained 07:00 and 08:00 UTC on 12 Oct and still has the earlier gaps. Fully covered positions stay at 23. The capture multiple stays unjudged.
+
 ### 2026-10-12, full 1-minute candle pull
 
 `89fd2a1` is scored. Nothing proposed. Capital stays in SOL.
