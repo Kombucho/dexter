@@ -1,0 +1,1074 @@
+{
+ "meta": {
+  "reads": 226,
+  "skipped": {
+   "no 1m file": 1,
+   "no bar at the read": 1
+  },
+  "mints_loaded": 55,
+  "both_arms": 223,
+  "scored_after_3_days": 119,
+  "hold_24h": 226
+ },
+ "arms": [
+  {
+   "name": "sit in SOL",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 0,
+    "positive_day_share": 0.0,
+    "max_drawdown": 0.0,
+    "worst_decile": 0.0,
+    "mean_per_deployed_day": 0.0,
+    "positive_deployed_share": 0.0,
+    "compounded": 0.0
+   },
+   "mean_ci90": [
+    0.0,
+    0.0
+   ],
+   "cost_take": 0.0,
+   "cost_sit": 0.0,
+   "cost_gap_ci90": [
+    0.0,
+    0.0
+   ],
+   "passes": false,
+   "why": "sitting out is the default",
+   "worst_day": 0.0
+  },
+  {
+   "name": "always 1h Bid-Ask",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    5.4e-05,
+    0.000314,
+    -0.000207,
+    -0.000362
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.5,
+    "max_drawdown": -0.0005686793119381583,
+    "worst_decile": -0.0003621637341919951,
+    "mean_per_deployed_day": -5.0120845381933234e-05,
+    "positive_deployed_share": 0.5,
+    "compounded": -0.00020060093229923304
+   },
+   "mean_ci90": [
+    -0.00025802976360203556,
+    0.000183776352020311
+   ],
+   "cost_take": 0.0007556440535515737,
+   "cost_sit": 0.00020176050580192467,
+   "cost_gap_ci90": [
+    -0.000872093354492082,
+    -0.00014190247368647005
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive",
+   "worst_day": -0.000362
+  },
+  {
+   "name": "always 1h Spot",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.003074,
+    0.000178,
+    -0.001054,
+    -0.002538
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.25,
+    "max_drawdown": -0.006475889010696068,
+    "worst_decile": -0.003074499469960941,
+    "mean_per_deployed_day": -0.0016221039932165302,
+    "positive_deployed_share": 0.25,
+    "compounded": -0.006475889010696068
+   },
+   "mean_ci90": [
+    -0.002671834547176611,
+    -0.00043815179832833975
+   ],
+   "cost_take": 0.006314369618569307,
+   "cost_sit": 0.00048268587963990535,
+   "cost_gap_ci90": [
+    -0.00900623287015128,
+    -0.002406125816865246
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive",
+   "worst_day": -0.003074
+  },
+  {
+   "name": "always 6h Bid-Ask only when calm, else SOL",
+   "days": [
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.000153,
+    -0.000233,
+    -0.000736,
+    -0.008943
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.010054182304963022,
+    "worst_decile": -0.008943106317655998,
+    "mean_per_deployed_day": -0.0025161318887759617,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.010054182304963022
+   },
+   "mean_ci90": [
+    -0.004839609361391795,
+    -0.00029846709602233826
+   ],
+   "cost_take": 0.007964778729067742,
+   "cost_sit": 0.0001387943542466193,
+   "cost_gap_ci90": [
+    -0.01470747115382759,
+    -0.0013248293734510995
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive",
+   "worst_day": -0.008943
+  }
+ ],
+ "lp_later": [
+  {
+   "name": "no LP",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 0,
+    "positive_day_share": 0.0,
+    "max_drawdown": 0.0,
+    "worst_decile": 0.0,
+    "mean_per_deployed_day": 0.0,
+    "positive_deployed_share": 0.0,
+    "compounded": 0.0
+   },
+   "mean_ci90": [
+    0.0,
+    0.0
+   ],
+   "cost_take": 0.0,
+   "cost_sit": 0.0,
+   "cost_gap_ci90": [
+    0.0,
+    0.0
+   ],
+   "passes": false,
+   "why": "sitting out is the default"
+  },
+  {
+   "name": "hold_1h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.000314,
+    -0.000207,
+    -0.000343
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "max_drawdown": -0.0005491302369823314,
+    "worst_decile": -0.00034261061975033994,
+    "mean_per_deployed_day": -7.84341384179736e-05,
+    "positive_deployed_share": 0.3333333333333333,
+    "compounded": -0.00023540400640365
+   },
+   "mean_ci90": [
+    -0.0002972705455988911,
+    0.00014040226876294387
+   ],
+   "cost_take": 0.0006384445178950948,
+   "cost_sit": 0.00013438070088039135,
+   "cost_gap_ci90": [
+    -0.0009047391539580496,
+    -0.00010338848007135728
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "stop_1h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.000314,
+    -0.000207,
+    -0.000343
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "max_drawdown": -0.0005491302369823314,
+    "worst_decile": -0.00034261061975033994,
+    "mean_per_deployed_day": -7.84341384179736e-05,
+    "positive_deployed_share": 0.3333333333333333,
+    "compounded": -0.00023540400640365
+   },
+   "mean_ci90": [
+    -0.0002972705455988911,
+    0.00014040226876294387
+   ],
+   "cost_take": 0.0006384445178950948,
+   "cost_sit": 0.00013438070088039135,
+   "cost_gap_ci90": [
+    -0.0009047391539580496,
+    -0.00010338848007135728
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "oor_1h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.000373,
+    -7e-06,
+    -0.000109
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "max_drawdown": -0.00011639299580235019,
+    "worst_decile": -0.00010931561118224551,
+    "mean_per_deployed_day": 8.547750803619641e-05,
+    "positive_deployed_share": 0.3333333333333333,
+    "compounded": 0.00025638990349263757
+   },
+   "mean_ci90": [
+    -7.523646024594046e-05,
+    0.0002461914763183333
+   ],
+   "cost_take": 0.00016450195841531773,
+   "cost_sit": 0.00014031149417463565,
+   "cost_gap_ci90": [
+    -0.00028398640768882943,
+    0.00023560547920746535
+   ],
+   "passes": false,
+   "why": "under half the days positive"
+  },
+  {
+   "name": "hold_6h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.005486,
+    -0.002003,
+    -0.02824
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.03550718753838478,
+    "worst_decile": -0.028240282593016593,
+    "mean_per_deployed_day": -0.01190978705113968,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.03550718753838478
+   },
+   "mean_ci90": [
+    -0.020655387724938867,
+    -0.003164186377340497
+   ],
+   "cost_take": 0.037427923872093836,
+   "cost_sit": 0.0005661875728915965,
+   "cost_gap_ci90": [
+    -0.06296055938402634,
+    -0.010762913214378132
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "stop_6h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.005486,
+    -0.005157,
+    -0.030375
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.0406668123915499,
+    "worst_decile": -0.030374971926849865,
+    "mean_per_deployed_day": -0.013672502922799515,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.0406668123915499
+   },
+   "mean_ci90": [
+    -0.022078513947494383,
+    -0.005266491898104651
+   ],
+   "cost_take": 0.04271607148707333,
+   "cost_sit": 0.0005661875728915965,
+   "cost_gap_ci90": [
+    -0.06722993805169288,
+    -0.017069829776670594
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "oor_6h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.00091,
+    -0.000109,
+    -0.00532
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.3333333333333333,
+    "max_drawdown": -0.005428170664825038,
+    "worst_decile": -0.005320241701627665,
+    "mean_per_deployed_day": -0.0015061165350099854,
+    "positive_deployed_share": 0.3333333333333333,
+    "compounded": -0.004522714123151306
+   },
+   "mean_ci90": [
+    -0.003582996548629872,
+    0.0005707634786099011
+   ],
+   "cost_take": 0.005494771832710364,
+   "cost_sit": 0.0003254740758934693,
+   "cost_gap_ci90": [
+    -0.010831154272292186,
+    0.000492558758658395
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "voldie_6h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.004788,
+    -0.001758,
+    -0.02677
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.03313227940567243,
+    "worst_decile": -0.026770411604893823,
+    "mean_per_deployed_day": -0.011105229683931718,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.03313227940567243
+   },
+   "mean_ci90": [
+    -0.019442797248250668,
+    -0.002767662119612767
+   ],
+   "cost_take": 0.03509928775644111,
+   "cost_sit": 0.0005945329015486512,
+   "cost_gap_ci90": [
+    -0.059381479553059835,
+    -0.009628030156725085
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "hold_24h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.077609,
+    -0.037399,
+    -0.075691
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.1793115397443411,
+    "worst_decile": -0.07760932685038817,
+    "mean_per_deployed_day": -0.06356649520841086,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.1793115397443411
+   },
+   "mean_ci90": [
+    -0.07696979050058726,
+    -0.05016319991623447
+   ],
+   "cost_take": 0.19860987763226023,
+   "cost_sit": 0.002636797335675893,
+   "cost_gap_ci90": [
+    -0.24109440869478638,
+    -0.15085175189838237
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "stop_24h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.117504,
+    -0.03992,
+    -0.068666
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.21091125033092917,
+    "worst_decile": -0.11750399739272434,
+    "mean_per_deployed_day": -0.07536317125164065,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.21091125033092917
+   },
+   "mean_ci90": [
+    -0.10122454040642677,
+    -0.04950180209685451
+   ],
+   "cost_take": 0.22914744460130498,
+   "cost_sit": 0.00101931028212769,
+   "cost_gap_ci90": [
+    -0.30738871019811204,
+    -0.1488675584402425
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "oor_24h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    0.00091,
+    2.3e-05,
+    -0.006105
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.6666666666666666,
+    "max_drawdown": -0.006104993337554432,
+    "worst_decile": -0.006104993337554382,
+    "mean_per_deployed_day": -0.0017238800257029707,
+    "positive_deployed_share": 0.6666666666666666,
+    "compounded": -0.005177317422006444
+   },
+   "mean_ci90": [
+    -0.004062343917965097,
+    0.0006145838665591553
+   ],
+   "cost_take": 0.006162118601462319,
+   "cost_sit": 0.0003301595081178022,
+   "cost_gap_ci90": [
+    -0.012278502053248189,
+    0.0006145838665591553
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "voldie_24h",
+   "days": [
+    "2026-10-06",
+    "2026-10-09",
+    "2026-10-10"
+   ],
+   "daily": [
+    -0.031973,
+    -0.00988,
+    -0.041501
+   ],
+   "card": {
+    "days": 3,
+    "deployed_days": 3,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.08131379497271485,
+    "worst_decile": -0.04150062055516764,
+    "mean_per_deployed_day": -0.02778449801382497,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.08131379497271485
+   },
+   "mean_ci90": [
+    -0.03832475884712994,
+    -0.017244237180519987
+   ],
+   "cost_take": 0.09010013657928972,
+   "cost_sit": 0.0022488808459382725,
+   "cost_gap_ci90": [
+    -0.11844012484801629,
+    -0.05726238661868662
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  }
+ ],
+ "lp_earlier": [
+  {
+   "name": "no LP",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 0,
+    "positive_day_share": 0.0,
+    "max_drawdown": 0.0,
+    "worst_decile": 0.0,
+    "mean_per_deployed_day": 0.0,
+    "positive_deployed_share": 0.0,
+    "compounded": 0.0
+   },
+   "mean_ci90": [
+    0.0,
+    0.0
+   ],
+   "cost_take": 0.0,
+   "cost_sit": 0.0,
+   "cost_gap_ci90": [
+    0.0,
+    0.0
+   ],
+   "passes": false,
+   "why": "sitting out is the default"
+  },
+  {
+   "name": "hold_1h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    0.004894,
+    0.004392,
+    -0.000202,
+    5.4e-05
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.75,
+    "max_drawdown": -0.00020179578181300784,
+    "worst_decile": -0.00020179578181315355,
+    "mean_per_deployed_day": 0.002284603857343392,
+    "positive_deployed_share": 0.75,
+    "compounded": 0.009158525827730024
+   },
+   "mean_ci90": [
+    -9.66983432740612e-06,
+    0.0036841931189710454
+   ],
+   "cost_take": 0.0009414207399409458,
+   "cost_sit": 0.0025984107706570406,
+   "cost_gap_ci90": [
+    -0.0006462462827217866,
+    0.0031137100246041898
+   ],
+   "passes": false,
+   "why": "90% interval of the mean includes a loss or zero"
+  },
+  {
+   "name": "stop_1h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    0.004894,
+    0.004392,
+    -0.000202,
+    5.4e-05
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.75,
+    "max_drawdown": -0.00020179578181300784,
+    "worst_decile": -0.00020179578181315355,
+    "mean_per_deployed_day": 0.002284603857343392,
+    "positive_deployed_share": 0.75,
+    "compounded": 0.009158525827730024
+   },
+   "mean_ci90": [
+    -9.66983432740612e-06,
+    0.0036841931189710454
+   ],
+   "cost_take": 0.0009414207399409458,
+   "cost_sit": 0.0025984107706570406,
+   "cost_gap_ci90": [
+    -0.0006462462827217866,
+    0.0031137100246041898
+   ],
+   "passes": false,
+   "why": "90% interval of the mean includes a loss or zero"
+  },
+  {
+   "name": "oor_1h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    0.002249,
+    0.002117,
+    -2e-06,
+    -0.000108
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.5,
+    "max_drawdown": -0.00010959098805141121,
+    "worst_decile": -0.00010770139468057467,
+    "mean_per_deployed_day": 0.001064170732230345,
+    "positive_deployed_share": 0.5,
+    "compounded": 0.004260965800841898
+   },
+   "mean_ci90": [
+    -2.8342696348632183e-05,
+    0.0016865895820206548
+   ],
+   "cost_take": 0.0007030948668691442,
+   "cost_sit": 0.0012985356878533931,
+   "cost_gap_ci90": [
+    -0.00019285775525610264,
+    0.0012161494460654816
+   ],
+   "passes": false,
+   "why": "90% interval of the mean includes a loss or zero"
+  },
+  {
+   "name": "hold_6h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.002482,
+    -0.035123,
+    -0.003413,
+    -0.00775
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.04823666479417654,
+    "worst_decile": -0.0351233534439276,
+    "mean_per_deployed_day": -0.01219202632090909,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.04823666479417654
+   },
+   "mean_ci90": [
+    -0.026962971491323155,
+    -0.003798757569444604
+   ],
+   "cost_take": 0.05602420582681666,
+   "cost_sit": 0.006482708954696463,
+   "cost_gap_ci90": [
+    -0.08536189462242613,
+    -0.02473935337688684
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "stop_6h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.069639,
+    -0.02568,
+    -0.018455,
+    -0.029016
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.136075855843508,
+    "worst_decile": -0.06963862196733248,
+    "mean_per_deployed_day": -0.0356973888272885,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.136075855843508
+   },
+   "mean_ci90": [
+    -0.0493270977071015,
+    -0.02206767994747549
+   ],
+   "cost_take": 0.12091084083440472,
+   "cost_sit": 0.004606224784179739,
+   "cost_gap_ci90": [
+    -0.1636515305401471,
+    -0.06895770156030284
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "oor_6h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    0.001055,
+    -0.017021,
+    -0.002513,
+    -0.009142
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.25,
+    "max_drawdown": -0.02845564198647499,
+    "worst_decile": -0.01702115000775591,
+    "mean_per_deployed_day": -0.006905480717144955,
+    "positive_deployed_share": 0.25,
+    "compounded": -0.027430958664170446
+   },
+   "mean_ci90": [
+    -0.013081593986093825,
+    -0.0014944879742934086
+   ],
+   "cost_take": 0.027353605883504516,
+   "cost_sit": 0.0022123879106898813,
+   "cost_gap_ci90": [
+    -0.04427555066146513,
+    -0.012902158378010335
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "voldie_6h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.00939,
+    -0.022189,
+    -0.003429,
+    -0.010392
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.04472398335766703,
+    "worst_decile": -0.022188633235809867,
+    "mean_per_deployed_day": -0.011350112622738313,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.04472398335766703
+   },
+   "mean_ci90": [
+    -0.017498817801871114,
+    -0.006660297188799561
+   ],
+   "cost_take": 0.0520174859419376,
+   "cost_sit": 0.005989049357907552,
+   "cost_gap_ci90": [
+    -0.06376006852979749,
+    -0.026335553398363763
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "hold_24h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.113355,
+    -0.073877,
+    -0.1502,
+    -0.046829
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.33487047145914894,
+    "worst_decile": -0.15019968227118086,
+    "mean_per_deployed_day": -0.09606513342366876,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.33487047145914894
+   },
+   "mean_ci90": [
+    -0.12435706543791983,
+    -0.06035310220508146
+   ],
+   "cost_take": 0.3544835995737478,
+   "cost_sit": 0.022096066434247177,
+   "cost_gap_ci90": [
+    -0.4059700037255159,
+    -0.21427516520143794
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "stop_24h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.103057,
+    -0.067968,
+    -0.134703,
+    -0.112305
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.3578670591692078,
+    "worst_decile": -0.13470322994957468,
+    "mean_per_deployed_day": -0.10450808516123285,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.3578670591692078
+   },
+   "mean_ci90": [
+    -0.12119199501327432,
+    -0.08465150039345022
+   ],
+   "cost_take": 0.3347416678830393,
+   "cost_sit": 0.007072470799780258,
+   "cost_gap_ci90": [
+    -0.37753831061143006,
+    -0.26016333064323593
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "oor_24h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    0.001055,
+    -0.025264,
+    -0.013195,
+    -0.012383
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.25,
+    "max_drawdown": -0.050036830402191645,
+    "worst_decile": -0.025263817575399132,
+    "mean_per_deployed_day": -0.01244690432393443,
+    "positive_deployed_share": 0.25,
+    "compounded": -0.04903490865908078
+   },
+   "mean_ci90": [
+    -0.019229591005114222,
+    -0.0056642176427546395
+   ],
+   "cost_take": 0.044091119704314355,
+   "cost_sit": 0.002250135577503687,
+   "cost_gap_ci90": [
+    -0.06304004030922758,
+    -0.023112331143919827
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  },
+  {
+   "name": "voldie_24h",
+   "days": [
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05"
+   ],
+   "daily": [
+    -0.094701,
+    -0.04094,
+    -0.100348,
+    -0.028009
+   ],
+   "card": {
+    "days": 4,
+    "deployed_days": 4,
+    "positive_day_share": 0.0,
+    "max_drawdown": -0.24076671241801617,
+    "worst_decile": -0.10034754072743271,
+    "mean_per_deployed_day": -0.06599915974615315,
+    "positive_deployed_share": 0.0,
+    "compounded": -0.24076671241801617
+   },
+   "mean_ci90": [
+    -0.08549553269491858,
+    -0.03447406777291488
+   ],
+   "cost_take": 0.2309004980991293,
+   "cost_sit": 0.010967672953556605,
+   "cost_gap_ci90": [
+    -0.26935360849268203,
+    -0.12965179384603875
+   ],
+   "passes": false,
+   "why": "mean or compounded is not positive"
+  }
+ ],
+ "before_sol_cache": {
+  "always 1h Bid-Ask": {
+   "mean": -0.000488747868802583,
+   "ci": [
+    -0.0009190881993224815,
+    -3.976885958876288e-05
+   ],
+   "pos": 0.25,
+   "dd": -0.00195396758626154,
+   "worst": -0.0009750042354042471,
+   "worst_day": -0.000975,
+   "days": 4
+  },
+  "always 1h Spot": {
+   "mean": -0.0026074634574957396,
+   "ci": [
+    -0.0045241467835131785,
+    -0.0005992115868310425
+   ],
+   "pos": 0.0,
+   "dd": -0.01039848547492439,
+   "worst": -0.005706677143602385,
+   "worst_day": -0.005707,
+   "days": 4
+  },
+  "always 6h Bid-Ask only when calm, else SOL": {
+   "mean": -0.002876736696297478,
+   "ci": [
+    -0.005213176981000177,
+    -0.0005685589055059092
+   ],
+   "pos": 0.0,
+   "dd": -0.011487823834788191,
+   "worst": -0.009638522451648309,
+   "worst_day": -0.009639,
+   "days": 4
+  }
+ },
+ "adopted": false
+}

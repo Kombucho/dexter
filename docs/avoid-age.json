@@ -1,0 +1,448 @@
+{
+ "lambda": 3.0,
+ "n": 139,
+ "adopted": [],
+ "reports": [
+  {
+   "sit": {
+    "card": {
+     "days": 6,
+     "deployed_days": 0,
+     "positive_day_share": 0.0,
+     "max_drawdown": 0.0,
+     "worst_decile": 0.0,
+     "mean_per_deployed_day": 0.0,
+     "positive_deployed_share": 0.0,
+     "compounded": 0.0
+    },
+    "mean_ci90": [
+     0.0,
+     0.0
+    ],
+    "worst_day": 0.0,
+    "passes": false,
+    "why": "the default",
+    "rejected": 0,
+    "kept": 139,
+    "ruin_caught": 0,
+    "wrong_reject": 0,
+    "loss_removed": 0,
+    "gain_missed": 0,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.29812315378238446,
+    "cost_sit": 0.29812315378238446
+   },
+   "hold": {
+    "card": {
+     "days": 6,
+     "deployed_days": 6,
+     "positive_day_share": 0.5,
+     "max_drawdown": -0.5642505327082413,
+     "worst_decile": -0.4214094852052675,
+     "mean_per_deployed_day": -0.04564387950356195,
+     "positive_deployed_share": 0.5,
+     "compounded": -0.3843164755900579
+    },
+    "mean_ci90": [
+     -0.21693498789848142,
+     0.12564722889135754
+    ],
+    "worst_day": -0.4214094852052675,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 0,
+    "kept": 139,
+    "ruin_caught": 0,
+    "wrong_reject": 0,
+    "loss_removed": 0,
+    "gain_missed": 0,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 1.0313010998578391,
+    "cost_sit": 0.29812315378238446
+   },
+   "avoid under 6h": {
+    "card": {
+     "days": 6,
+     "deployed_days": 6,
+     "positive_day_share": 0.16666666666666666,
+     "max_drawdown": -0.6035539585301676,
+     "worst_decile": -0.3476419144517364,
+     "mean_per_deployed_day": -0.06358664766302875,
+     "positive_deployed_share": 0.16666666666666666,
+     "compounded": -0.4365626324788785
+    },
+    "mean_ci90": [
+     -0.21911964539751638,
+     0.11020531837175479
+    ],
+    "worst_day": -0.3476419144517364,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 15,
+    "kept": 124,
+    "ruin_caught": 8,
+    "wrong_reject": 7,
+    "loss_removed": -6.733672662008808,
+    "gain_missed": 8.726813567174114,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.9653513434105188,
+    "cost_sit": 0.29812315378238446
+   },
+   "avoid under 12h": {
+    "card": {
+     "days": 6,
+     "deployed_days": 6,
+     "positive_day_share": 0.3333333333333333,
+     "max_drawdown": -0.3206600126089719,
+     "worst_decile": -0.134635124458207,
+     "mean_per_deployed_day": 0.011880891764720748,
+     "positive_deployed_share": 0.3333333333333333,
+     "compounded": -0.023660226149430086
+    },
+    "mean_ci90": [
+     -0.09274284729660282,
+     0.16009538810651894
+    ],
+    "worst_day": -0.134635124458207,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 33,
+    "kept": 106,
+    "ruin_caught": 17,
+    "wrong_reject": 11,
+    "loss_removed": -16.33992362715514,
+    "gain_missed": 12.05651473300897,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.7112012154119798,
+    "cost_sit": 0.29812315378238446
+   },
+   "only 72h and older": {
+    "card": {
+     "days": 6,
+     "deployed_days": 6,
+     "positive_day_share": 0.0,
+     "max_drawdown": -0.22114732239174928,
+     "worst_decile": -0.08616107842977443,
+     "mean_per_deployed_day": -0.04043093342067355,
+     "positive_deployed_share": 0.0,
+     "compounded": -0.22114732239174928
+    },
+    "mean_ci90": [
+     -0.06003530216124119,
+     -0.021517318772827837
+    ],
+    "worst_day": -0.08616107842977443,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 80,
+    "kept": 59,
+    "ruin_caught": 27,
+    "wrong_reject": 22,
+    "loss_removed": -35.884991259180616,
+    "gain_missed": 41.344322408379774,
+    "worst_end_kept": -0.7850660958543605,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.465928270667556,
+    "cost_sit": 0.29812315378238446
+   }
+  },
+  {
+   "sit": {
+    "card": {
+     "days": 3,
+     "deployed_days": 0,
+     "positive_day_share": 0.0,
+     "max_drawdown": 0.0,
+     "worst_decile": 0.0,
+     "mean_per_deployed_day": 0.0,
+     "positive_deployed_share": 0.0,
+     "compounded": 0.0
+    },
+    "mean_ci90": [
+     0.0,
+     0.0
+    ],
+    "worst_day": 0.0,
+    "passes": false,
+    "why": "the default",
+    "rejected": 0,
+    "kept": 83,
+    "ruin_caught": 0,
+    "wrong_reject": 0,
+    "loss_removed": 0,
+    "gain_missed": 0,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.41320063742131324,
+    "cost_sit": 0.41320063742131324
+   },
+   "hold": {
+    "card": {
+     "days": 3,
+     "deployed_days": 3,
+     "positive_day_share": 0.6666666666666666,
+     "max_drawdown": -0.0637329487576439,
+     "worst_decile": -0.06373294875764399,
+     "mean_per_deployed_day": 0.11141799728697903,
+     "positive_deployed_share": 0.6666666666666666,
+     "compounded": 0.32287986828871085
+    },
+    "mean_ci90": [
+     -0.02849746887814394,
+     0.251333463452102
+    ],
+    "worst_day": -0.06373294875764399,
+    "passes": false,
+    "why": "worst decile past 5%",
+    "rejected": 0,
+    "kept": 83,
+    "ruin_caught": 0,
+    "wrong_reject": 0,
+    "loss_removed": 0,
+    "gain_missed": 0,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.9053479204030026,
+    "cost_sit": 0.41320063742131324
+   },
+   "avoid under 6h": {
+    "card": {
+     "days": 3,
+     "deployed_days": 3,
+     "positive_day_share": 0.6666666666666666,
+     "max_drawdown": -0.16858920710642666,
+     "worst_decile": -0.16858920710642658,
+     "mean_per_deployed_day": 0.08586425198918209,
+     "positive_deployed_share": 0.6666666666666666,
+     "compounded": 0.18748050696454577
+    },
+    "mean_ci90": [
+     -0.1107390898563208,
+     0.282467593834685
+    ],
+    "worst_day": -0.16858920710642658,
+    "passes": false,
+    "why": "drawdown past 10%",
+    "rejected": 10,
+    "kept": 73,
+    "ruin_caught": 6,
+    "wrong_reject": 4,
+    "loss_removed": -5.119987909267026,
+    "gain_missed": 5.93193920132106,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.8202811390575468,
+    "cost_sit": 0.41320063742131324
+   },
+   "avoid under 12h": {
+    "card": {
+     "days": 3,
+     "deployed_days": 3,
+     "positive_day_share": 0.3333333333333333,
+     "max_drawdown": -0.19024022520993933,
+     "worst_decile": -0.134635124458207,
+     "mean_per_deployed_day": 0.07943245231057276,
+     "positive_deployed_share": 0.3333333333333333,
+     "compounded": 0.1637776224951506
+    },
+    "mean_ci90": [
+     -0.11117549924116894,
+     0.2700404038623144
+    ],
+    "worst_day": -0.134635124458207,
+    "passes": false,
+    "why": "drawdown past 10%",
+    "rejected": 18,
+    "kept": 65,
+    "ruin_caught": 7,
+    "wrong_reject": 8,
+    "loss_removed": -7.292407304617828,
+    "gain_missed": 9.261640367155918,
+    "worst_end_kept": -0.9996042961046185,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.7742882799397502,
+    "cost_sit": 0.41320063742131324
+   },
+   "only 72h and older": {
+    "card": {
+     "days": 3,
+     "deployed_days": 3,
+     "positive_day_share": 0.0,
+     "max_drawdown": -0.12510766089946423,
+     "worst_decile": -0.04755749691887676,
+     "mean_per_deployed_day": -0.04356360521780526,
+     "positive_deployed_share": 0.0,
+     "compounded": -0.12510766089946423
+    },
+    "mean_ci90": [
+     -0.046929996591599875,
+     -0.04019721384401065
+    ],
+    "worst_day": -0.04755749691887676,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 46,
+    "kept": 37,
+    "ruin_caught": 13,
+    "wrong_reject": 15,
+    "loss_removed": -19.24230826869117,
+    "gain_missed": 30.91781667810036,
+    "worst_end_kept": -0.7850660958543605,
+    "worst_end_all": -0.9996042961046185,
+    "cost_take": 0.6140077711904263,
+    "cost_sit": 0.41320063742131324
+   }
+  },
+  {
+   "sit": {
+    "card": {
+     "days": 4,
+     "deployed_days": 0,
+     "positive_day_share": 0.0,
+     "max_drawdown": 0.0,
+     "worst_decile": 0.0,
+     "mean_per_deployed_day": 0.0,
+     "positive_deployed_share": 0.0,
+     "compounded": 0.0
+    },
+    "mean_ci90": [
+     0.0,
+     0.0
+    ],
+    "worst_day": 0.0,
+    "passes": false,
+    "why": "the default",
+    "rejected": 0,
+    "kept": 56,
+    "ruin_caught": 0,
+    "wrong_reject": 0,
+    "loss_removed": 0,
+    "gain_missed": 0,
+    "worst_end_kept": -0.9986147131763904,
+    "worst_end_all": -0.9986147131763904,
+    "cost_take": 0.14726841975960672,
+    "cost_sit": 0.14726841975960672
+   },
+   "hold": {
+    "card": {
+     "days": 4,
+     "deployed_days": 4,
+     "positive_day_share": 0.25,
+     "max_drawdown": -0.6776084423633404,
+     "worst_decile": -0.4214094852052675,
+     "mean_per_deployed_day": -0.2261810897292838,
+     "positive_deployed_share": 0.25,
+     "compounded": -0.6776084423633404
+    },
+    "mean_ci90": [
+     -0.3681446700403677,
+     -0.07280617349053399
+    ],
+    "worst_day": -0.4214094852052675,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 0,
+    "kept": 56,
+    "ruin_caught": 0,
+    "wrong_reject": 0,
+    "loss_removed": 0,
+    "gain_missed": 0,
+    "worst_end_kept": -0.9986147131763904,
+    "worst_end_all": -0.9986147131763904,
+    "cost_take": 1.1203485284666714,
+    "cost_sit": 0.14726841975960672
+   },
+   "avoid under 6h": {
+    "card": {
+     "days": 4,
+     "deployed_days": 4,
+     "positive_day_share": 0.0,
+     "max_drawdown": -0.668813385976921,
+     "worst_decile": -0.3476419144517364,
+     "mean_per_deployed_day": -0.23135390449257875,
+     "positive_deployed_share": 0.0,
+     "compounded": -0.668813385976921
+    },
+    "mean_ci90": [
+     -0.34018737366103396,
+     -0.12003558839388939
+    ],
+    "worst_day": -0.3476419144517364,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 5,
+    "kept": 51,
+    "ruin_caught": 2,
+    "wrong_reject": 3,
+    "loss_removed": -1.6136847527417812,
+    "gain_missed": 2.7948743658530537,
+    "worst_end_kept": -0.9986147131763904,
+    "worst_end_all": -0.9986147131763904,
+    "cost_take": 1.0750936947067857,
+    "cost_sit": 0.14726841975960672
+   },
+   "avoid under 12h": {
+    "card": {
+     "days": 4,
+     "deployed_days": 4,
+     "positive_day_share": 0.25,
+     "max_drawdown": -0.2995863184922566,
+     "worst_decile": -0.18070534366331756,
+     "mean_per_deployed_day": -0.08256249644456941,
+     "positive_deployed_share": 0.25,
+     "compounded": -0.2995863184922566
+    },
+    "mean_ci90": [
+     -0.1344751779150056,
+     -0.03064981497413323
+    ],
+    "worst_day": -0.18070534366331756,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 15,
+    "kept": 41,
+    "ruin_caught": 10,
+    "wrong_reject": 3,
+    "loss_removed": -9.047516322537312,
+    "gain_missed": 2.7948743658530537,
+    "worst_end_kept": -0.9219705697122462,
+    "worst_end_all": -0.9986147131763904,
+    "cost_take": 0.6287194705627579,
+    "cost_sit": 0.14726841975960672
+   },
+   "only 72h and older": {
+    "card": {
+     "days": 4,
+     "deployed_days": 4,
+     "positive_day_share": 0.0,
+     "max_drawdown": -0.17967749318429382,
+     "worst_decile": -0.08616107842977443,
+     "mean_per_deployed_day": -0.04755516840176869,
+     "positive_deployed_share": 0.0,
+     "compounded": -0.17967749318429382
+    },
+    "mean_ci90": [
+     -0.06886393840713236,
+     -0.00998589209106645
+    ],
+    "worst_day": -0.08616107842977443,
+    "passes": false,
+    "why": "mean or compounded is not positive",
+    "rejected": 34,
+    "kept": 22,
+    "ruin_caught": 14,
+    "wrong_reject": 7,
+    "loss_removed": -16.642682990489448,
+    "gain_missed": 10.426505730279413,
+    "worst_end_kept": -0.6752344751953956,
+    "worst_end_all": -0.9986147131763904,
+    "cost_take": 0.30751029164788257,
+    "cost_sit": 0.14726841975960672
+   }
+  }
+ ]
+}

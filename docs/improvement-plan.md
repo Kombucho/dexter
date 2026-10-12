@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### 2026-10-12, 201-mint candles
+
+`c3b68c7` is 201 mint files of 1-minute candles. 139 of them have a full 24h path after an in-universe read. The default stays sit in SOL. Detail is in `docs/mint-candle-oos.md`, `docs/coin-exit.md`, and `docs/avoid-age.md`.
+
+The LP arms were already scored on a SOL-quoted 5-minute cache that covers 72 of 73 LP pools. Re-running that selector changes nothing: still SOL on all 123 scored reads. The 1-minute files are in USD, about 120× the read's p0, so they are not a raw join. Pinned so the minute at the read equals p0, the same four days are 1h Bid-Ask −0.01%/day (90% −0.03% to +0.02%), 1h Spot −0.16%/day (90% −0.27% to −0.04%), calm 6h Bid-Ask −0.25%/day (90% −0.48% to −0.03%). Later-day holds are −0.01% at 1h, −1.19% at 6h, −6.36% at 24h. No arm's verdict flips. The earlier red LP book was not a small-sample artefact.
+
+The coin-exit sample was the small one. On the first 46 mints, a 24h hold looked green. On these 139 it is −4.56%/day overall and −22.62%/day on the later 56 (90% −36.81% to −7.28%, drawdown −68%). The 30% stop and the 50% take-profit lose on that later slice too. None is adopted.
+
+An age avoid, using the card's buckets and not fit on this sample, does not beat sitting. Sitting out coins under 12h catches 10 of 15 later-slice ruins and wrongly rejects 3 coins that ended up. The book is still −8.26%/day (90% −13.45% to −3.06%), and the worst coin it still holds ends at −92%. Sitting out everything under 72h leaves a −68% end and a negative mean. Adopted: none.
+
+Still waiting on the data agent: `positions_sol_only_after.jsonl.gz`, and `call:<id>` paths after 00:15 UTC 12 Oct.
+
 ### 2026-10-11, harvest-window fees versus base fee times volume
 
 `3b864b9` on `data-snapshot` is the harvest-window hourly file: 1,800 pools, 725,306 hours, $67.5M of fees, `tvl_usd` null on every row. The capture multiple stays blank. Detail is in `docs/fee-rate.md`.
