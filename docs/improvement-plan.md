@@ -2,6 +2,20 @@
 
 ## Changelog
 
+### 2026-10-12, positions closed after 28 Sep
+
+`b221a6e` is scored. Nothing proposed. Capital stays in SOL. Detail is in `docs/after-cutoff.md`.
+
+The consistent-wallet rule was already locked: 30 closes, 5 distinct days, positive SOL, using only closes before the read, and a position of that wallet still open in the pool. It is open on 227 of 228 scored reads. The 1h Bid-Ask book is then the same as always-on: −0.05%/day on the four days after three earlier days (90% −0.09% to −0.00%, worst day −0.10%) and −0.03%/day on the later three days. The gate does not separate pools, and the mean is negative.
+
+Opens on or after the cutoff, inside a tested hold: 37,917. A 1h close is −0.23%/day on the days after the first three (90% −0.55% to +0.07%, worst day −1.29%) and −0.09%/day on the later 40% of days. Holds of 6–24h and past 24h have positive means and intervals that include a loss. The hold is known at the close, so none of these is a choice at the open.
+
+The 2,066 positions that were open at the cutoff and have since closed average +0.01%. They are the tail the 28 Sep file dropped. They do not make a rule.
+
+The capture multiple stays blank. The forward log runs 2026-10-11 21:00 UTC to 2026-10-12 03:00 UTC, 107 pools, 303 hours. 23 positions sit fully inside a logged pool's hours and 90 overlap part of one. `price` on those rows is the pool price, not SOL per USD, so `dep_sol` cannot be divided into `tvl_usd`.
+
+Call paths are still delayed. The rug-feature file requested earlier is still open.
+
 ### 2026-10-12, net LVR, wide ranges, 10% exit
 
 Nothing proposed. Capital stays in SOL. Detail is in `docs/lp-shape-lvr.md`.
