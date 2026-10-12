@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### 2026-10-12, net LVR, wide ranges, 10% exit
+
+Nothing proposed. Capital stays in SOL. Detail is in `docs/lp-shape-lvr.md`.
+
+The gate was locked first: on the 6 hours before the read, equal-weight ±15%, fees minus the delta-hedge gain over the inventory change, deploy only when that net is above 0. Widths are ±10%, ±15%, ±25%, and twice the prior 6h quadratic variation, clipped to 5–50%. The exits are the first close outside the range, and the first mark under 0.90. The fee-sort contrast uses the median 24h fee/TVL of the earlier calendar days only (27.60%).
+
+226 reads. A trailing net exists on 221. The gate is open on 17.
+
+On the four days after three earlier days, SOL-below hold is −0.00%/day. The same book with net above 0 is +0.010%/day on 7 reads (90% +0.003% to +0.018%, drawdown 0, worst day 0) and clears that window. The later 40% of calendar days is 4 reads on 2 deployed days, so it does not clear. Fee/TVL above the earlier median is +0.01%/day on both slices and the interval includes a loss, or under half the days are positive. It is flat, not a ranking that beats sitting.
+
+Centered equal-weight ranges lose more than SOL-below at one hour. On the four days, ±10% is −0.92%/day (worst day −2.36%), ±15% is −0.54%/day (worst day −1.79%), ±25% is −0.15%/day (interval includes a loss). The volatility-scaled width is +0.15%/day on those four days and the interval includes a loss (worst day −0.21%). On the later three days it is +0.28%/day (90% +0.01% to +0.54%) and the cost versus sitting is inside the noise, with a worst day of −0.16%. Gating the wide books leaves 7 and then 4 reads. Out of range, and down 10%, do not cut the SOL-below tail (that book rarely marks −10% inside an hour) and they make the wide books worse.
+
 ### 2026-10-12, LVR gate and rug screen
 
 Neither changes the default. Capital stays in SOL. Detail is in `docs/lvr-gate.md` and `docs/rug-screen.md`.
