@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### 2026-10-12, full 1-minute candle pull
+
+`89fd2a1` is scored. Nothing proposed. Capital stays in SOL.
+
+The pull is 350 mint files, 891,301 minutes. 235 are Gecko, 115 are the GMGN fallback, and 88 files have no minutes. 160 coins have a full 24h path. On the later 64, a 24h hold is −17.64%/day (90% −30.55% to −4.74%, drawdown −47%, worst day −34.65%). The 30% stop is −13.27%/day and the 50% take-profit is −6.74%/day. Sitting out coins under 12h catches 11 of 16 lows at or under −70% and rejects 3 coins that ended positive. That book is −7.36%/day (90% −11.61% to −3.10%), and the worst coin it keeps ends at −92%. Under 72h the worst end it keeps is −68% and the mean is −4.60%/day. Detail is in `docs/coin-exit.md` and `docs/avoid-age.md`.
+
+The rug file rebuilt on this set is 178 mints. 160 recompute a 24h path. On the later slice, age under 12h catches 4 of 6 ruins and falsely rejects 3 of 17. Clusters and a lock under 25%, as stored, add no later ruin. Filling nulls from the same sweep makes the lock catch 6 of 6 and falsely reject 5 of 17. Mint and freeze still never fire. Detail is in `docs/landed-fields.md`.
+
+The forward TVL refresh is the same four clock hours and the same 23 fully covered positions. The capture multiple stays unjudged at a median of 0.13×.
+
 ### 2026-10-12, sol_usd and the rug fields
 
 `955514b` is scored. Nothing proposed. Capital stays in SOL. Detail is in `docs/landed-fields.md`.

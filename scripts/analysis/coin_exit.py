@@ -243,7 +243,7 @@ def main() -> None:
     n_files = len([n for n in os.listdir(candle_dir) if n.endswith(".json")]) if os.path.isdir(candle_dir) else 0
     text += "\n\nA form is adopted only when the earlier 60% and the later 40% both clear the bar. "
     text += " ".join(f"{m}: {'adopted' if both[m] else 'not adopted'}" for m in both) + ".\n"
-    text += f"Candle files in this directory: {n_files}. Coins with a full 24h path: {len(rows)}. Most-read mints are pulled first, so this is not the universe.\n"
+    text += f"Candle files in this directory: {n_files}. Coins with a full 24h path: {len(rows)}.\n"
     os.makedirs("docs", exist_ok=True)
     open("docs/coin-exit.md", "w").write("# Coin exits on Gecko 1m\n\n" + text + "\n")
     slim = []
