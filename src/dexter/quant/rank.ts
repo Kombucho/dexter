@@ -178,7 +178,7 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
       groups_that_can_rug_alone: oneHand, money_all_trades: d.money_all_trades, big_money_500usd: d.big_money_500usd, chart: d.chart,
       karma_chart: chartNow.get(d.mint)?.chart ?? d.karma_chart ?? null, // Karma's chart read now: levels + touch odds, patterns, the week
       karma_aged: chartNow.get(d.mint)?.aged ?? null, // How it aged: 1h → 30d after launch
-      price_now: (() => { const p = pairNow.get(d.mint) as H | null; return p ? { price_usd: Number(p.priceUsd), vs_read_pct: d.price_usd ? r2((Number(p.priceUsd) / d.price_usd - 1) * 100) : null, mcap_usd: Math.round(Number(p.marketCap ?? 0)), change_pct: p.priceChange, read_minutes_ago: Math.round((Date.now() / 1000 - (d.read_at ?? 0)) / 60) } : null; })(),
+      price_now: (() => { const p = pairNow.get(d.mint) as H | null; return p ? { volume: p.volume ?? null, price_usd: Number(p.priceUsd), vs_read_pct: d.price_usd ? r2((Number(p.priceUsd) / d.price_usd - 1) * 100) : null, mcap_usd: Math.round(Number(p.marketCap ?? 0)), change_pct: p.priceChange, read_minutes_ago: Math.round((Date.now() / 1000 - (d.read_at ?? 0)) / 60) } : null; })(),
       coverage_problems: cov,
     };
     rows.push({ facts, veto, cov });
@@ -303,7 +303,7 @@ export function card(x: H, n: number) {
     ] : []),
     `    holders   Karma ${P.holders?.karma ?? "-"}${x.veto?.length ? ` [${x.veto.join("; ")}]` : ""} · ${P.holders?.phase ?? "?"} · ${P.holders?.control ?? "?"} · accumulation ${sc(P.holders?.accumulation, ["Fake", "Weak", "Mixed", "Real", "Strong"])}`,
     `    narrative ${typeof N === "string" ? N : `meta ${sc(N?.meta, ["Dead", "Stale", "Neutral", "Live", "Hot"])} · tech ${sc(N?.tech, ["Broken", "None", "Claimed", "Working", "Proven"])} · sentiment ${sc(N?.sentiment, ["Hostile", "Negative", "Thin", "Positive", "Strong"])} · Grok ${N?.grok_verdict ?? "?"}`}`,
-    `    thesis    72h ±20%: bull ${pc(S.bull)} · base ${pc(S.base)} · bear ${pc(S.bear)} (prior ${S.prior ? `${Math.round(S.prior.bull * 100)}/${Math.round(S.prior.base * 100)}/${Math.round(S.prior.bear * 100)}` : "30/20/50"}) → ${S.call ?? "?"} · strength ${strengthLabel(S.strength)} · weakest ${S.weakest ?? "?"} · data ${sc(S.data_quality, ["Unusable", "Poor", "Adequate", "Good", "Excellent"])} · +25% before -20% (24h) ${pc(S.up_first)}`,
+    `    thesis    72h ±20%: bull ${pc(S.bull)} · base ${pc(S.base)} · bear ${pc(S.bear)} (prior ${S.prior ? `${Math.round(S.prior.bull * 100)}/${Math.round(S.prior.base * 100)}/${Math.round(S.prior.bear * 100)}` : "30/20/50"}) → ${S.call ?? "?"} · strength ${strengthLabel(S.strength)} · weakest ${S.weakest ?? "?"} · data ${sc(S.data_quality, ["Unusable", "Poor", "Adequate", "Good", "Excellent"])} · +25% before -20% (24h) ${pc(S.up_first)}${P.upside25_model != null ? ` (model ${pc(P.upside25_model)})` : ""}`,
   ];
   return lines.join("\n");
 }

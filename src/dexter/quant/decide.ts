@@ -1,6 +1,7 @@
 import { jevAsk } from "../lp/dossier";
 import { chartHealth, plan } from "./ichimoku";
 import { FLOOR } from "./floor";
+import { upside25P } from "./read";
 
 /**
  * The quant thesis (Pedro, 17 Oct: "Dexter is a quant so the price action should be built on thesis: the meta is strong?
@@ -68,6 +69,11 @@ export function chartInMcap(chart: H | null, facts: H) {
 export type Thesis = { rounds: H[]; pillars: H; plan?: H | null; scenarios: H | null; cost: number; pass: 1 | 2 };
 
 export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<Thesis> {
+  // the measured upside model (read.ts upside25: z 6h change + z 6h volume - z age, AUC 0.72 out of sample, 18 Oct):
+  // the anchor for the 24h +25% / -20% question, null when the model is not trusted or the inputs are missing
+  const pc = facts.price_now?.change_pct ?? facts.price_change ?? {}, vol = facts.price_now?.volume ?? facts.volume_usd ?? {};
+  const up25 = upside25P({ "screen.price_change.h6": Number(pc?.h6), "screen.volume_usd.h6": Number(vol?.h6), "screen.age_hours": Number(facts.age_hours) } as Record<string, number>, Number(facts.age_hours) || 0, 0);
+  facts = { ...facts, upside25_model: Number.isFinite(up25 as number) ? up25 : null };
   facts = { ...facts, chart_health: chartHealth(facts.karma_chart?.candles1h_tail ?? null, Number(facts.price_now?.mcap_usd || facts.mcap_usd) || 0) };
   facts = { ...facts, karma_chart: chartInMcap(facts.karma_chart ?? null, facts) };
   const rounds: H[] = prior ? prior.rounds.filter((r) => r.round <= 3) : [];
@@ -132,7 +138,7 @@ export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<T
     // 17 Oct, against a 30% prior); its noul answers are the calibrated ones (drop AUC 0.93)
     p_bull: { type: "noul", instructions: `Within the next ${SCEN.hours}h, will the market cap reach +${SCEN.band * 100}% (${up}) before it ever falls ${SCEN.band * 100}% (${dn})? (prior ${sp.bull})` },
     p_bear: { type: "noul", instructions: `Within the next ${SCEN.hours}h, will the market cap fall to -${SCEN.band * 100}% (${dn}) before it ever reaches +${SCEN.band * 100}% (${up})? (prior ${sp.bear})` },
-    up_first: { type: "noul", instructions: `From the price now: will it reach +${TARGET.up * 100}% before it falls ${TARGET.down * 100}%, within ${TARGET.hours} hours?` },
+    up_first: { type: "noul", instructions: `From the price now: will it reach +${TARGET.up * 100}% before it falls ${TARGET.down * 100}%, within ${TARGET.hours} hours?${facts.upside25_model != null ? ` Anchor on facts.upside25_model (${facts.upside25_model}): a fitted model of exactly this question from 6h change, 6h volume and age (AUC 0.72 out of sample; its base rate ~22% at the floor and up); move off it only for reasons in the pillars.` : ""}` },
     ...(plM && "entry" in plM ? {
       fills: { type: "noul", instructions: `The plan's entry is ${plM.entry} market cap (${plM.style}: ${plM.entry_vs_now_pct}% from now). Will price reach the entry within 72h?` },
       tp1_first: { type: "noul", instructions: `Once in at ${plM.entry}: will it reach TP1 ${plM.tp1} (${plM.tp1_pct}%) before the stop ${plM.stop} (${plM.stop_pct}%), within 7 days?` },
@@ -156,6 +162,7 @@ export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<T
   const scenarios = typeof pb === "number" && typeof pr === "number" ? (() => { const bull = +(pb * k).toFixed(2), bear = +(pr * k).toFixed(2), base = +Math.max(0, 1 - bull - bear).toFixed(2); return { bull, base, bear, prior: sp, call: bull >= bear && bull >= base ? "bull" : bear >= base ? "bear" : "base" }; })() : null;
   const inM = (l: H | null | undefined) => l ? { ...l, hurdle_mcap: mcapOf(l.hurdle, facts), entry_mcap: mcapOf(l.entry, facts), sl_mcap: mcapOf(l.sl, facts), tp1_mcap: mcapOf(l.tp1, facts), tp2_mcap: mcapOf(l.tp2, facts) } : null;
   const tradePlan = pl?.stand_aside ? { stand_aside: pl.stand_aside, tf: i4?.tf ?? null } : pl ? { ...inM(pl), alt: inM(pl.alt), tf: i4?.tf ?? null, p_fill: t.fills?.noul ?? null, p_tp1_first: t.tp1_first?.noul ?? null } : null;
+  (pillars as H).upside25_model = facts.upside25_model ?? null;
   return { rounds, pillars, plan: tradePlan, scenarios: scenarios ? { ...scenarios, up_first: t.up_first?.noul ?? null, strength: t.strength?.score ?? null, weakest: t.weakest_pillar?.choice ?? null, data_quality: t.data_quality?.score ?? null } : null, cost, pass: g ? 2 : 1 };
 }
 

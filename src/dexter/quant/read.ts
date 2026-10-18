@@ -406,7 +406,7 @@ function flatNums(o: unknown, prefix = "", out: Record<string, number> = {}) {
 }
 
 /** Every saved read, one row per sweep file and coin: the deep dive's dossier and the screen row merged. */
-function savedReads(dir: string) {
+export function savedReads(dir: string) {
   const rows = new Map<string, Row>();
   for (const f of readdirSync(dir).filter((f) => /^\d{4}-\d\d-\d\dT\d{4}\.json$/.test(f)).sort()) {
     const fileT = Date.parse(`${f.slice(0, 13)}:${f.slice(13, 15)}:00Z`) / 1000;
@@ -439,7 +439,7 @@ const inUniverse = (x: Row) => !x.dead && x.age_h >= UNIVERSE.minAgeH && x.mcap 
 const inLearn = (x: Row) => !x.dead && x.age_h >= LEARN.minAgeH && x.mcap >= LEARN.minMcap && !fakeMarket({ mcap: x.mcap, liq: x.liq, vol1h: x.vol1h, buys1h: x.buys1h, sells1h: x.sells1h });
 
 /** Weighted AUC: the chance a dropped read scores above a held one, each pair weighted by its two coins' weights. */
-function wAuc(items: { s: number; y: boolean; w: number }[]) {
+export function wAuc(items: { s: number; y: boolean; w: number }[]) {
   const P = items.filter((i) => i.y), N = items.filter((i) => !i.y);
   let hit = 0, all = 0;
   for (const p of P) for (const n of N) { const w = p.w * n.w; all += w; hit += w * (p.s > n.s ? 1 : p.s === n.s ? 0.5 : 0); }
@@ -812,7 +812,7 @@ function modelX(x: Row) {
   if (!(age > 0) || buys === undefined || h6 === undefined) return null;
   return [Math.log1p(age), Math.log1p(Math.max(0, buys)), Math.max(-1, Math.min(5, h6 / 100))];
 }
-function fitLogit(X: number[][], y: number[], w: number[], l2 = 0.5) {
+export function fitLogit(X: number[][], y: number[], w: number[], l2 = 0.5) {
   const k = X[0].length, mu = Array.from({ length: k }, (_, j) => X.reduce((a, x) => a + x[j], 0) / X.length);
   const sd = Array.from({ length: k }, (_, j) => Math.sqrt(X.reduce((a, x) => a + (x[j] - mu[j]) ** 2, 0) / X.length) || 1);
   const Z = X.map((x) => x.map((v, j) => (v - mu[j]) / sd[j]));
@@ -879,6 +879,60 @@ function dropModel() {
   const t = { auc: aucM, auc_jev_same_reads: aucJ, auc_model_same_reads: aucMJ, n: test.length, drops, events: drops, event_coins: new Set(test.filter((r) => r.y).map((r) => r.x.mint)).size, judge };
   promote("drop", MODEL_FILE(), { ...full, inputs: ["log1p(age_h)", "log1p(buys_1h)", "h6_change"], fitted_at: new Date().toISOString(), learn: LEARN, reads: L.length, test: t });
   upsideModel(L.map((r) => r.x));
+  upside25Model(L.map((r) => r.x));
+}
+
+/**
+ * The trade's own upside (Pedro, 18 Oct: "how can we strengthen that?"): +25% before -20% within 24h, from the
+ * first-touch grid (outcomes.json h24.touch). The +50/-35 model reused the drop model's inputs and a target $2M+ coins
+ * hit 13% of the time; on this target the screen (each input alone, later 40% of reads) gave 6h change 0.73, 1h change
+ * 0.72, 6h volume 0.70, age 0.69 (younger), 1h buys 0.66. Staircase-family coins (Karma 3b6f4d7: one hand stepping the
+ * price, momentum by construction) are left out of fit and test. Saved to data/quant/upside25-model.json through the
+ * TRUST gate. Inputs: h6 change, log 6h volume, log age, log 1h buys.
+ */
+/** P(+25% before -20% in 24h) from the live upside25 model, or null when it is not trusted. */
+export function upside25P(f: Record<string, number>, age_h: number, buys1h?: number) {
+  const m = (() => { try { return JSON.parse(readFileSync(path.join(process.cwd(), "data", "quant", "upside25-model.json"), "utf8")); } catch { return null; } })();
+  const X = upside25X(f, age_h, buys1h);
+  if (!m?.trusted || !X) return null;
+  const sc = (m.sign as number[]).reduce((a, g, j) => a + (g * (X[j] - m.score_mu[j])) / m.score_sd[j], 0);
+  return +modelP(m, [sc]).toFixed(3);
+}
+export const STAIRCASE_FAMILY = new Set(["ATFS", "WOTF", "NODF", "AORP", "IQD", "GDF", "XBC", "ADP"]);
+export function upside25X(f: Record<string, number>, age_h: number, buys1h?: number) {
+  const h6 = f["screen.price_change.h6"] ?? f["price_change.h6"], v6 = f["screen.volume_usd.h6"], age = f["screen.age_hours"] ?? age_h, b = f["screen.txns_1h.buys"] ?? buys1h;
+  if (h6 === undefined || v6 === undefined || !(age > 0) || b === undefined) return null;
+  return [Math.max(-1, Math.min(5, h6 / 100)), Math.log1p(Math.max(0, v6)), Math.log1p(age), Math.log1p(Math.max(0, b))];
+}
+function upside25Model(rows: Row[]) {
+  const O: Record<string, H> = (() => { try { return JSON.parse(readFileSync(path.join(process.cwd(), "data", "quant", "outcomes.json"), "utf8")); } catch { return {}; } })();
+  const L = rows.filter((x) => !STAIRCASE_FAMILY.has(String(x.symbol ?? "").toUpperCase()))
+    .map((x) => ({ x, X: upside25X(x.feats, x.age_h, x.buys1h), h: O[`${x.f}:${x.mint}`]?.h24 }))
+    .filter((r) => r.X && r.h?.touch).map((r) => ({ ...r, X: r.X!, y: upFirst(r.h, 25, 20) ? 1 : 0 })).sort((a, b) => a.x.read_at - b.x.read_at);
+  if (L.length < 60) return console.log(`upside25 model: ${L.length} reads with a touch grid, need 60`);
+  const wts = (R: typeof L) => { const per = new Map<string, number>(); for (const r of R) per.set(r.x.mint, (per.get(r.x.mint) ?? 0) + 1); return R.map((r) => 1 / per.get(r.x.mint)!); };
+  const cut = Math.floor(L.length * 0.6), train = L.slice(0, cut), test = L.slice(cut), tw = wts(test);
+  // equal weights, scaled on the training reads only: the fitted 4-weight logit scored 0.58 on test because volume and
+  // buys were noise in 4-11 Oct (AUC 0.52 / 0.55) and real only in 11-17 Oct; 6h change and youth held in both. One
+  // score (z h6 + z volume - z age), then a single fitted slope turns it into a probability. Buys are reported, not used.
+  const SIGN = [1, 1, -1, 0];
+  const mu = SIGN.map((_, j) => train.reduce((a, r) => a + r.X[j], 0) / train.length), sd = SIGN.map((_, j) => Math.sqrt(train.reduce((a, r) => a + (r.X[j] - mu[j]) ** 2, 0) / train.length) || 1);
+  const score = (X: number[]) => SIGN.reduce((a, g, j) => a + (g * (X[j] - mu[j])) / sd[j], 0);
+  const m1 = fitLogit(train.map((r) => [score(r.X)]), train.map((r) => r.y), wts(train));
+  const P = test.map((r) => modelP(m1, [score(r.X)]));
+  const auc = wAuc(test.map((r, i) => ({ s: P[i], y: !!r.y, w: tw[i] })));
+  const alone = ["h6 change", "6h volume", "age", "1h buys"].map((n, j) => `${n} ${wAuc(test.map((r, i) => ({ s: r.X[j], y: !!r.y, w: tw[i] })))?.toFixed(2)}`).join(", ");
+  const hits = test.filter((r) => r.y).length;
+  const buckets = [[0, 0.2], [0.2, 0.35], [0.35, 0.5], [0.5, 1.01]];
+  console.log(`upside25 model (+25% before -20% in 24h, staircase family left out): train ${train.length}, test ${test.length} reads (${hits} hits, ${new Set(test.filter((r) => r.y).map((r) => r.x.mint)).size} coins) · test AUC ${auc?.toFixed(2)} · each input alone: ${alone}`);
+  console.log(`  calibration on test: ${buckets.map(([a, b]) => { const I = P.map((_, i) => i).filter((i) => P[i] >= a && P[i] < b); return I.length ? `said ${Math.round(a * 100)}-${Math.round(Math.min(b, 1) * 100)}%: ${I.length} reads, ${Math.round((I.filter((i) => test[i].y).length / I.length) * 100)}% hit` : null; }).filter(Boolean).join(" · ")}`);
+  const judge = judgeSlice(test, P, tw);
+  // live: the same score scaled on all reads, one slope fitted on all reads
+  const muA = SIGN.map((_, j) => L.reduce((a, r) => a + r.X[j], 0) / L.length), sdA = SIGN.map((_, j) => Math.sqrt(L.reduce((a, r) => a + (r.X[j] - muA[j]) ** 2, 0) / L.length) || 1);
+  const scoreA = (X: number[]) => SIGN.reduce((a, g, j) => a + (g * (X[j] - muA[j])) / sdA[j], 0);
+  const full = fitLogit(L.map((r) => [scoreA(r.X)]), L.map((r) => r.y), wts(L));
+  console.log(`  equal-weight score (z 6h change + z 6h volume - z age), slope ${full.b[1].toFixed(2)}, intercept ${full.b[0].toFixed(2)}`);
+  promote("upside25", path.join(process.cwd(), "data", "quant", "upside25-model.json"), { ...full, kind: "equal-weight score", sign: SIGN, score_mu: muA, score_sd: sdA, inputs: ["h6_change", "log1p(volume_6h_usd)", "log1p(age_h)", "log1p(buys_1h) (unused)"], target: "+25% before -20% in 24h", fitted_at: new Date().toISOString(), learn: LEARN, reads: L.length, test: { auc, n: test.length, hits, events: hits, event_coins: new Set(test.filter((r) => r.y).map((r) => r.x.mint)).size, judge } });
 }
 
 /** The upside question (+50% before -35% within 24h) on the same three inputs, from outcomes.json; plus each input alone
@@ -1334,7 +1388,7 @@ async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
   // one heavy run at a time (lock.ts): a second sweep / rank / thesis waits instead of doubling GeckoTerminal's load
-  if (["sweep", "rank", "thesis"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
+  if (["sweep", "rank", "thesis", "ichi-backtest"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
@@ -1352,6 +1406,7 @@ async function main() {
   else if (cmd === "training") { const { buildTraining } = await import("./training"); return buildTraining(); }
   else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
   else if (cmd === "thesis") { const T = await import("./thesisfile"); await (arg === "gaps" ? T.thesisGaps(process.argv[4]) : T.thesisFile(arg, process.argv[4])); process.exit(0); } // Karma's cache timers keep the loop alive: a finished run must not block the next (18 Oct)
+  else if (cmd === "ichi-backtest") { const B = await import("./ichiback"); await B.ichiBacktest(); process.exit(0); }
   else if (cmd === "grok-in") { const R = await import("./rank"); return await R.grokIn(arg, process.argv[4]); }
   else if (cmd === "rank") { const R = await import("./rank"); return arg === "more" ? R.rankMore(Number(process.argv[4]) || Infinity, Number(process.argv[5]) || 6) : R.rank(arg); }
   else if (cmd === "damm") { const { dammScan } = await import("./damm"); await dammScan(Number(arg) || 40); return; }

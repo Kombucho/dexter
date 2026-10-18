@@ -1,0 +1,114 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { ichimoku, plan, type Bar } from "./ichimoku";
+import { MIN_TRADE_MCAP } from "./floor";
+import { savedReads } from "./read";
+
+/**
+ * Does the Ichimoku plan make money? (Pedro, 18 Oct: "No ichimoku backtesting?") Walk-forward over every coin Dexter
+ * read at the floor and up: 4h candles of its pool (Karma's fetch, ~50 days), one decision a day per coin, Ichimoku and the
+ * plan from the bars up to that moment only (no look-ahead). Supports / resistances: the Ichimoku lines plus 5-bar swing
+ * pivots of the last 60 bars (Karma's levels did not exist back then).
+ *   fill    pullback / cloud floor: a limit, filled when a later low reaches it (or at once if price is already there);
+ *           reclaim / breakout: a stop, filled when a later high reaches it; window 18 bars (72h)
+ *   result  from the fill bar, 42 bars (7 days): stop first = -1R (both in one bar = the stop), TP1 first = +R,
+ *           neither = marked to the 7-day close; minus costs (2% round trip, in R)
+ *   blind   the same moment, enter at the close with the same stop and TP1 distances: what the Ichimoku entry adds
+ * Chart pillar only (no holders, narrative, market gate) and the coins are ones Dexter chose to read: read it as that.
+ *   npm run quant -- ichi-backtest
+ */
+type H = Record<string, any>;
+const DIR = () => path.join(process.cwd(), "data", "quant");
+const COST = 0.02;
+const FILL = 18, HOLD = 42, STEP = 6;
+
+function pivots(b: Bar[], end: number) {
+  const lo: number[] = [], hi: number[] = [];
+  for (let i = Math.max(2, end - 60); i <= end - 2; i++) {
+    if (b[i].l <= Math.min(b[i - 1].l, b[i - 2].l, b[i + 1].l, b[i + 2].l)) lo.push(b[i].l);
+    if (b[i].h >= Math.max(b[i - 1].h, b[i - 2].h, b[i + 1].h, b[i + 2].h)) hi.push(b[i].h);
+  }
+  return { lo, hi };
+}
+
+function trade(b: Bar[], t: number, entry: number, sl: number, tp: number, kind: "limit" | "stop" | "now") {
+  let j = -1;
+  if (kind === "now") j = t;
+  else for (let k = t + 1; k <= Math.min(b.length - 1, t + FILL); k++) if (kind === "limit" ? b[k].l <= entry : b[k].h >= entry) { j = k; break; }
+  if (j < 0) return null;
+  const risk = entry - sl;
+  if (!(risk > 0)) return null;
+  const cost = (COST * entry) / risk;
+  const end = Math.min(b.length - 1, j + HOLD);
+  if (end - j < HOLD / 2) return undefined; // not enough future to judge
+  for (let k = kind === "now" ? j + 1 : j; k <= end; k++) {
+    if (b[k].l <= sl) return -1 - cost;
+    if (b[k].h >= tp) return (tp - entry) / risk - cost;
+  }
+  return (b[end].c - entry) / risk - cost;
+}
+
+export async function ichiBacktest() {
+  const reads = savedReads(DIR());
+  const mints = [...new Set([...reads.values()].filter((x) => x.mcap >= MIN_TRADE_MCAP).map((x) => x.mint))];
+  const cdir = path.join(DIR(), "candles4h");
+  mkdirSync(cdir, { recursive: true });
+  const [{ fetchChartCandles }, { serverCache }] = await Promise.all([import("../../karma/quant/chart-read-engine"), import("../../karma/registry")]);
+  console.log(`ichi-backtest: ${mints.length} coins read at $${MIN_TRADE_MCAP / 1e6}M+; 4h candles (cached in data/quant/candles4h)`);
+  const rows: H[] = [];
+  let got = 0;
+  for (const [n, mint] of mints.entries()) {
+    const f = path.join(cdir, `${mint}.json`);
+    let bars: Bar[] | null = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+    if (!bars) {
+      const c = await Promise.race([fetchChartCandles("solana", mint, serverCache).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 90_000))]);
+      bars = (c?.candles4h ?? []).map((x) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c }));
+      if (bars.length) writeFileSync(f, JSON.stringify(bars));
+    }
+    if (!bars || bars.length < 60 + HOLD) continue;
+    got++;
+    for (let t = 60; t < bars.length - HOLD / 2; t += STEP) {
+      const hist = bars.slice(0, t + 1), px = bars[t].c;
+      const i4 = ichimoku(hist, "4h");
+      if (!i4.usable) continue;
+      const pv = pivots(bars, t);
+      const pl = plan(px, i4, pv.lo.filter((x) => x < px), pv.hi.filter((x) => x > px));
+      if (!pl) continue;
+      const row: H = { mint, t: bars[t].t, score: i4.score, position: i4.position, style: pl.stand_aside ? "stand aside" : (pl as H).style };
+      if (pl.stand_aside) {
+        // what a blind entry would have done where the plan said stand aside: a 10% stop, a 15% target
+        row.blind = trade(bars, t, px, px * 0.9, px * 1.15, "now");
+      } else {
+        const p = pl as H;
+        const kind = p.entry >= px ? (p.style === "pullback" || p.style === "cloud floor" || p.style === "deeper pullback" ? "now" : "stop") : "limit";
+        row.r = trade(bars, t, p.entry, p.sl, p.tp1, kind);
+        row.filled = row.r !== null;
+        // the blind twin: enter now with the plan's stop and TP1 distances
+        row.blind = trade(bars, t, px, px * (1 + p.sl_pct / 100), px * (1 + p.tp1_pct / 100), "now");
+        row.rr1 = p.rr1;
+      }
+      rows.push(row);
+    }
+    if ((n + 1) % 20 === 0) console.log(`  ${n + 1}/${mints.length} coins, ${rows.length} decisions`);
+  }
+  // the report
+  const done = rows.filter((r) => r.r !== undefined && r.blind !== undefined);
+  const stat = (L: H[]) => {
+    const tr = L.filter((r) => typeof r.r === "number");
+    const bl = L.filter((r) => typeof r.blind === "number");
+    const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+    return { decisions: L.length, filled: tr.length, fill_rate: L.length ? +(tr.length / L.filter((r) => r.style !== "stand aside").length || 0).toFixed(2) : null, tp1_first: tr.length ? +(tr.filter((r) => r.r > 0).length / tr.length).toFixed(2) : null, avg_r: tr.length ? +mean(tr.map((r) => r.r)).toFixed(2) : null, blind_avg_r: bl.length ? +mean(bl.map((r) => r.blind)).toFixed(2) : null };
+  };
+  const by = (k: string) => Object.fromEntries([...new Set(done.map((r) => r[k]))].sort().map((v) => [v, stat(done.filter((r) => r[k] === v))]));
+  const bucket = (s: number) => (s >= 3 ? "+3..+5 bullish" : s <= -3 ? "-5..-3 bearish" : "-2..+2 mixed");
+  done.forEach((r) => (r.bucket = bucket(r.score)));
+  const report = { at: new Date().toISOString(), coins: got, decisions: done.length, all: stat(done.filter((r) => r.style !== "stand aside")), by_style: by("style"), by_score: by("bucket"), by_position: by("position") };
+  writeFileSync(path.join(DIR(), "ichi-backtest.json"), JSON.stringify({ report, rows: done }, null, 1));
+  const line = (k: string, s: H) => console.log(`  ${k.padEnd(22)} ${String(s.decisions).padStart(5)} decisions · filled ${s.filled} (${s.fill_rate ?? "-"}) · TP1 first ${s.tp1_first ?? "-"} · avg ${s.avg_r ?? "-"}R per trade · blind same-bracket entry ${s.blind_avg_r ?? "-"}R`);
+  console.log(`\nICHIMOKU BACKTEST · ${got} coins · ${done.length} decisions · 4h, one a day per coin, 72h to fill, 7d to resolve, 2% costs`);
+  line("all plans", report.all);
+  console.log(" by style:"); for (const [k, s] of Object.entries(report.by_style)) line(k, s as H);
+  console.log(" by 4h score:"); for (const [k, s] of Object.entries(report.by_score)) line(k, s as H);
+  console.log(" by cloud position:"); for (const [k, s] of Object.entries(report.by_position)) line(k, s as H);
+  console.log(`saved data/quant/ichi-backtest.json`);
+}
