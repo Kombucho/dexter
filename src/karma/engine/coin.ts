@@ -1061,7 +1061,7 @@ export async function scanCoin(
     .catch(() => null);
   const freshP = readFreshFlow(rpc, cache, mint, { pools: meta.pools.map((p) => p.address).filter((a) => a !== curve), curve, supplyRaw, excludedFunders }).catch(() => null);
   // Database only (no RPC): the wallets this book shares with other coins we've scanned.
-  const siblingP = readSiblingOverlap(mint, topInput, { creator: scan.creator, checkedAt: now }).catch(() => null);
+  const siblingP = readSiblingOverlap(mint, topInput, { creator: scan.creator, checkedAt: now, launchedAt: createdSec }).catch(() => null);
 
   const clustersP = resolveHolderClusters(
     rpc,

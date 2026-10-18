@@ -52,6 +52,21 @@ const LINK_MIN_PCT = 1.5;
 /** ...or core wallets spread across siblings add up to >= 3 wallets and >= 3% here. */
 const SPREAD_MIN_WALLETS = 3;
 const SPREAD_MIN_PCT = 3;
+/**
+ * A rotation: one sibling shares 5+ core wallets whose bags here sit within 2× of each other. Size-blind on purpose:
+ * the fake-currency staircase family (AORP, IQD, WOTF, 18 Oct) rotates the same 7-11 wallets at ~0.1% each, 1% in all,
+ * under every pct bar above, while each coin had a fresh one-launch dev. Narrative traders share wallets too, but
+ * not at one bag size. Linked on one sibling, cabal when the same rotation reaches two.
+ */
+const ROTATION_MIN_WALLETS = 5;
+const ROTATION_MAX_SPREAD = 2;
+/**
+ * Past this age a coin's top book is exchanges and custody: Binance's and Coinbase's hot wallets hold 5-15% of BONK, WIF,
+ * TRUMP, POPCAT and read as a 7-wallet "cabal" between each (18 Oct, once the table held the whole corpus), and the
+ * throughput gate can't tell them apart from the rotation bots, which are busy wallets too. Every cabal under it was
+ * under 60 days old. An old coin gets no sibling read, and an old sibling is no evidence.
+ */
+const CUSTODY_AGE_DAYS = 180;
 /** Siblings returned, strongest first. */
 const MAX_SIBLINGS = 12;
 /** Holder kinds that are never people: pools, lockers, the bonding curve. */
@@ -137,6 +152,8 @@ export interface SiblingOverlapOpts {
   checkedAt?: number;
   /** Force a path. Default "auto": the table when it exists, else jsonb. */
   source?: "auto" | "table" | "jsonb";
+  /** The coin's launch (unix seconds): past CUSTODY_AGE_DAYS there's no read. */
+  launchedAt?: number | null;
   /** Extra addresses never to count (added to seed/cex_funders.json + INFRA_OWNERS). */
   exclude?: Set<string>;
 }
@@ -292,6 +309,8 @@ export async function readSiblingOverlap(mint: string, holders: SiblingHolderInp
     const exclude = excludedFunders();
     const creator = opts.creator && SOL_ADDRESS.test(opts.creator) ? opts.creator : null;
     const checkedAt = opts.checkedAt ?? Math.floor(Date.now() / 1000);
+    const oldBefore = checkedAt - CUSTODY_AGE_DAYS * 86400;
+    if (opts.launchedAt != null && opts.launchedAt < oldBefore) return null;
 
     const here = new Map<string, SiblingHolderInput>();
     for (const h of [...holders].sort((a, b) => b.pct_supply - a.pct_supply)) {
@@ -333,6 +352,7 @@ export async function readSiblingOverlap(mint: string, holders: SiblingHolderInp
     const siblings: SiblingCoin[] = [];
     for (const [sib, hs] of byMint) {
       const meta = metaBy.get(sib);
+      if (meta?.launched_at != null && meta.launched_at < oldBefore) continue;
       const ws: SiblingWallet[] = [];
       const births: number[] = [];
       for (const h of hs) {
@@ -376,8 +396,13 @@ export async function readSiblingOverlap(mint: string, holders: SiblingHolderInp
       s.core_pct_here >= CABAL_MIN_PCT &&
       (s.cohort >= COHORT_MIN || (s.core >= HEAVY_MIN_WALLETS && s.core_pct_here >= HEAVY_MIN_PCT) || s.same_creator);
     const isLinked = (s: SiblingCoin) => (s.core >= LINK_MIN_WALLETS && s.core_pct_here >= LINK_MIN_PCT) || s.same_creator;
-    const cabal = siblings.filter(isCabal);
-    const linked = siblings.filter(isLinked);
+    const isRotation = (s: SiblingCoin) => {
+      const bags = s.wallets.filter((w) => w.role === "core").map((w) => w.pct_here);
+      return bags.length >= ROTATION_MIN_WALLETS && Math.max(...bags) <= ROTATION_MAX_SPREAD * Math.min(...bags);
+    };
+    const rotations = siblings.filter(isRotation);
+    const cabal = siblings.filter((s) => isCabal(s) || (rotations.length >= 2 && isRotation(s)));
+    const linked = siblings.filter((s) => isLinked(s) || isRotation(s));
     const verdict: SiblingOverlap["verdict"] =
       cabal.length > 0 ? "cabal" : linked.length > 0 || (coreWallets >= SPREAD_MIN_WALLETS && corePctHere >= SPREAD_MIN_PCT) ? "linked" : "none";
 
@@ -386,7 +411,8 @@ export async function readSiblingOverlap(mint: string, holders: SiblingHolderInp
       if (s.core > 0)
         signals.push(
           `${s.core} top holder${s.core === 1 ? "" : "s"} holding ${s.core_pct_here.toFixed(1)}% here also hold ${s.core_pct_there.toFixed(1)}% of ${tag(s)}` +
-            (s.cohort >= COHORT_MIN ? `, ${s.cohort} of them born within ${COHORT_WINDOW_DAYS} days of each other` : ""),
+            (s.cohort >= COHORT_MIN ? `, ${s.cohort} of them born within ${COHORT_WINDOW_DAYS} days of each other` : "") +
+            (isRotation(s) ? `, all at one bag size: the same wallet set rotated through both coins` : ""),
         );
       if (s.same_creator) signals.push(`Same deployer as ${tag(s)}`);
     }
@@ -415,7 +441,7 @@ export async function readSiblingOverlap(mint: string, holders: SiblingHolderInp
 
 /**
  * Write a scan's top holders into coin_holders (replacing the mint's previous rows). Call AFTER
- * putStoredScan: rows reference coin_scans(mint) so the 30-day trim cascades to them. Returns rows
+ * putStoredScan (which calls it for every stored scan): rows reference coin_scans(mint) so the 30-day trim cascades to them. Returns rows
  * written; 0 when the DB is off, the table doesn't exist yet, or anything fails. Never throws.
  */
 export async function recordHolders(mint: string, holders: SiblingHolderInput[], opts: { checkedAt?: number } = {}): Promise<number> {

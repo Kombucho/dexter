@@ -43,7 +43,16 @@ export async function putStoredScan<T>(mint: string, scan: T, eligible: boolean)
   const c = db();
   if (!c) return;
   try {
-    await c.from("coin_scans").upsert({ mint, scan, eligible, updated_at: new Date().toISOString() }, { onConflict: "mint" });
+    const { error } = await c.from("coin_scans").upsert({ mint, scan, eligible, updated_at: new Date().toISOString() }, { onConflict: "mint" });
+    // Every stored scan feeds the sibling-overlap table, whoever stores it: the callers each used to do it, and
+    // Dexter's feed and the scripts didn't, so from 15 Oct only 29 of 479 coins were on it and the cross-coin read
+    // matched against almost nothing (a fake-currency family sharing 11 wallets read "none"). Imported lazily: the
+    // lens imports this module.
+    const s = scan as { holders?: { wallet: string; pct_supply: number }[]; checked_at?: number };
+    if (!error && eligible && s.holders?.length) {
+      const { recordHolders } = await import("./sources/sibling-overlap");
+      await recordHolders(mint, s.holders, { checkedAt: s.checked_at });
+    }
   } catch {
     // a failed write just means the next visitor re-scans — never surface it
   }
