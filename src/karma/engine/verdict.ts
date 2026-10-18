@@ -1,5 +1,6 @@
 import { entryCohort } from "../sources/holder-entry";
 import { SCORING } from "../scoring.config";
+import { projectBagText, teamBag as teamBagOf } from "../sources/project-wallets";
 import { isFarmFanout, type CoinHolder, type CoinScan, type EvmMarket } from "./coin";
 
 /**
@@ -48,6 +49,10 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
   const ff = scan.fresh_flow ?? null;
   const sib = scan.sibling_overlap ?? null;
   const lensRed = ecoRed || rewardRed || ms?.severity === "danger" || ff?.severity === "alert" || sib?.verdict === "cabal";
+  // The project's own bag (documented treasury/team/vesting, or a Safe multisig): an overhang the team can sell, a
+  // caution of its own, never a cabal.
+  const projectBag = teamBagOf(scan.project_wallets ?? []).reduce((a, p) => a + p.pct_supply, 0);
+  const teamBag = projectBag >= 5;
   const lensAmber = ecoAmber || ms?.severity === "caution" || ff?.severity === "warn" || sib?.verdict === "linked";
 
   // Proportional: linked wallets make a coin COORDINATED only when they hold a material share of it. A small linked
@@ -61,13 +66,14 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
       ? "danger"
       : (linked && material) || farm || (serialLauncher && !old) || insiders || lensRed
         ? "coordinated"
-        : linked || (serialLauncher && old) || lensAmber || freshWave || ts?.severity === "caution" || badKols.length || devBag || crowdFake || s.top10_pct > 60 || s.pct_fresh > 10
+        : linked || (serialLauncher && old) || lensAmber || teamBag || freshWave || ts?.severity === "caution" || badKols.length || devBag || crowdFake || s.top10_pct > 60 || s.pct_fresh > 10
           ? "caution"
           : "clean";
 
   return {
     verdict, kols, badKols, bundles, farm, dev, serialLauncher, devBag, clusters, ts, hs, clusterPct, connectedPct,
     crowdFake, en, cohort, snipersHold, insiders, freshWave, hb, ecoRed, rewardRed, ecoAmber, ms, lpPull, ff, sib, lensRed, lensAmber,
+    projectBag, teamBag,
   };
 }
 
@@ -104,6 +110,7 @@ export function solanaChips(scan: CoinScan, s: Summary, v: ReturnType<typeof sol
   if (badKols.length) chips.push({ text: `${badKols.length} graded larper${badKols.length > 1 ? "s" : ""} · ${s.pct_bad_kol.toFixed(1)}%`, bad: true });
   if (crowdFake) chips.push({ text: `crowd ~${Math.round(hs!.manufactured_pct * 100)}% manufactured`, bad: true });
   // Every caution the verdict reads gets a line: these two used to set it silently (PRIORS, AI on Robinhood).
+  if (v.teamBag) chips.push({ text: projectBagText(scan.project_wallets ?? [])!, bad: false });
   if (ms?.severity === "caution") chips.push({ text: ms.signals.find((x) => x.severity === "caution")?.text ?? "market structure", bad: false });
   if (s.pct_fresh > 10) chips.push({ text: `fresh wallets (<7d old) hold ${s.pct_fresh.toFixed(1)}%`, bad: false });
   if (s.top10_pct > 60) chips.push({ text: `top 10 hold ${s.top10_pct.toFixed(0)}%`, bad: false });

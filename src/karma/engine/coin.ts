@@ -6,7 +6,8 @@ import { getTokenMeta } from "../sources/dexscreener";
 import { pumpFunCandles, pumpFunCoin, pumpFunCurveAddress, pumpFunDevStats, pumpFunEvmCoin } from "../sources/pumpfun";
 import { findEvmChain, findEvmCoin, type EvmCoinRecord, type EvmCoinSource } from "../sources/evm-lookup";
 import { blockscoutHolders, evmBalanceOf, evmChain, evmChains, evmTotalSupply, evmWallet, reconstructHolders, type EvmHolderBook } from "../sources/evm";
-import { evmCoinHolders, evmContractCreation, evmContracts, evmHolderClusters, evmWalletBirths, readEvmHolderEntries } from "../sources/evm-entry";
+import { evmCoinHolders, evmContractCreation, evmContracts, evmHolderClusters, evmSafes, evmWalletBirths, readEvmHolderEntries } from "../sources/evm-entry";
+import { matchProjectWallets, projectBagText, readProjectDocs, withoutProjectWallets, type ProjectDocs, type ProjectWallet } from "../sources/project-wallets";
 import { tokenSafety, type TokenSafety } from "../sources/token-safety";
 import { resolveHolderClusters, type HolderCluster } from "../sources/holder-clusters";
 import { entryCohort, readHolderEntries, type EntryRead } from "../sources/holder-entry";
@@ -251,6 +252,10 @@ export interface CoinScan {
   fresh_flow?: FreshFlow | null;
   /** The same wallets across other coins we've scanned: a cabal rotating one wallet set. */
   sibling_overlap?: SiblingOverlap | null;
+  /** Top holders that are the project's own: published in its docs (treasury, team, vesting, its contracts) or a Safe multisig. */
+  project_wallets?: ProjectWallet[];
+  /** What the project's linked site and docs were read for: the pages, and what they say about buybacks, burns and locks. */
+  project_docs?: Pick<ProjectDocs, "site" | "pages" | "mentions"> | null;
   summary: {
     top_n: number;
     /** Supply percentages over the analyzed top holders. */
@@ -781,6 +786,8 @@ export async function scanEvmCoin(mint: string, cfg: ScoringConfig, now: number,
   // Solana drops any owner that isn't a plain wallet, and concentration is over wallets only. Then each top
   // wallet's entry: when, from whom, bought or routed in (sources/evm-entry.ts).
   if (book?.holders.length) {
+    // The project's site and docs, read while the holder lenses run (a slow site costs up to ~12s on its own).
+    const docsP = readProjectDocs(chain.dex ?? chain.key, mint, cache).catch(() => null);
     const head = book.holders.slice(0, 50);
     const contracts = await evmContracts(chain, head.map((h) => h.address), cache).catch(() => new Set<string>());
     scan.holders = evmCoinHolders(head, contracts);
@@ -802,7 +809,16 @@ export async function scanEvmCoin(mint: string, cfg: ScoringConfig, now: number,
       // Fresh as on Solana: under a week old now (pct_fresh). Born-to-buy at entry is the entry lens's, not this.
       if (h.kind === "wallet" && b.first_t != null && now - b.first_t < cfg.coin.freshWalletSeconds) h.kind = "fresh";
     }
-    scan.holder_clusters = evmHolderClusters(topWallets, births);
+    // The project's own wallets (its docs' published addresses, Safe multisigs) are the team's bag, not a cabal: WTH's
+    // purse funded its control Safe (16.4%) and one wallet and read COORDINATED.
+    const [safes, docs] = await Promise.all([
+      evmSafes(chain, topWallets.map((h) => h.wallet), cache).catch(() => new Set<string>()),
+      docsP,
+    ]);
+    scan.project_wallets = matchProjectWallets(scan.holders, docs, safes);
+    scan.project_docs = docs ? { site: docs.site, pages: docs.pages, mentions: docs.mentions } : null;
+    const pctOf = (w: string) => scan.holders.find((h) => h.wallet === w)?.pct_supply ?? 0;
+    scan.holder_clusters = withoutProjectWallets(evmHolderClusters(topWallets, births), scan.project_wallets, pctOf);
     const entry = await readEvmHolderEntries(chain, mint, wallets, coin.created_ms, cfg, cache, { fromBlock: creation?.block ?? null, births }).catch(() => null);
     scan.holder_entry = entry?.read ?? null;
     entry?.same_block_buys.forEach((group, k) => {
@@ -826,6 +842,8 @@ export async function scanEvmCoin(mint: string, cfg: ScoringConfig, now: number,
     if (dev.holds_pct >= 5) bits.push(`the dev still holds ${dev.holds_pct.toFixed(1)}% of supply — a bag priced over your head`);
     else if (dev.holds_pct <= 0.01) bits.push("the dev holds none of it — they have already sold their entire allocation");
   }
+  const proj = projectLine(scan);
+  if (proj) bits.push(proj);
   if (market.liquidity_usd !== null && market.liquidity_usd < 5000)
     bits.push(`thin liquidity, about $${fmtUsd(market.liquidity_usd)} — easy to move, easy to trap`);
   // Concentration from the reconstructed book — the unambiguous read. (Creator-sourced distribution
@@ -1061,6 +1079,7 @@ export async function scanCoin(
     .catch(() => null);
   const freshP = readFreshFlow(rpc, cache, mint, { pools: meta.pools.map((p) => p.address).filter((a) => a !== curve), curve, supplyRaw, excludedFunders }).catch(() => null);
   // Database only (no RPC): the wallets this book shares with other coins we've scanned.
+  const docsP = readProjectDocs("solana", mint, cache).catch(() => null);
   const siblingP = readSiblingOverlap(mint, topInput, { creator: scan.creator, checkedAt: now, launchedAt: createdSec }).catch(() => null);
 
   const clustersP = resolveHolderClusters(
@@ -1233,7 +1252,10 @@ export async function scanCoin(
   // delegate that seizes tokens, a live mint/freeze authority) outranks everything else on the card.
   scan.token_safety = safety;
   // Relationship clustering (the bubble map): holders of ANY age that share one purse — the $Brim case.
-  scan.holder_clusters = holderClusters;
+  const docs = await docsP;
+  scan.project_wallets = matchProjectWallets(holders, docs, new Set());
+  scan.project_docs = docs ? { site: docs.site, pages: docs.pages, mentions: docs.mentions } : null;
+  scan.holder_clusters = withoutProjectWallets(holderClusters, scan.project_wallets, (w) => holders.find((h) => h.wallet === w)?.pct_supply ?? 0);
   scan.holder_sample = holderSample;
 
   const sum = (f: (h: CoinHolder) => boolean) => holders.filter(f).reduce((s, h) => s + h.pct_supply, 0);
@@ -1259,6 +1281,8 @@ export async function scanCoin(
       `${topCluster.member_count} of the holders are one actor — funded by the same wallet (${topCluster.funder.slice(0, 4)}…${topCluster.funder.slice(-4)}), ${topCluster.pct_total.toFixed(1)}% of supply between them${topCluster.funder_is_faucet ? `; that purse is still seeding wallets in bursts (${topCluster.funder_recipients}+ recently)` : ""}${others > 0 ? `, plus ${others} more such cluster${others > 1 ? "s" : ""}` : ""}`,
     );
   }
+  const proj = projectLine(scan);
+  if (proj) bits.push(proj);
   // The insider cohort from the entry lens: bags taken in the launch window by wallets born to take them,
   // or routed in by token transfer. Shares no funder, so the cluster lens is blind to it.
   const en = scan.holder_entry;
@@ -1443,6 +1467,15 @@ export async function scanCoin(
  * every top holder exactly 0.025% within 4 minutes of launch, ~4,000 wallets, a $566k pool under a $43.7M cap).
  * Rewrites that signal in place; severity unchanged.
  */
+/** The project lens in one line: the team's own bag, then what its docs say about value accrual and locks. */
+function projectLine(scan: CoinScan): string | null {
+  const bag = projectBagText(scan.project_wallets ?? []);
+  const m = scan.project_docs?.mentions;
+  const accrual = m ? (m.buyback || m.burn ? `its site mentions ${[m.buyback && "buybacks", m.burn && "burns"].filter(Boolean).join(" and ")}` : "no buyback or burn stated on its site") : null;
+  const parts = [bag, accrual].filter(Boolean);
+  return parts.length ? parts.join("; ") : null;
+}
+
 function explainEvenBook(ms: MarketStructure, en: EntryRead): void {
   const sig = ms.signals.find((x) => x.text.includes("near-identical in size") || x.text.includes("hold the same bag"));
   const top = en.routers[0];

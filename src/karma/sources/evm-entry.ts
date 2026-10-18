@@ -1,4 +1,5 @@
 import type { KV } from "../cache";
+import { isSafeProxy } from "./project-wallets";
 import type { ScoringConfig } from "../scoring.config";
 import { entryCohort, type EntryRead, type HolderEntry } from "./holder-entry";
 import type { HolderCluster } from "./holder-clusters";
@@ -58,6 +59,20 @@ export async function evmContracts(chain: EvmChain, addrs: string[], cache: KV):
     if (n == null) return;
     if (!hit) await cache.set(key, { n });
     if (n > WALLET_CODE_MAX_BYTES) out.add(a.toLowerCase());
+  });
+  return out;
+}
+
+/** Gnosis Safe proxies among `addrs` (team or DAO multisigs). Code is read once per address and cached forever. */
+export async function evmSafes(chain: EvmChain, addrs: string[], cache: KV): Promise<Set<string>> {
+  const out = new Set<string>();
+  await pool(addrs, PARALLEL, async (a) => {
+    const key = `evmsafe1:${chain.id}:${a.toLowerCase()}`;
+    const hit = await cache.get<{ safe: boolean }>(key);
+    const safe = hit ? hit.safe : await rpc<string>(chain, "eth_getCode", [a, "latest"]).then((code) => (code == null ? null : isSafeProxy(code)));
+    if (safe == null) return;
+    if (!hit) await cache.set(key, { safe });
+    if (safe) out.add(a.toLowerCase());
   });
   return out;
 }
