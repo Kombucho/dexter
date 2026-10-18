@@ -52,7 +52,14 @@ export async function winners() {
       const v = F.karma_scan?.verdict;
       if (edge <= 0 || belowFloor(mcap) || avoided(F.mint) || v === "coordinated" || v === "danger" || T.pillars?.chart?.health?.manufactured || STAIRCASE_FAMILY.has(String(F.symbol ?? "").toUpperCase()) || seen.has(F.mint)) continue;
       // the staircase check live, on the pool's last 120 1h bars: a saved card may predate the guard (ATFS, WOTF 18 Oct)
-      const pair = F.pair ?? ((await dexPair(F.mint, F.chain ?? "solana").catch(() => null)) as H | null)?.pairAddress;
+      // the plan against the live mcap: a card can be hours old by the time winners runs (18 Oct VEIL: card $3.8M,
+      // alert at $3.1M, already under its $3.18M stop)
+      const live = (await dexPair(F.mint, F.chain ?? "solana").catch(() => null)) as H | null;
+      const mcLive = Number(live?.marketCap ?? 0);
+      if (mcLive > 0 && mcLive <= p.sl_mcap) { console.log(`  ${F.symbol}: already at ${m(mcLive)}, under its stop ${m(p.sl_mcap)}, skipped`); continue; }
+      if (mcLive > 0 && mcLive >= p.tp1_mcap) { console.log(`  ${F.symbol}: already at ${m(mcLive)}, past TP1 ${m(p.tp1_mcap)}, skipped`); continue; }
+      if (mcLive > 0 && belowFloor(mcLive)) { console.log(`  ${F.symbol}: ${m(mcLive)} now, under the floor, skipped`); continue; }
+      const pair = F.pair ?? live?.pairAddress;
       if (pair && (F.chain ?? "solana") === "solana") {
         const j = await gecko<H>(`/pools/${pair}/ohlcv/hour?aggregate=1&limit=120&token=${F.mint}`);
         const bars = ((j?.data?.attributes?.ohlcv_list ?? []) as number[][]).map(([t, o, h, l, c, vv]) => ({ t, o, h, l, c, v: vv }) as Bar).sort((a, b) => a.t - b.t);
