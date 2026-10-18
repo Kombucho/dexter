@@ -12,3 +12,4 @@ backups/
 data/quant/
 data/quant.pre-runner-*/
 data/quant
+logs/
