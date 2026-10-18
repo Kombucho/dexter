@@ -8,6 +8,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 rm -rf "$here/src/karma"
 mkdir -p "$here/src/karma"
 cp -R "$KARMA/src/lib/karma/." "$here/src/karma/"
-cp "$KARMA/seed/cex_funders.json" "$KARMA/seed/kols.json" "$here/seed/"
+# every seed file: the newer lenses read their corpus from seed/ (crews, side wallets, terminals, kols, coin calls)
+cp "$KARMA"/seed/*.json "$here/seed/"
 git -C "$KARMA" rev-parse --short HEAD > "$here/src/karma/KARMA_COMMIT"
 echo "vendored Karma @ $(cat "$here/src/karma/KARMA_COMMIT")"

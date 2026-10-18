@@ -74,7 +74,7 @@ export function txBalances(rpc: SolanaRpc, sig: string, cache: KV): Promise<TxBa
     // Free-tier RPCs occasionally return null for a finalized tx that exists; one retry recovers most.
     for (let attempt = 0; attempt < 2; attempt++) {
       const tx = await rpc
-        .call<RpcTransaction | null>("getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0, commitment: "finalized" }])
+        .call<RpcTransaction | null>("getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "finalized" }])
         .catch(() => null);
       if (tx?.meta)
         return {

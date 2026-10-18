@@ -72,6 +72,16 @@ export const SCORING = {
    */
   integrityFloor: { dumpVsMarket: 1.4, rugVsMarket: 1.5, cappedGrade: "D" as const },
 
+  /**
+   * Outcome floor, applied after the formula and after the integrity floors.
+   *
+   * Integrity can be spotless while almost every settled call loses. Shrinkage already pulls
+   * that record down; this cap is the backstop so a wipeout cannot wear S, A, or B once we
+   * believe the loss rate (shrunk losses at least 3× the corpus). It caps, it never promotes,
+   * and an integrity floor (D) still wins when both would apply.
+   */
+  outcomeFloor: { lossVsMarket: 3, cappedGrade: "C" as const },
+
   // A token counts as "active now" if the wallet swapped it within this window
   activeWindowSeconds: 48 * 3600,
   // Tx cap for the live probe (/api/activity): bot wallets return partial=true instead of blowing the budget.
@@ -142,6 +152,13 @@ export const SCORING = {
     // this many SOL is an exchange, never a bundle purse — reject the cluster even if it isn't yet
     // on the CEX list and even if the seed amounts looked uniform (round withdrawals coincide).
     exchangeFunderMinBalanceSol: 500,
+    // A farm purse drains itself funding its wallets. One still holding this much that has sent out less than
+    // this share of its balance is an active, rich wallet sending small amounts (tips, gas, payments), not a
+    // holder farm: e.g. the $CRAWL deployer, 1,321 SOL held, 15 SOL out to 34 wallets (2026-10-15).
+    farmMaxDispensedShare: 0.1,
+    // Linked wallets (one funder, bundled) must hold at least this % of supply together to call a coin COORDINATED;
+    // below it they're a caution flag. Was any size, which made nearly every coin "coordinated" (2026-10-15).
+    coordinatedMinPct: 5,
     // The live exchange gate (sources/wallet-history.ts funderGate): an exchange must spray farm-scale
     // AND hold at least this much. Binance's hot wallet ~1.23M SOL; the $Brim insider purse ~4.7k SOL
     // while spraying 47 wallets. Fan-out without this balance is a faucet, not an exchange.
@@ -157,6 +174,11 @@ export const SCORING = {
     // A cohort (launch-window + fresh-at-entry, or routed in by token transfer) holding this much
     // supply turns the verdict to coordinated.
     entryCohortPct: 15,
+    // Fresh-at-entry counts as a launch insider only inside the coin's first day. Later, wallets born to buy a
+    // year-old coin are new money (USELESS, TROLL: 20%+ "insiders" at 500+ days), so they become their own warning:
+    // a fresh-wallet wave holding this much of the top book is a caution, not a coordinated verdict.
+    entryFreshCohortSeconds: 86400,
+    entryFreshWavePct: 15,
     // Snipers (entrySniperSeconds) still holding this much supply = coordinated on its own.
     entrySniperHoldPct: 8,
 
@@ -203,27 +225,140 @@ export type ScoringConfig = typeof SCORING;
  * Source: 733 wallets · 5,667 scored calls · 3,890 distinct coins · 2026-09-22.
  */
 export const TRUST_PRIORS = {
-  version: "trust-v3-fairwindow-2026-09",
+  version: "trust-v4-outcomes-2026-10",
+  /** Dump and rug priors. Frozen from the fair-window measurement; not retuned in v4. */
   corpus: { wallets: 733, calls: 5667, coins: 3890, as_of: "2026-09-24" },
+  /**
+   * Outcome measurement for the loss prior and the displayed typical return.
+   * 874 wallet files, 11,858 deduped scored calls, 533 wallets with ≥3 calls,
+   * 422 with ≥12 for the split-half. 2026-10-14.
+   */
+  outcomeCorpus: { wallets: 533, calls: 11858, splitHalfWallets: 422, as_of: "2026-10-14" },
 
-  /** The coin collapsed ≥80% from its 24h peak. Persistent trait — scored. */
+  /** The coin collapsed ≥80% from its 24h peak and never gave a fair exit. Persistent — scored. */
   rug: { p: 0.251, tau: 0.083, reliability: 0.69 },
   /** The caller exited profitably into the collapse. Most persistent trait — scored heaviest. */
   dump: { p: 0.199, tau: 0.099, reliability: 0.67 },
   /**
-   * A 2× was reachable within 24h. reliability 0.20 — this does NOT persist. Callers have
-   * essentially no repeatable picking skill: sort them by last period's 2× rate and the top
-   * third hits 26.1% next period against the bottom third's 22.0%, on a 25.6% base rate.
-   * Kept as a DISPLAYED statistic with its reliability shown, and deliberately excluded from
-   * the trust score — putting weight on it measurably widened nothing and diluted the signal.
+   * A 2× was reachable within 24h. p and tau stay frozen from the September measurement so the
+   * shrinkage anchor does not drift. Re-measured 2026-10-14: p 0.251, tau 0.063, split-half
+   * Spearman-Brown 0.38. Weaker than the loss rate, so the outcome term weights it less.
    */
   win: { p: 0.256, tau: 0.075, reliability: 0.2 },
+  /**
+   * Settled LOSS that is not also a dump or a rug — the same calls the card paints as lost.
+   * p 0.183 (measured 0.1827), tau 0.153, split-half r 0.42, Spearman-Brown 0.59.
+   * Persistent enough to score. Separate from dumps and rugs, so a loss is not counted twice.
+   */
+  loss: { p: 0.183, tau: 0.153, reliability: 0.59 },
+  /**
+   * Call-level median of copy_return_24h (−48.3%). Shown on the card, never an input.
+   * A caller can lose almost every call and still sit above this, because the middle call
+   * in the corpus is already a large loss. Scoring it would undo the loss rate.
+   */
+  typicalReturn: { median: -0.483 },
 
-  /** Karma shape: dump squared (predatory, the cardinal sin), rug to the 1.5 (reckless/complicit). */
-  weights: { dumpExp: 2, rugExp: 1.5 },
+  /**
+   * Integrity: dump squared, rug to the 1.5. Unchanged from v3.
+   * Outcome: clamp( (win/pWin)^winExp / (loss/pLoss)^lossExp , outcomeMin, outcomeMax ).
+   * At the corpus rates the factor is 1, so the market-rate karma anchor stays put.
+   * The clamp stops a hot streak minting a 100 and stops one wipeout zeroing an honest record.
+   */
+  weights: { dumpExp: 2, rugExp: 1.5, lossExp: 0.4, winExp: 0.2, outcomeMin: 0.5, outcomeMax: 1.15 },
 } as const;
 
 export type TrustPrior = { p: number; tau: number; reliability: number };
+
+/**
+ * v5 caller model: two axes, measured 2026-10-15 (scripts/calibrate-v5.ts) on 533 wallets / 11,779 calls,
+ * after the timed exit backfill (scripts/exit-timing.ts, 591 wallets' trades).
+ *
+ *   HONESTY  sold into you: half the bag out within 30 min of the call, at a profit (engine/exit.ts), or the
+ *            old DUMP label where the caller's trades couldn't be read. p 0.196, tau 0.125, split-half 0.73.
+ *            Held-out (324 callers, timed only): the top third does it again on 33% of later calls, the
+ *            bottom third on 7.5%. The old label: 29% vs 17%.
+ *   MONEY    bad for the follower: a no-window collapse, a negative 24h return, or the call went quiet
+ *            (nobody traded after it). p 0.736, tau 0.100, split-half 0.52. Rugs the caller rode down
+ *            predict later follower losses best (42% → 55% of later calls lose half), so they live here.
+ *            A 2× shot: p 0.251, tau 0.064, split-half 0.34, so it weighs less.
+ *
+ *   karma = 100 · anchor · (1 − sold)² · clamp( (p_bad/bad)^badExp · (win/p_win)^winExp, min, max )
+ * with every rate shrunk toward its prior. A caller at every norm scores `normKarma`.
+ */
+export const TRUST_V5 = {
+  version: "trust-v5-two-axes-2026-10-15",
+  corpus: { wallets: 533, calls: 11779, timedWallets: 591, as_of: "2026-10-15" },
+  sold: { p: 0.196, tau: 0.125, reliability: 0.73 },
+  bad: { p: 0.736, tau: 0.1, reliability: 0.52 },
+  win: { p: 0.251, tau: 0.064, reliability: 0.34 },
+  quiet: { p: 0.043, tau: 0.069, reliability: 0.64 },
+  weights: { soldExp: 2, badExp: 2, winExp: 0.5, moneyMin: 0.5, moneyMax: 1.5 },
+  normKarma: 50,
+  /** Letter cuts on v5 karma. The norm caller (50) is a B: about as good as a typical caller for followers. S/A cuts sit near the 90th/75th percentile; the gates prune them further. */
+  grades: { S: 80, A: 66, B: 50, C: 38, D: 26, F: 0 },
+  /** What each top letter needs besides the number (money = moneyFactor, 1 at the norm; sold = vs the norm). */
+  gates: { S: { soldMax: 0.6, moneyMin: 1.25 }, A: { moneyMin: 1.05 }, B: { moneyMin: 0.92 } },
+  /** Honesty floors: selling into followers at these multiples of the norm caps the letter. Rugs no longer floor. */
+  soldFloor: { d: 1.4, f: 2.0 },
+  /** No 2× shot in this many settled calls or more: the letter is capped at C. */
+  wipeoutCalls: 6,
+  /** Stars need a record: S needs this many settled calls, A this many. */
+  minCalls: { S: 15, A: 10 },
+} as const;
+
+/**
+ * Trader priors: wallets graded on their own buys (apes, Fomo). Nobody posts these calls; on Fomo every buy AND
+ * every sell goes out to the people copying them, so a 24h hold is the wrong ruler. What copying them did is: buy
+ * when they buy, sell when they sell (what's still held marked at the 24h price), per coin, from their trades.
+ *   sold  half the bag out within 30 min of the buy, at a profit (the same timed read as callers)
+ *   bad   copying them in and out lost money
+ *   win   copying them in and out made 1.5× or more (2× in and out is rare for traders and barely a trait:
+ *         split-half 0.30; 1.5× holds at 0.60)
+ * Measured 2026-10-15 (scripts/measure-traders.ts): 369 wallets, 3,604 coins, priors from 188 wallets with 5+.
+ * Same shape as TRUST_V5 (shrunk rates, honesty × money, same cuts, gates and floors).
+ */
+export const TRUST_TRADER = {
+  ...TRUST_V5,
+  version: "trust-trader-2026-10-15",
+  corpus: { wallets: 369, calls: 3604, timedWallets: 188, as_of: "2026-10-15" },
+  sold: { p: 0.085, tau: 0.12, reliability: 0.88 },
+  bad: { p: 0.691, tau: 0.113, reliability: 0.56 },
+  win: { p: 0.108, tau: 0.094, reliability: 0.6 },
+  /** In-and-out copy return that counts as a win. */
+  winMultiple: 1.5,
+  /** Median in-and-out copy return across all 3,604 coins (0.82×). Shown, not scored. */
+  typicalCopy: -0.18,
+} as const;
+
+/**
+ * Dev Karma priors: how pump.fun devs treat the people who buy their launches. Same shape as TRUST_PRIORS
+ * (shrunk rates, multiplied, same grade cuts and floors), different axes:
+ *   dump:   the dev bought, sold ≥80% of the bag in profit, and the coin now sits ≥80% under its high
+ *   bundle: other wallets ended the creation block holding ≥20% of supply (the launch check)
+ * Graduation is displayed, never scored. Set by `npm run dev-calibrate`.
+ */
+export const DEV_PRIORS = {
+  // Measured 2026-10-13 (`npm run dev-calibrate` + `dev-calibrate-bundles`, seed/dev_sample.json). Dump axis:
+  // 93 devs with ≥3 held settled launches, 10,886 launches, 1,176 dumps. Bundle axis: 127 devs, their 3 latest
+  // settled launches each, 364 checked, 16 bundled: rare, and concentrated in a few devs (hence tau ≫ p).
+  // Changing `version` re-scores every stored dev report.
+  version: "dev-v1-2026-10-13",
+  sample: { devs: 93, launches: 10886, as_of: "2026-10-13" },
+  // Dump reliability measured 2026-10-15 on dev_sample.json: split-half Spearman-Brown 0.95 (63 devs with ≥12 launches),
+  // inflated by a few bot-like devs with near-constant rates. The honest number is the held-out one: devs in the
+  // lowest third of early dump rate dump on 1.3% of later launches, the highest third on 22.7%. Not a score input.
+  dump: { p: 0.108, tau: 0.134, reliability: 0.95 },
+  // Bundles stay unmeasured: 509 launches checked, almost no dev has 3+, so no split-half is possible yet.
+  bundle: { p: 0.044, tau: 0.153, reliability: 0 },
+  /** Displayed only: pump.fun's `complete` flag, across 11,784 settled launches from the sample. */
+  graduation: { p: 0.075 },
+  weights: { dumpExp: 2, bundleExp: 1.5 },
+  /** A launch counts once it's this old: outcomes are still moving before that. */
+  settleMs: 86_400_000,
+  /** Launch checks run on at most this many of the dev's latest settled launches (each ~7s of RPC, then stored). */
+  bundleChecks: 3,
+  bundleShare: 20,
+} as const;
 
 export const GRADE_TITLES = {
   S: "Chad",

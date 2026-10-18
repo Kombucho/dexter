@@ -1,6 +1,6 @@
 import { address, isOffCurveAddress } from "@solana/kit";
 import type { KV } from "../cache";
-import { WSOL_MINT } from "../constants";
+import { WSOL_MINT, realQuotePairs } from "../constants";
 import { RateLimiter, fetchJson } from "../http";
 import type { SolanaRpc } from "./solana";
 
@@ -99,6 +99,13 @@ const HANDFUL = 5;
 /** Bump bots: sub-$X buys repeated at one size (2 significant figures) this many times or more. */
 const BUMP_MAX_USD = 5;
 const BUMP_MIN_REPEATS = 3;
+/**
+ * A quick flipper whose trades average under this and lean this hard to buys is a bump bot, not a self-trader:
+ * FTR🔥 (17 Oct 2026, "$75M"): 26 wallets, ~20 trades each of $7-12, 18 buys to 2 sells, every one 1,000+ txs in
+ * 8 hours. The flips are real, the label "same wallet buying and selling" wasn't: it's a farm keeping it trending.
+ */
+const BUMP_FLIP_MAX_USD = 25;
+const BUMP_FLIP_BUY_SHARE = 0.7;
 /** Even shares: the top-N real holders, and the near-equal band a manufactured cluster sits in. */
 const EVEN_TOP_N = 20;
 // A power-law book never puts 4 top-20 bags within 2% of each other, or 6 within 10% (that needs rank ≳50).
@@ -223,6 +230,9 @@ export interface WashSample {
   top_traders_share: number;
   /** Share of (non-routed) buys under BUMP_MAX_USD — bump / volume-bot micro buys. */
   micro_share: number;
+  /** Share of volume from quick flips by bump bots (small trades, mostly buys): a farm, not one wallet self-trading. */
+  bump_flip_share?: number;
+  bump_flip_traders?: number;
   median_trade_usd: number | null;
   /** The most repeated micro size in USD (≥ BUMP_MIN_REPEATS hits), when there is one. */
   bump_size_usd: number | null;
@@ -357,7 +367,7 @@ async function readLp(
   pairs: DexPair[],
   count: { rpc: number },
 ): Promise<LpRisk> {
-  const own = pairs.filter((p) => p.baseToken.address === mint);
+  const own = realQuotePairs(pairs.filter((p) => p.baseToken.address === mint));
   const liquidity_usd = own.reduce((s, p) => s + (p.liquidity?.usd ?? 0), 0);
   const deepest = [...own].sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
   const mcap_usd = deepest[0]?.marketCap ?? deepest[0]?.fdv ?? null;
@@ -590,7 +600,9 @@ function readVolume(mint: string, pairs: DexPair[]): VolumeRead | null {
     sells_h24: sells,
     turnover_h24: liq > 0 ? v24 / liq : null,
     avg_trade_usd: buys + sells > 0 ? v24 / (buys + sells) : null,
+    // DexScreener gives a pump.fun bonding curve no liquidity figure: unknown, not $0, so it can't be a wash pool.
     wash_pools: own
+      .filter((p) => p.liquidity?.usd != null)
       .map((p) => ({ address: p.pairAddress, dexId: p.dexId, volume_h24_usd: p.volume?.h24 ?? 0, liquidity_usd: p.liquidity?.usd ?? 0, turnover: (p.volume?.h24 ?? 0) / Math.max(1, p.liquidity?.usd ?? 0) }))
       .filter((p) => p.turnover >= WASH_POOL_TURNOVER && p.volume_h24_usd >= WASH_POOL_MIN_VOLUME_SHARE * v24)
       .sort((a, b) => b.volume_h24_usd - a.volume_h24_usd),
@@ -697,6 +709,14 @@ async function sampleWash(rpc: SolanaRpc, mint: string, pool: string, priceUsd: 
   }
   for (const l of sandwiched) flipped.delete(l);
   const quick = [...flipped].reduce((s, l) => s + vol(l), 0);
+  // Which flippers are bump bots: small average trade, mostly buys, over everything they did in the sample.
+  const bumpers = new Set<string>();
+  for (const [w, ls] of byTrader) {
+    if (![...flipped].some((l) => l.trader === w)) continue;
+    const avg = ls.reduce((s, l) => s + vol(l), 0) / ls.length;
+    if (avg < BUMP_FLIP_MAX_USD && ls.filter((l) => l.buy > 0).length / ls.length >= BUMP_FLIP_BUY_SHARE) bumpers.add(w);
+  }
+  const bumpFlip = [...flipped].filter((l) => bumpers.has(l.trader)).reduce((s, l) => s + vol(l), 0);
   const mev = [...sandwiched].reduce((s, l) => s + vol(l), 0);
 
   const perTrader = new Map<string, number>();
@@ -730,6 +750,8 @@ async function sampleWash(rpc: SolanaRpc, mint: string, pool: string, priceUsd: 
     same_tx_share: total > 0 ? sameTx / total : 0,
     sandwich_share: total > 0 ? mev / total : 0,
     quick_flip_share: total > 0 ? quick / total : 0,
+    bump_flip_share: total > 0 ? bumpFlip / total : 0,
+    bump_flip_traders: bumpers.size,
     wash_share: total > 0 ? Math.min(1, (sameTx + quick) / total) : 0,
     top_traders_share: organic > 0 ? topShare / organic : 0,
     micro_share: buys.length ? tiny.length / buys.length : 0,
@@ -765,10 +787,14 @@ function signalsOf(ms: Omit<MarketStructure, "signals" | "severity" | "calls">):
   }
 
   if (wash && wash.swaps >= T.minSwapsForVerdict) {
+    // Bump flips name themselves: a farm of small mostly-buy bots, not a wallet trading against itself.
+    const bumpLed = (wash.bump_flip_share ?? 0) * 2 >= wash.quick_flip_share && wash.quick_flip_share > wash.same_tx_share;
     if (wash.wash_share >= T.washAmber)
       out.push({
         severity: wash.wash_share >= T.washRed ? "danger" : "caution",
-        text: `${pct(wash.wash_share)} of recent volume is round trips — the same wallet buying and selling ${wash.same_tx_share >= wash.quick_flip_share ? "inside one transaction" : `within ${FLIP_WINDOW_S}s`} (sampled ${wash.swaps} swaps)`,
+        text: bumpLed
+          ? `${pct(wash.wash_share)} of recent volume is a bump-bot farm — ${wash.bump_flip_traders} wallets trading small, mostly buys, flipping within ${FLIP_WINDOW_S}s: fake activity keeping it on the trending lists (sampled ${wash.swaps} swaps)`
+          : `${pct(wash.wash_share)} of recent volume is round trips — the same wallet buying and selling ${wash.same_tx_share >= wash.quick_flip_share ? "inside one transaction" : `within ${FLIP_WINDOW_S}s`} (sampled ${wash.swaps} swaps)`,
       });
     // Over a few minutes a handful of MMs and bots always dominate an active pool; only a long window means something.
     if (wash.top_traders_share >= T.handfulRed && wash.traders >= HANDFUL && wash.window_s >= T.handfulMinWindowS)

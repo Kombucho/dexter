@@ -16,6 +16,8 @@ export interface EvmChain {
   /** GeckoTerminal network slug, for the chart link. */
   gt: string;
   explorer: string;
+  /** DexScreener's chain slug, when it differs from `key`. */
+  dex?: string;
   /** Blocks per eth_getLogs window on the keyless RPC. Default 2k (BSC's cap); fast chains need far more. */
   logWindow?: number;
   /** For a hard, small range cap (HyperEVM: 1k blocks at ~1s): fetch this many fixed windows at once. */
@@ -40,6 +42,24 @@ const CHAINS: Record<number, EvmChain> = {
   // getLogs at 1k blocks, so the sweep fans out in parallel fixed windows under a depth budget.
   999: { id: 999, key: "hyperevm", label: "HyperEVM", rpc: "https://hyperliquid-rpc.publicnode.com", native: "HYPE", gt: "hyperevm", explorer: "https://hyperevmscan.io", logWindow: 1_000, logParallel: 8 },
   4663: { id: 4663, key: "robinhood", label: "Robinhood Chain", rpc: "https://rpc.mainnet.chain.robinhood.com", native: "ETH", gt: "robinhood", explorer: "https://robinhoodchain.blockscout.com", logWindow: 5_000_000, archiveRpc: "https://robinhood-rpc.publicnode.com", blockscout: { url: "https://robinhoodchain.blockscout.com", chainId: 4663 } },
+  // Added 2026-10-14. Log windows are what each keyless RPC accepted for one eth_getLogs (measured that day);
+  // Monad's public RPC refuses log queries, so it reads market-only until a provider is set.
+  42161: { id: 42161, key: "arbitrum", label: "Arbitrum", rpc: "https://arb1.arbitrum.io/rpc", native: "ETH", gt: "arbitrum", explorer: "https://arbiscan.io", logWindow: 1_000_000 },
+  43114: { id: 43114, key: "avalanche", label: "Avalanche", rpc: "https://avalanche-c-chain-rpc.publicnode.com", native: "AVAX", gt: "avax", explorer: "https://snowtrace.io", logWindow: 10_000 },
+  10: { id: 10, key: "optimism", label: "Optimism", rpc: "https://optimism-rpc.publicnode.com", native: "ETH", gt: "optimism", explorer: "https://optimistic.etherscan.io", logWindow: 10_000 },
+  146: { id: 146, key: "sonic", label: "Sonic", rpc: "https://sonic-rpc.publicnode.com", native: "S", gt: "sonic", explorer: "https://sonicscan.org", logWindow: 10_000, logParallel: 4 },
+  81457: { id: 81457, key: "blast", label: "Blast", rpc: "https://blast-rpc.publicnode.com", native: "ETH", gt: "blast", explorer: "https://blastscan.io", logWindow: 10_000 },
+  59144: { id: 59144, key: "linea", label: "Linea", rpc: "https://rpc.linea.build", native: "ETH", gt: "linea", explorer: "https://lineascan.build", logWindow: 10_000 },
+  130: { id: 130, key: "unichain", label: "Unichain", rpc: "https://unichain-rpc.publicnode.com", native: "ETH", gt: "unichain", explorer: "https://uniscan.xyz", logWindow: 5_000, logParallel: 4 },
+  80094: { id: 80094, key: "berachain", label: "Berachain", rpc: "https://berachain-rpc.publicnode.com", native: "BERA", gt: "berachain", explorer: "https://berascan.com", logWindow: 10_000 },
+  2741: { id: 2741, key: "abstract", label: "Abstract", rpc: "https://api.mainnet.abs.xyz", native: "ETH", gt: "abstract", explorer: "https://abscan.org", logWindow: 100_000 },
+  57073: { id: 57073, key: "ink", label: "Ink", rpc: "https://rpc-gel.inkonchain.com", native: "ETH", gt: "ink", explorer: "https://explorer.inkonchain.com", logWindow: 1_000, logParallel: 8 },
+  33139: { id: 33139, key: "apechain", label: "ApeChain", rpc: "https://rpc.apechain.com", native: "APE", gt: "apechain", explorer: "https://apescan.io", logWindow: 100_000 },
+  143: { id: 143, key: "monad", label: "Monad", rpc: "https://rpc.monad.xyz", native: "MON", gt: "monad", explorer: "https://monadscan.com" },
+  5000: { id: 5000, key: "mantle", label: "Mantle", rpc: "https://rpc.mantle.xyz", native: "MNT", gt: "mantle", explorer: "https://mantlescan.xyz", logWindow: 5_000, logParallel: 4 },
+  9745: { id: 9745, key: "plasma", label: "Plasma", rpc: "https://rpc.plasma.to", native: "XPL", gt: "plasma", explorer: "https://plasmascan.to", logWindow: 10_000 },
+  1329: { id: 1329, key: "sei", dex: "seiv2", label: "Sei", rpc: "https://evm-rpc.sei-apis.com", native: "SEI", gt: "sei-evm", explorer: "https://seiscan.io", logWindow: 1_000, logParallel: 8 },
+  324: { id: 324, key: "zksync", label: "zkSync", rpc: "https://mainnet.era.zksync.io", native: "ETH", gt: "zksync", explorer: "https://explorer.zksync.io", logWindow: 100_000 },
 };
 
 /** Every chain we can read, for callers that must find which one a bare 0x address lives on. */
@@ -89,7 +109,7 @@ async function rpcOnce<T>(url: string, method: string, params: unknown[]): Promi
  * One JSON-RPC call on the chain's keyless RPC, falling back to its PublicNode host when it has one
  * (Robinhood's public RPC 429s shared Vercel IPs). Latest-state calls need no token there.
  */
-async function rpc<T>(chain: EvmChain, method: string, params: unknown[]): Promise<T | null> {
+export async function rpc<T>(chain: EvmChain, method: string, params: unknown[]): Promise<T | null> {
   const first = await rpcOnce<T>(chain.rpc, method, params);
   if (first.ok) return first.result;
   if (chain.archiveRpc) {
@@ -167,7 +187,7 @@ export async function evmWallet(chain: EvmChain, addr: string): Promise<{ tx_cou
  * --------------------------------------------------------------------------------------------- */
 
 /** keccak256("Transfer(address,address,uint256)") — topic0 of every ERC-20 transfer. */
-const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+export const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 /** Multicall3, deployed at the same address on BSC/Base/Ethereum and most EVM chains. */
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11";
 
@@ -186,7 +206,7 @@ interface EvmBlock {
   timestamp: number;
 }
 
-async function getBlock(chain: EvmChain, tag: string): Promise<EvmBlock | null> {
+export async function getBlock(chain: EvmChain, tag: string): Promise<EvmBlock | null> {
   // false = don't hydrate transactions; we only want number + timestamp.
   const b = await rpc<{ number: string; timestamp: string }>(chain, "eth_getBlockByNumber", [tag, false]);
   if (!b || !b.number || !b.timestamp) return null;

@@ -1,10 +1,79 @@
 import type { KV } from "../cache";
-import { HttpError, RateLimiter, fetchJson } from "../http";
+import { HttpError, QuotaError, RateLimiter, fetchJson } from "../http";
 import type { Candle } from "../types";
 
-const BASE = "https://api.geckoterminal.com/api/v2/networks/solana";
-// Public API: 30 calls/min, 180 days of history, 1000 candles per call
-const limiter = new RateLimiter(60_000 / 28);
+/**
+ * GeckoTerminal, two ways in. With COINGECKO_API_KEY (CoinGecko paid plan, Basic: 300 req/min, 100k/month)
+ * every call goes to the Pro API's onchain mirror of GeckoTerminal: same paths, same JSON. Without it, or
+ * once the key is rejected or the month's credits run low, calls fall back to the keyless public API
+ * (~30 req/min per IP, throttled hard in practice). Every GeckoTerminal call in the app goes through
+ * gtJson / gtFetch so that switch lives in one place.
+ */
+// Read at call time, not import time: scripts load .env.local after their imports have run.
+const apiKey = () => process.env.COINGECKO_API_KEY?.trim() || null;
+const PRO = "https://pro-api.coingecko.com/api/v3";
+const FREE = "https://api.geckoterminal.com/api/v2";
+const proLimiter = new RateLimiter(60_000 / 250); // under the plan's 300/min, shared with the rest of the process
+const freeLimiter = new RateLimiter(60_000 / 28);
+/** Leave the paid API once less than this share of the month's credits is left: never run into overage. */
+const CREDIT_FLOOR = 0.05;
+const CHECK_EVERY_MS = 10 * 60_000;
+
+let proOff = false;
+let checkedAt = 0;
+
+async function proUsable(): Promise<boolean> {
+  if (proOff || !apiKey()) return false;
+  if (Date.now() - checkedAt > CHECK_EVERY_MS) {
+    checkedAt = Date.now();
+    try {
+      const k = (await fetch(`${PRO}/key`, { headers: { "x-cg-pro-api-key": apiKey()! }, signal: AbortSignal.timeout(5000) }).then((r) => r.json())) as {
+        monthly_call_credit?: number;
+        current_remaining_monthly_calls?: number;
+      };
+      if (k.monthly_call_credit && (k.current_remaining_monthly_calls ?? 0) < k.monthly_call_credit * CREDIT_FLOOR) {
+        console.warn("[geckoterminal] CoinGecko credits nearly spent: back on the keyless API");
+        proOff = true;
+      }
+    } catch {
+      // can't read usage right now: keep going, the next check retries
+    }
+  }
+  return !proOff;
+}
+
+const proRefused = (e: unknown) => e instanceof QuotaError || (e instanceof HttpError && (e.status === 401 || e.status === 403));
+
+/** JSON from a GeckoTerminal path (e.g. "/networks/solana/pools/<pool>/ohlcv/minute?…"), keyed when possible. */
+export async function gtJson<T>(path: string, opts: { retries?: number; timeoutMs?: number } = {}): Promise<T> {
+  if (await proUsable()) {
+    try {
+      return await fetchJson<T>(`${PRO}/onchain${path}`, { headers: { "x-cg-pro-api-key": apiKey()! } }, { limiter: proLimiter, ...opts });
+    } catch (e) {
+      if (!proRefused(e)) throw e;
+      console.warn(`[geckoterminal] CoinGecko key refused (${(e as Error).message.slice(0, 80)}): back on the keyless API`);
+      proOff = true;
+    }
+  }
+  return fetchJson<T>(`${FREE}${path}`, {}, { limiter: freeLimiter, ...opts });
+}
+
+/** Raw Response for callers that read status themselves; same routing and fallback as gtJson. */
+export async function gtFetch(path: string, init: { timeoutMs?: number } = {}): Promise<Response> {
+  const signal = () => AbortSignal.timeout(init.timeoutMs ?? 8000);
+  if (await proUsable()) {
+    await proLimiter.take();
+    const res = await fetch(`${PRO}/onchain${path}`, { headers: { accept: "application/json", "x-cg-pro-api-key": apiKey()! }, signal: signal() });
+    if (res.status !== 401 && res.status !== 403) return res;
+    proOff = true;
+  }
+  return fetch(`${FREE}${path}`, { headers: { accept: "application/json" }, signal: signal() });
+}
+
+/** True when calls are going to the paid API (for logs and pacing decisions). */
+export const gtKeyed = () => !proOff && !!apiKey();
+
+const BASE = "/networks/solana";
 const PAGE = 1000;
 
 export interface Timeframe {
@@ -19,7 +88,8 @@ export const MINUTE_15: Timeframe = { timeframe: "minute", aggregate: 15, second
 type Row = [number, number, number, number, number, number];
 
 /**
- * Candles for `mint` priced in SOL (`currency=token` on a SOL-quoted pool) covering [from, to].
+ * Candles for `mint` priced in SOL (`currency=token` on a SOL-quoted pool) covering [from, to]. `currency=token`
+ * prices in the pool's own quote, so a PUMP-quoted pool's candles are in PUMP: pass "usd" to compare across pools.
  * Pages backwards from `to`. Pages that end more than an hour ago are cached forever.
  */
 export async function getCandles(
@@ -30,16 +100,17 @@ export async function getCandles(
   to: number,
   cache: KV,
   maxPages = 4,
+  currency: "token" | "usd" = "token",
 ): Promise<Candle[]> {
   const now = Math.floor(Date.now() / 1000);
   const rows = new Map<number, Row>();
   let before = Math.ceil(to / tf.seconds) * tf.seconds;
 
   for (let page = 0; page < maxPages; page++) {
-    const key = `ohlcv:${pool}:${mint}:${tf.timeframe}${tf.aggregate}:${before}`;
+    const key = `ohlcv:${pool}:${mint}:${tf.timeframe}${tf.aggregate}:${before}${currency === "usd" ? ":usd" : ""}`;
     let list = await cache.get<Row[]>(key);
     if (!list) {
-      list = await fetchOhlcv(pool, mint, tf, before);
+      list = await fetchOhlcv(pool, mint, tf, before, currency);
       await cache.set(key, list, before < now - 3600 ? undefined : 600);
     }
     for (const r of list) rows.set(r[0], r);
@@ -55,12 +126,12 @@ export async function getCandles(
     .sort((a, b) => a.t - b.t);
 }
 
-async function fetchOhlcv(pool: string, mint: string, tf: Timeframe, before: number): Promise<Row[]> {
+async function fetchOhlcv(pool: string, mint: string, tf: Timeframe, before: number, currency: "token" | "usd" = "token"): Promise<Row[]> {
   const url =
     `${BASE}/pools/${pool}/ohlcv/${tf.timeframe}?aggregate=${tf.aggregate}` +
-    `&before_timestamp=${before}&limit=${PAGE}&currency=token&token=${mint}`;
+    `&before_timestamp=${before}&limit=${PAGE}&currency=${currency}&token=${mint}`;
   try {
-    const json = await fetchJson<{ data?: { attributes?: { ohlcv_list?: Row[] } } }>(url, {}, { limiter });
+    const json = await gtJson<{ data?: { attributes?: { ohlcv_list?: Row[] } } }>(url);
     return json.data?.attributes?.ohlcv_list ?? [];
   } catch (err) {
     // 401: beyond the public 180-day window. 404: pool not indexed. Both mean "no data", not a crash.

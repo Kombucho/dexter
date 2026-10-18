@@ -141,6 +141,8 @@ export interface TokenResult {
   // §5.3 follower book
   copy_entry_price: number | null;
   copy_return_24h: number | null;
+  /** Traders only (apes, Fomo): copying them in and out, from their own trades (engine/exit.ts tradeCopy). */
+  trade_copy?: number | null;
   copy_peak_multiple: number | null;
   copy_return_follow_out: number | null;
 }

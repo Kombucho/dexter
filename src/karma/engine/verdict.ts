@@ -1,5 +1,6 @@
+import { entryCohort } from "../sources/holder-entry";
 import { SCORING } from "../scoring.config";
-import type { CoinHolder, CoinScan, EvmMarket } from "./coin";
+import { isFarmFanout, type CoinHolder, type CoinScan, type EvmMarket } from "./coin";
 
 /**
  * The coin page's one-glance verdict, as a pure function of the scan. The page renders it and the
@@ -19,7 +20,7 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
     if (h.bundle_id !== null) bundles.set(h.bundle_id, [...(bundles.get(h.bundle_id) ?? []), h]);
   }
   // A deployer farm hides in the long tail (pct_bundled stays 0), so it must drive the alarm on its own.
-  const farm = !!scan.creator_fanout && scan.creator_fanout.distinct_recipients >= SCORING.coin.farmRecipients;
+  const farm = isFarmFanout(scan.creator_fanout);
   const dev = scan.dev;
   const serialLauncher = !!dev && dev.launches !== null && dev.launches >= 3 && (dev.graduated ?? 0) === 0;
   const devBag = !!dev && dev.holds_pct >= 5;
@@ -32,7 +33,11 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
   // The entry lens: snipers still holding, wallets born to buy, bags routed in. Same thresholds as the engine.
   const en = scan.holder_entry ?? null;
   const snipersHold = !!en && en.sniper_pct >= SCORING.coin.entrySniperHoldPct;
-  const insiders = !!en && (en.cohort_pct >= SCORING.coin.entryCohortPct || snipersHold);
+  // The cohort is recomputed from the entries (stored scans too): fresh wallets count as launch insiders only in
+  // the coin's first day; after it they're a fresh-wallet wave, a caution of its own.
+  const cohort = en ? entryCohort(en, SCORING.coin) : null;
+  const insiders = !!cohort && (cohort.cohort_pct >= SCORING.coin.entryCohortPct || snipersHold);
+  const freshWave = !!cohort && cohort.wave_pct >= SCORING.coin.entryFreshWavePct;
   // The four behaviour/market lenses, same red lines as the engine readout.
   const hb = scan.holder_behavior ?? null;
   const ecoRed = !!hb && hb.ecosystem_only.length >= 4 && hb.ecosystem_only_pct >= 10;
@@ -45,19 +50,65 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
   const lensRed = ecoRed || rewardRed || ms?.severity === "danger" || ff?.severity === "alert" || sib?.verdict === "cabal";
   const lensAmber = ecoAmber || ms?.severity === "caution" || ff?.severity === "warn" || sib?.verdict === "linked";
 
+  // Proportional: linked wallets make a coin COORDINATED only when they hold a material share of it. A small linked
+  // pair (2 wallets on 1.2%) is real but minor: a caution flag, not the coin's verdict. Past its first day, a coin's
+  // launch history (a serial-launcher dev) stops deciding the verdict on its own.
+  const old = (scan.age_seconds ?? 0) > 86400;
+  const linked = clusters.length > 0 || bundles.size > 0;
+  const material = connectedPct >= SCORING.coin.coordinatedMinPct;
   const verdict: Verdict =
     ts?.severity === "danger" || lpPull
       ? "danger"
-      : clusters.length || bundles.size || farm || serialLauncher || insiders || lensRed
+      : (linked && material) || farm || (serialLauncher && !old) || insiders || lensRed
         ? "coordinated"
-        : lensAmber || ts?.severity === "caution" || badKols.length || devBag || crowdFake || s.top10_pct > 60 || s.pct_fresh > 10
+        : linked || (serialLauncher && old) || lensAmber || freshWave || ts?.severity === "caution" || badKols.length || devBag || crowdFake || s.top10_pct > 60 || s.pct_fresh > 10
           ? "caution"
           : "clean";
 
   return {
     verdict, kols, badKols, bundles, farm, dev, serialLauncher, devBag, clusters, ts, hs, clusterPct, connectedPct,
-    crowdFake, en, snipersHold, insiders, hb, ecoRed, rewardRed, ecoAmber, ms, lpPull, ff, sib, lensRed, lensAmber,
+    crowdFake, en, cohort, snipersHold, insiders, freshWave, hb, ecoRed, rewardRed, ecoAmber, ms, lpPull, ff, sib, lensRed, lensAmber,
   };
+}
+
+export type GlanceChip = { text: string; bad: boolean };
+
+/**
+ * The same flag lines the coin page stamps under the verdict. One list, so the on-page card, the
+ * share image and the strip cannot invent a second "signals" score.
+ */
+export function solanaChips(scan: CoinScan, s: Summary, v: ReturnType<typeof solanaVerdict>): GlanceChip[] {
+  const {
+    ts, clusters, clusterPct, lpPull, ms, ff, ecoRed, ecoAmber, hb, sib, insiders, snipersHold, en, cohort, freshWave,
+    bundles, farm, serialLauncher, dev, devBag, badKols, crowdFake, hs,
+  } = v;
+  const chips: GlanceChip[] = [];
+  if (ts && ts.severity !== "clean" && ts.risks[0]) chips.push({ text: ts.risks[0], bad: ts.severity === "danger" });
+  if (clusters.length) chips.push({ text: `${clusters.reduce((x, c) => x + c.member_count, 0)} wallets, one actor · ${clusterPct.toFixed(1)}%`, bad: true });
+  if (lpPull) chips.push({ text: `liquidity pullable · ${Math.round(ms!.lp!.pullable_share! * 100)}%`, bad: true });
+  if (ff && ff.severity !== "none") chips.push({ text: `last hour: ${ff.fresh_count} fresh wallets buying`, bad: ff.severity === "alert" });
+  if (ecoRed || ecoAmber)
+    chips.push({ text: `${hb!.ecosystem_only.length} top holders are launchpad insiders · ${hb!.ecosystem_only_pct.toFixed(1)}%`, bad: ecoRed });
+  if (sib && sib.verdict !== "none") chips.push({ text: `${sib.core_wallets} wallets shared with other coins`, bad: sib.verdict === "cabal" });
+  if (ms?.severity === "danger" && !lpPull) chips.push({ text: ms.signals.find((x) => x.severity === "danger")?.text ?? "market structure", bad: true });
+  if (insiders)
+    chips.push({
+      text: snipersHold ? `snipers still hold ${en!.sniper_pct.toFixed(1)}%` : `insider-shaped supply · ${cohort!.cohort_pct.toFixed(1)}%`,
+      bad: true,
+    });
+  if (freshWave) chips.push({ text: `fresh-wallet wave · ${cohort!.wave_count} wallets born to buy hold ${cohort!.wave_pct.toFixed(1)}%`, bad: true });
+  if (bundles.size) chips.push({ text: `${bundles.size} sybil bundle${bundles.size > 1 ? "s" : ""} · ${s.pct_bundled.toFixed(1)}%`, bad: true });
+  if (farm) chips.push({ text: "deployer farms its own holders", bad: true });
+  if (serialLauncher) chips.push({ text: `dev: ${dev!.launches}${dev!.launches_capped ? "+" : ""} launched, 0 graduated`, bad: true });
+  if (devBag) chips.push({ text: `dev holds ${dev!.holds_pct.toFixed(1)}%`, bad: true });
+  if (badKols.length) chips.push({ text: `${badKols.length} graded larper${badKols.length > 1 ? "s" : ""} · ${s.pct_bad_kol.toFixed(1)}%`, bad: true });
+  if (crowdFake) chips.push({ text: `crowd ~${Math.round(hs!.manufactured_pct * 100)}% manufactured`, bad: true });
+  if (s.top10_pct > 60) chips.push({ text: `top 10 hold ${s.top10_pct.toFixed(0)}%`, bad: false });
+  if (!chips.length) {
+    if (s.pct_kol > 0) chips.push({ text: `known callers hold ${s.pct_kol.toFixed(1)}%`, bad: false });
+    chips.push({ text: `${s.holder_count.toLocaleString()} holders · top 10 hold ${s.top10_pct.toFixed(0)}%`, bad: false });
+  }
+  return chips;
 }
 
 /** The EVM verdict: no holder index off Solana, so it's the dev-and-market read. */
@@ -68,7 +119,11 @@ export function evmVerdict(scan: CoinScan, s: Summary, market: EvmMarket) {
   const dd = market.drawdown_from_ath;
   const thin = market.liquidity_usd != null && market.liquidity_usd < 5000;
   const roundTrip = dd != null && dd >= 0.85;
-  const verdict: Verdict = flagged ? "danger" : bag || roundTrip || thin || s.top10_pct > 70 ? "caution" : "clean";
+  // Insider-shaped supply (snipers, bags routed in) as on Solana; and "clean" only once the holder entries were
+  // actually read: a market-only card used to say NO RED FLAGS having checked next to nothing.
+  const en = scan.holder_entry;
+  const insiders = !!en && en.cohort_pct >= 15;
+  const verdict: Verdict = flagged ? "danger" : bag || roundTrip || thin || insiders || s.top10_pct > 70 || !en ? "caution" : "clean";
   return { verdict, dev, bag, flagged, dd, thin, roundTrip };
 }
 

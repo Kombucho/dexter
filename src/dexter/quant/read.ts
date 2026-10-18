@@ -1,4 +1,5 @@
 import { writeFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { FLOOR, LEARN, MIN_TRADE_MCAP, avoided, belowFloor, floorWhy, inJudge, trustOf } from "./floor";
 import path from "node:path";
 import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending, trenches, signals, security, holders, tape, kline, type Candle } from "../feeds/gmgn";
 import { bigMoneyFlow, get as gecko } from "../feeds/gecko";
@@ -8,6 +9,7 @@ import { labelFunder, type Funder } from "../feeds/funders";
 import { bundleTokens, knownBundlersInTop, launchForensics } from "../feeds/isitbundled";
 import { devCashflow } from "../feeds/devflow";
 import { pumpSocial } from "../feeds/pumpSocial";
+import { karmaChart, karmaMarket, karmaNow } from "../feeds/karmaNow";
 import * as I from "../../karma/quant/indicators";
 
 /**
@@ -22,12 +24,13 @@ import * as I from "../../karma/quant/indicators";
  *   npm run quant -- coin <mint>      one coin, spot and LP
  *   npm run quant -- top [n]          the sweep's universe only: top n=50 by 1h volume, rug reads, no LP
  *   npm run quant -- score            score every rug read whose hour is over + the calibration so far (sweep runs it first)
+ *   npm run quant -- rank [file]     the ranked list on a saved sweep: Karma re-run, market gate, Jev on holds/accumulation/data quality
  *   npm run quant -- held             900+ holders, within 60% of the ATH, held after a pullback (GMGN + Gecko charts);
  *                                     scores the earlier lists 24h on for upside first
  *
  * SPOT (Pedro, 3 Oct: "my universe has changed, it's like 1 hour coins with at least 200k mcap and also the question
  *   is: will this rug in 1 hour?"; then: "my universe is at least 1 hour old, not less than"). Universe: launched >= 1h
- *   ago, mcap >= $200k. The question since 5 Oct: P(the price drops DROP.drop below the price now within DROP.horizonMin);
+ *   ago, mcap >= $200k (17 Oct: $5M hard floor, floor.ts). The question since 5 Oct: P(the price drops DROP.drop below the price now within DROP.horizonMin);
  *   the rug (RUG.drop) is asked and scored beside it. Every screened coin is scored, and each sweep prints the track record:
  *   base rates, Jev's ranking skill, and each instrument's coin-weighted AUC against the drop (data/quant/track.json).
  *   The dossier is built for that horizon: 1m and 5m candles (GeckoTerminal), money from all trades per 1m/5m/1h
@@ -39,7 +42,7 @@ import * as I from "../../karma/quant/indicators";
  *   bin step and the phase. Jev picks the setup from the phase playbook or skip.
  * Output: data/quant/<timestamp>.json plus a table on stdout. Jev costs ~$0.0001 a call (OpenRouter), no Claude API.
  */
-const UNIVERSE = { minAgeH: 1, minMcap: 200_000 };
+const UNIVERSE = { minAgeH: 1, minMcap: MIN_TRADE_MCAP };
 const KARMA_TOP = 20, KARMA_CALLS_H = 2; // Pedro, 4 Oct: pump.fun calls of the last 2 hours only
 /** Deep dives per sweep: the top DEEP of the screen by 1h volume, plus every Karma-called coin (GMGN, pump.fun and Jev
  *  are the slow, rate-limited sources: 3-min reads and bans when all 50 coins got them, 4 Oct). */
@@ -100,12 +103,12 @@ type Pair = { pairAddress: string; dexId: string; priceUsd: string; marketCap?: 
 let dexNext = 0;
 /** The coin's deepest pair. DexScreener first (paced, one retry: 3 Oct, a throttled DexScreener read as "$0, no
  *  pair" and silently dropped 40 of 50 coins), then GMGN's own biggest pool, price and supply as the fallback. */
-async function dexPair(mint: string): Promise<Pair | null> {
+export async function dexPair(mint: string, chain = "solana"): Promise<Pair | null> {
   for (let a = 0; a < 2; a++) {
     const wait = dexNext - Date.now();
     dexNext = Math.max(dexNext, Date.now()) + 400;
     if (wait > 0) await sleep(wait);
-    const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const r = await fetch(`https://api.dexscreener.com/tokens/v1/${chain}/${mint}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
     if (r?.ok) {
       const d = ((await r.json().catch(() => [])) ?? []) as Pair[];
       const best = d.sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0];
@@ -114,6 +117,7 @@ async function dexPair(mint: string): Promise<Pair | null> {
     }
     dexNext = Math.max(dexNext, Date.now() + 2_000); // one short retry, then GMGN: a long backoff per coin stalled discovery for 99 min (3 Oct)
   }
+  if (chain !== "solana") return null; // GMGN's fallback below is Solana-only
   const i = (await tokenInfo(mint, "sol", 60).catch(() => null)) as Record<string, any> | null;
   const price = num(i?.price?.price), pool = i?.pool?.pool_address ?? i?.biggest_pool_address;
   if (!price || !pool) return null;
@@ -281,6 +285,8 @@ export async function spotRead(mint: string, symbol = "?", row?: Record<string, 
   const sigs = (await recentSignals()).filter((x) => x.token_address === mint);
   const forensics = launchForensics((await bundleTokens([mint]).catch(() => new Map())).get(mint));
   const devAddr = forensics?.dev ?? (tok.dev as { address?: string | null } | undefined)?.address ?? null;
+  const karma = karmaNow(mint, top as H[] as never, devAddr); // the day dissection (~50s) runs while the rest is read
+  const chartK = karmaChart(mint, symbol ?? null), tide = karmaMarket().catch(() => null); // Karma's chart panel and market tide (17 Oct)
   const dossier = {
     symbol, mint, read_at, pair: pair.pairAddress, pair_source: pair.source, mcap_usd: pair.marketCap, liquidity_usd: pair.liquidity?.usd, price_usd: Number(pair.priceUsd), price_change: pair.priceChange, ...tok,
     gmgn_rug_flags: rugFlags(row), gmgn_security: sec ? Object.fromEntries(SECURITY_KEYS.map((k) => [k, sec[k] ?? null])) : null,
@@ -294,13 +300,20 @@ export async function spotRead(mint: string, symbol = "?", row?: Record<string, 
     launch_forensics: forensics, known_bundlers_in_top100: await knownBundlersInTop(mint, top as H[]).catch(() => null),
     // where the dev's SOL goes (creator fees in, transfers out, one hop on, exchange / service destinations named)
     dev_cashflow_7d: await devCashflow(devAddr).catch(() => null),
+    // Karma's coin-page lenses (16 Oct): life stage, top holders vs its wallet memory, crews across coins, the dev's
+    // record as a dev, and the last day from the coin's own trades (big moves and who drove them, identical-amount buys)
+    karma_now: await karma().catch(() => null),
+    // Karma's chart read (patterns, levels with touch odds, the week's ±25% odds, tested 1h/4h ideas, Jev's record on
+    // them) and the market tide (BTC/SOL/ETH trend, funding, OI: risk-on / risk-off / mixed), 17 Oct
+    karma_chart: await chartK,
+    market_tide: await tide,
   };
   // drained while we read it (3 Oct: SUKI's holders came back with the pool holding 99% of supply, minutes after its price
   // was taken): the question is already answered, and asking it would score a dead coin
   if ((dossier.exit_impact?.pool_supply_pct ?? 0) > 90) return { kind: "spot" as const, dossier: { ...dossier, drained_at_read: true }, jev: null, p_drop_calibrated: null, cost: 0 };
   const track = trackRecord();
   const j = await jevAsk("Dexter quant rug", {
-    question: `Pedro trades Solana memecoins (his universe: launched at least an hour ago, $200k+ mcap; ${symbol} is ${tok.age_hours}h old at $${Math.round(pair.marketCap ?? 0).toLocaleString("en-US")}). Will ${symbol}'s price DROP ${DROP.drop * 100}% or more below the price now (${pair.priceUsd}) at any point in the next ${DROP.horizonMin} minutes? And will it RUG (fall ${RUG.drop * 100}% or more) in that hour? Start from measured_so_far: how often each actually happened in this universe, and which inputs separated the drops so far (coin-weighted AUC: above 0.5 = higher values came before drops, below 0.5 = lower values did; in-sample and few coins, so weigh them as hints, not laws). Judge everything together: exit_impact first (for each holder group and one-hand funding cluster (wallets funded by the same plain wallet; wallets funded by an exchange or a service are listed apart and are NOT one hand), the price left if it dumped its bag into the pool at once: a group that can leave under ${100 - RUG.drop * 100}% of the price can rug it alone), the dev (still holding, sold out, serial launcher, an X account shared by many other tokens; dev_cashflow_7d: creator fees and other SOL in, and where it goes out, one hop on: a dev passing fees in round lumps through a middle wallet to an exchange is farming the coin, not building it), launch_forensics and known_bundlers_in_top100 (isitbundled.com: share bundled at launch, made with a bundling tool like Proxima or Sumo, wallets funded together or through throwaways, the dev's launches this week, what insiders and flagged wallets still hold, and serial bundlers among the top holders), supply concentration (top 10, bundlers, snipers, dev team, insiders, entrapment), GMGN's own rug fields and contract security, who is selling now (top-100 holders and the bundler and smart-money cohorts selling in the last 15 minutes, KOL and smart-money trades), Karma's top callers who called it (grade, karma, mcap at their call), the pump.fun social feed (callout pace, and the BIG callers: their size, whether they still hold, Karma grade if graded, raw record of their past calls otherwise), money from all trades and from $500+ trades (big holders split sells across side wallets; thousands of tiny trades are bot churn, not demand), liquidity against mcap, and the charts (distribution from the high, volume dying or climbing).`,
+    question: `Pedro trades Solana memecoins (his universe: launched at least an hour ago, $${UNIVERSE.minMcap / 1e6}M+ mcap, a hard floor; ${symbol} is ${tok.age_hours}h old at $${Math.round(pair.marketCap ?? 0).toLocaleString("en-US")}). Will ${symbol}'s price DROP ${DROP.drop * 100}% or more below the price now (${pair.priceUsd}) at any point in the next ${DROP.horizonMin} minutes? And will it RUG (fall ${RUG.drop * 100}% or more) in that hour? Start from measured_so_far: how often each actually happened in this universe, and which inputs separated the drops so far (coin-weighted AUC: above 0.5 = higher values came before drops, below 0.5 = lower values did; in-sample and few coins, so weigh them as hints, not laws). Judge everything together: exit_impact first (for each holder group and one-hand funding cluster (wallets funded by the same plain wallet; wallets funded by an exchange or a service are listed apart and are NOT one hand), the price left if it dumped its bag into the pool at once: a group that can leave under ${100 - RUG.drop * 100}% of the price can rug it alone), the dev (still holding, sold out, serial launcher, an X account shared by many other tokens; dev_cashflow_7d: creator fees and other SOL in, and where it goes out, one hop on: a dev passing fees in round lumps through a middle wallet to an exchange is farming the coin, not building it), launch_forensics and known_bundlers_in_top100 (isitbundled.com: share bundled at launch, made with a bundling tool like Proxima or Sumo, wallets funded together or through throwaways, the dev's launches this week, what insiders and flagged wallets still hold, and serial bundlers among the top holders), supply concentration (top 10, bundlers, snipers, dev team, insiders, entrapment), GMGN's own rug fields and contract security, who is selling now (top-100 holders and the bundler and smart-money cohorts selling in the last 15 minutes, KOL and smart-money trades), Karma's top callers who called it (grade, karma, mcap at their call), the pump.fun social feed (callout pace, and the BIG callers: their size, whether they still hold, Karma grade if graded, raw record of their past calls otherwise), money from all trades and from $500+ trades (big holders split sells across side wallets; thousands of tiny trades are bot churn, not demand), liquidity against mcap, and the charts (distribution from the high, volume dying or climbing). karma_now.scan FIRST: Karma's own coin scan (its verdict danger/coordinated/caution/clean, readout and signals: wallets funded by one purse, top holders trading a closed loop, bump bots, volume vs liquidity, a manufactured book of near-identical bags). A coin Karma calls danger or coordinated, or reads as engineered exit liquidity, is not clean however spread its holders look. karma_chart: Karma's chart read (support under the price and its touch odds, patterns and whether the weekly trend agrees, the week's ±25% odds; physics odds are an upper bound, real patterns hit less often). market_tide: risk-off majors make every drop likelier. Then the rest of karma_now: the coin's life stage, top holders checked against Karma's wallet memory (bad = graded D/F callers, dumping devs, serial bundlers, side wallets), crews that travel together across coins and hold it now, the dev's graded record as a dev, and the last day rebuilt from its own trades (big dips and who sold into them, identical-amount buys by many wallets = one hand, and whether the top 20 holders are selling).`,
     measured_so_far: track ? { reads: track.reads, coins: track.coins, drop_30pct_rate: track.drop_rate, rug_70pct_rate: track.rug_rate, instruments: track.instruments.slice(0, 12) } : null,
     dossier,
   }, {
@@ -422,6 +435,8 @@ function savedReads(dir: string) {
   return rows;
 }
 const inUniverse = (x: Row) => !x.dead && x.age_h >= UNIVERSE.minAgeH && x.mcap >= UNIVERSE.minMcap && !fakeMarket({ mcap: x.mcap, liq: x.liq, vol1h: x.vol1h, buys1h: x.buys1h, sells1h: x.sells1h });
+/** The LEARN population (floor.ts): what the models fit on, wider than what Dexter trades. */
+const inLearn = (x: Row) => !x.dead && x.age_h >= LEARN.minAgeH && x.mcap >= LEARN.minMcap && !fakeMarket({ mcap: x.mcap, liq: x.liq, vol1h: x.vol1h, buys1h: x.buys1h, sells1h: x.sells1h });
 
 /** Weighted AUC: the chance a dropped read scores above a held one, each pair weighted by its two coins' weights. */
 function wAuc(items: { s: number; y: boolean; w: number }[]) {
@@ -545,7 +560,7 @@ async function sweep(n = 50, withLp = true) {
   };
   for (const iv of ["1m", "5m", "1h"] as const) {
     for (const t of await trending(iv, 100).catch(logged(`trending ${iv}`))) add(t.address, t, `trending_${iv}`);
-    // the same board by VOLUME and already $200k+: the default order is GMGN's hotness, which buries big-volume coins
+    // the same board by VOLUME and already over the floor: the default order is GMGN's hotness, which buries big-volume coins
     for (const t of await trending(iv, 100, ["--order-by", "volume", "--min-marketcap", String(UNIVERSE.minMcap)]).catch(logged(`trending ${iv} by volume`))) add(t.address, t, `trending_${iv}_by_volume`);
   }
   const tr = await trenches(["--type", "completed", "near_completion", "new_creation", "--min-created", `${UNIVERSE.minAgeH * 60}m`, "--min-marketcap", String(UNIVERSE.minMcap)]).catch((e) => (logged("trenches")(e), {} as Record<string, H[]>));
@@ -567,6 +582,7 @@ async function sweep(n = 50, withLp = true) {
   // graduated and slipped in), and a migrated coin's open_timestamp is its pool's
   const mcap = (t: Record<string, unknown>) => num(t.market_cap || t.usd_market_cap);
   // a Karma caller's coin has no board row (no mcap yet): the live check below decides
+  for (const m of [...found.keys()]) if (avoided(m)) { console.log(`skip ${m}: ${avoided(m)}`); found.delete(m); }
   const pre = [...found.entries()].filter(([, f]) => (mcap(f.row) >= UNIVERSE.minMcap || f.via.some((v) => v.startsWith("karma_caller"))) && !num(f.row.is_honeypot));
   const spot: typeof pre = [];
   let infoFails = 0, noPair = 0;
@@ -680,6 +696,13 @@ async function board(n = 20) {
  *  data/quant/outcomes.json, keyed like scores.json (file:mint) and calls (call:<id>). */
 const OUT_H = [6, 24, 72] as const;
 type Path = { t: number; h: number; l: number; c: number }[];
+const TOUCH = { up: [10, 15, 25, 50], down: [10, 15, 20, 35] };
+/** Did a bracket hit its take-profit first? From the touch grid; null when the read has no grid yet. */
+export const upFirst = (h24: H | undefined, up: number, down: number) => {
+  const t = h24?.touch; if (!t) return null;
+  const u = t[`u${up}`], d = t[`d${down}`];
+  return u != null && (d == null || u < d);
+};
 function pathStats(cs: Path, t0: number, p0: number) {
   const o: H = {};
   for (const h of OUT_H) {
@@ -687,20 +710,25 @@ function pathStats(cs: Path, t0: number, p0: number) {
     if (!w.length || cs[cs.length - 1].t < t0 + (h - 1) * 3600) continue; // window not over yet
     const up = w.findIndex((c) => c.h >= (1 + UPSIDE.up) * p0), dn = w.findIndex((c) => c.l <= (1 - UPSIDE.down) * p0);
     o[`h${h}`] = { max: r3(Math.max(...w.map((c) => c.h)) / p0 - 1), min: r3(Math.min(...w.map((c) => c.l)) / p0 - 1), end: r3(w[w.length - 1].c / p0 - 1), up50_first: up >= 0 && (dn < 0 || up < dn), down35: dn >= 0 };
+    // first-touch hour of a grid of levels (17 Oct), so any bracket can be graded later: "+25% before -20%" = u25 < d20.
+    // On 1h candles both inside one candle is ambiguous: graded as the stop first (the conservative read).
+    if (h === 24) o.h24.touch = Object.fromEntries([...TOUCH.up.map((x) => [`u${x}`, w.findIndex((c) => c.h >= (1 + x / 100) * p0)]), ...TOUCH.down.map((x) => [`d${x}`, w.findIndex((c) => c.l <= (1 - x / 100) * p0)])].map(([k, i]) => [k, (i as number) < 0 ? null : Math.max(0, Math.round((w[i as number].t - t0) / 3600))]));
   }
   return o;
 }
 const CALLS_FILE = () => path.join(process.cwd(), "data", "quant", "calls.json");
-type Call = { id: string; at: number; mint: string; symbol: string; pair: string; price_usd: number; action: string; grade: string; by: string; note: string; pool?: string; tvl_usd?: number; base_fee_pct?: number };
+type Call = { id: string; at: number; mint: string; symbol: string; pair: string; price_usd: number; mcap_usd?: number; action: string; grade: string; by: string; note: string; pool?: string; tvl_usd?: number; base_fee_pct?: number };
 const loadCalls = (): Call[] => { try { return JSON.parse(readFileSync(CALLS_FILE(), "utf8")); } catch { return []; } };
 const CALL_ACTIONS = ["avoid", "buy", "sol_below", "token_above", "skip", "watch", "asked"];
 
-async function logCall(mint: string, action: string, grade: string, by: string, note: string) {
+export async function logCall(mint: string, action: string, grade: string, by: string, note: string) {
   if (!CALL_ACTIONS.includes(action)) throw new Error(`action must be one of ${CALL_ACTIONS.join(", ")}`);
   const live = await dexPair(mint);
   if (!live) throw new Error(`no live pair for ${mint}`);
+  if (action !== "avoid" && action !== "skip" && action !== "asked" && avoided(mint)) throw new Error(`${action} refused: ${avoided(mint)}`);
+  if (action !== "avoid" && action !== "skip" && action !== "asked" && belowFloor(Number((live as any).marketCap ?? (live as any).fdv ?? 0))) throw new Error(`${action} refused: ${floorWhy(Number((live as any).marketCap ?? (live as any).fdv ?? 0))}`);
   const sym = (live as any).baseToken?.symbol ?? (((await tokenInfo(mint).catch(() => ({}))) as { symbol?: string }).symbol ?? "?");
-  const c: Call = { id: `${Date.now().toString(36)}-${mint.slice(0, 4)}`, at: Math.floor(Date.now() / 1000), mint, symbol: sym, pair: live.pairAddress, price_usd: Number(live.priceUsd), action, grade, by, note };
+  const c: Call = { id: `${Date.now().toString(36)}-${mint.slice(0, 4)}`, at: Math.floor(Date.now() / 1000), mint, symbol: sym, pair: live.pairAddress, price_usd: Number(live.priceUsd), mcap_usd: Math.round(Number((live as any).marketCap ?? (live as any).fdv ?? 0)), action, grade, by, note };
   if (action === "sol_below" || action === "token_above") { const p = await deepestPool(mint).catch(() => null); if (p) Object.assign(c, { pool: p.address, tvl_usd: Math.round(p.tvl), base_fee_pct: p.pool_config.base_fee_pct }); }
   const all = loadCalls(); all.push(c);
   writeFileSync(CALLS_FILE(), JSON.stringify(all, null, 1));
@@ -713,11 +741,12 @@ async function outcomes() {
   const done: Record<string, H> = (() => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; } })();
   const now = Date.now() / 1000;
   const want: { key: string; pair: string; mint: string; t0: number; p0: number }[] = [];
-  for (const [key, x] of savedReads(dir)) if (x.pair && x.price_usd && !done[key]?.h72 && num(done[key]?.tries) < 3 && now > x.read_at + 7 * 3600) want.push({ key, pair: x.pair, mint: x.mint, t0: x.read_at, p0: x.price_usd });
-  for (const c of loadCalls()) { const key = `call:${c.id}`; if (!done[key]?.h72 && num(done[key]?.tries) < 3 && now > c.at + 7 * 3600) want.push({ key, pair: c.pair, mint: c.mint, t0: c.at, p0: c.price_usd }); }
+  const reads = savedReads(dir), floor = floorOf(reads);
+  for (const [key, x] of reads) if (!belowFloor(x.mcap) && x.pair && x.price_usd && (!done[key]?.h72 || (done[key]?.h24 && !done[key].h24.touch)) && num(done[key]?.tries) < 3 && now > x.read_at + 7 * 3600) want.push({ key, pair: x.pair, mint: x.mint, t0: x.read_at, p0: x.price_usd });
+  for (const c of loadCalls()) { const key = `call:${c.id}`; if (floor.call(c) && (!done[key]?.h72 || (done[key]?.h24 && !done[key].h24.touch)) && num(done[key]?.tries) < 3 && now > c.at + 7 * 3600) want.push({ key, pair: c.pair, mint: c.mint, t0: c.at, p0: c.price_usd }); }
   const byPair = new Map<string, typeof want>();
   for (const w of want) byPair.set(w.pair, [...(byPair.get(w.pair) ?? []), w]);
-  console.log(`outcomes: ${want.length} reads and calls to bring up to date, ${byPair.size} pools`);
+  console.log(`outcomes: ${want.length} reads and calls to bring up to date, ${byPair.size} pools (only $${MIN_TRADE_MCAP / 1e6}M+ at read or call, floor.ts)`);
   let calls = 0;
   for (const [pair, W] of byPair) {
     const cs: Path = [];
@@ -741,16 +770,26 @@ async function outcomes() {
   }
   writeFileSync(file, JSON.stringify(done, null, 1));
   console.log(`outcomes: ${calls} Gecko calls · ${Object.values(done).filter((x) => x.h24).length} with 24h, ${Object.values(done).filter((x) => x.h72).length} with 72h`);
-  scoreboard(done);
+  scoreboard(done, floor);
 }
 
 /** The calls, by who / action / grade, against everything read in the same days (the baseline a call has to beat). */
-function scoreboard(done: Record<string, H>) {
-  const calls = loadCalls();
-  const base = Object.entries(done).filter(([k, x]) => !k.startsWith("call:") && x.h24);
+/** Pedro, 17 Oct: "we don't score any old calls sub 5 million mcap". A read is in at its own mcap; a call at its stored
+ *  mcap, else its price times the coin's supply as the reads measured it (mcap / price); a call with neither is out. */
+export const floorNow = () => floorOf(savedReads(path.join(process.cwd(), "data", "quant")));
+function floorOf(reads: Map<string, Row>) {
+  const supply = new Map<string, number>();
+  for (const x of reads.values()) if (x.mcap > 0 && x.price_usd > 0) supply.set(x.mint, x.mcap / x.price_usd);
+  const callMcap = (c: Call) => c.mcap_usd ?? (supply.has(c.mint) ? c.price_usd * supply.get(c.mint)! : 0);
+  return { read: (key: string) => !belowFloor(reads.get(key)?.mcap ?? 0), call: (c: Call) => !belowFloor(callMcap(c)) };
+}
+
+function scoreboard(done: Record<string, H>, floor: ReturnType<typeof floorOf>) {
+  const calls = loadCalls().filter(floor.call);
+  const base = Object.entries(done).filter(([k, x]) => !k.startsWith("call:") && x.h24 && floor.read(k));
   const rate = (L: H[], f: (x: H) => boolean) => (L.length ? Math.round((L.filter(f).length / L.length) * 100) : 0);
   const mean = (L: H[], f: (x: H) => number) => (L.length ? Math.round((L.reduce((a, x) => a + f(x), 0) / L.length) * 100) : 0);
-  console.log(`\nbaseline, every read with 24h in (${base.length}): +50% before -35% ${rate(base.map((e) => e[1]), (x) => x.h24.up50_first)}% · fell 35% ${rate(base.map((e) => e[1]), (x) => x.h24.down35)}% · mean end ${mean(base.map((e) => e[1]), (x) => x.h24.end)}%`);
+  console.log(`\nbaseline, every $${MIN_TRADE_MCAP / 1e6}M+ read with 24h in (${base.length}): +50% before -35% ${rate(base.map((e) => e[1]), (x) => x.h24.up50_first)}% · fell 35% ${rate(base.map((e) => e[1]), (x) => x.h24.down35)}% · mean end ${mean(base.map((e) => e[1]), (x) => x.h24.end)}%`);
   if (!calls.length) return console.log("calls ledger: empty (npm run quant -- call <mint> <action> <grade> [note])");
   const groups = new Map<string, H[]>();
   for (const c of calls) { const o = done[`call:${c.id}`]; const g = `${c.by} ${c.action} ${c.grade}`; groups.set(g, [...(groups.get(g) ?? []), { c, o }]); }
@@ -789,10 +828,35 @@ function fitLogit(X: number[][], y: number[], w: number[], l2 = 0.5) {
 export const modelP = (m: { b: number[]; mu: number[]; sd: number[] }, x: number[]) => 1 / (1 + Math.exp(-(m.b[0] + x.reduce((a, v, j) => a + ((v - m.mu[j]) / m.sd[j]) * m.b[j + 1], 0))));
 export function loadDropModel() { try { return JSON.parse(readFileSync(MODEL_FILE(), "utf8")) as { b: number[]; mu: number[]; sd: number[]; test: Record<string, unknown> }; } catch { return null; } }
 
+/** The same out-of-sample test, cut to the JUDGE slice ($5M+ at read): is the model any good where Pedro trades? */
+function judgeSlice(test: { x: Row; y: number }[], P: number[], tw: number[]) {
+  const I = test.map((_, i) => i).filter((i) => inJudge(test[i].x.mcap));
+  const ev = I.filter((i) => test[i].y);
+  const auc = ev.length && ev.length < I.length ? wAuc(I.map((i) => ({ s: P[i], y: !!test[i].y, w: tw[i] }))) : null;
+  console.log(`  where Pedro trades (JUDGE, ${FLOOR}+ at read): ${I.length} test reads, ${ev.length} events${auc != null ? `, AUC ${auc.toFixed(2)}` : ""}${ev.length < 5 ? " · too few events to grade it there: the wider test stands in" : ""}`);
+  return { n: I.length, events: ev.length, auc };
+}
+
+/** Every fit is kept (data/quant/models/<name>-<time>.json); it goes live only if its test earns trust (floor.ts TRUST).
+ *  An untrusted fit never replaces a trusted live model; with no trusted model, the live file is marked untrusted and
+ *  its number is not used (dropP returns null). */
+function promote(name: string, live: string, m: H) {
+  const verdict = trustOf(m.test);
+  m.trusted = verdict.trusted; m.trust_why = verdict.why;
+  const vdir = path.join(process.cwd(), "data", "quant", "models");
+  mkdirSync(vdir, { recursive: true });
+  writeFileSync(path.join(vdir, `${name}-${m.fitted_at.slice(0, 16).replace(/[-:]/g, "")}.json`), JSON.stringify(m, null, 1));
+  const cur = (() => { try { return JSON.parse(readFileSync(live, "utf8")) as H; } catch { return null; } })();
+  if (verdict.trusted || !cur?.trusted) {
+    writeFileSync(live, JSON.stringify(m, null, 1));
+    console.log(`  ${name} model: ${verdict.trusted ? "TRUSTED, live" : `NOT TRUSTED (${verdict.why.join("; ")}): live but its number is not used`}`);
+  } else console.log(`  ${name} model: new fit NOT TRUSTED (${verdict.why.join("; ")}): kept as a candidate, the trusted ${cur.fitted_at?.slice(0, 16)} fit stays live`);
+}
+
 function dropModel() {
   const dir = path.join(process.cwd(), "data", "quant");
   const done: Record<string, H> = JSON.parse(readFileSync(path.join(dir, "scores.json"), "utf8"));
-  const L = [...savedReads(dir).entries()].filter(([k, x]) => inUniverse(x) && done[k]?.status === "ok")
+  const L = [...savedReads(dir).entries()].filter(([k, x]) => inLearn(x) && done[k]?.status === "ok")
     .map(([k, x]) => ({ x, X: modelX(x), y: done[k].min_ret <= -DROP.drop ? 1 : 0 })).filter((r) => r.X).sort((a, b) => a.x.read_at - b.x.read_at) as { x: Row; X: number[]; y: number }[];
   const wts = (R: typeof L) => { const per = new Map<string, number>(); for (const r of R) per.set(r.x.mint, (per.get(r.x.mint) ?? 0) + 1); return R.map((r) => 1 / per.get(r.x.mint)!); };
   const cut = Math.floor(L.length * 0.6), train = L.slice(0, cut), test = L.slice(cut);
@@ -809,9 +873,11 @@ function dropModel() {
   if (J.length) console.log(`  on the ${J.length} test reads Jev answered (${J.filter(({ r }) => r.y).length} drops): model AUC ${aucMJ?.toFixed(2)} vs Jev ${aucJ?.toFixed(2)}`);
   const buckets = [[0, 0.1], [0.1, 0.25], [0.25, 0.5], [0.5, 1.01]];
   console.log(`  calibration on test: ${buckets.map(([a, b]) => { const I = P.map((p, i) => i).filter((i) => P[i] >= a && P[i] < b); return I.length ? `said ${Math.round(a * 100)}-${Math.round(Math.min(b, 1) * 100)}%: ${I.length} reads, ${Math.round((I.filter((i) => test[i].y).length / I.length) * 100)}% dropped` : null; }).filter(Boolean).join(" · ")}`);
+  const judge = judgeSlice(test, P, tw);
   const full = fitLogit(L.map((r) => r.X), L.map((r) => r.y), wts(L));
   console.log(`  weights (standardized; + = more drops): age ${full.b[1].toFixed(2)}, buys 1h ${full.b[2].toFixed(2)}, 6h change ${full.b[3].toFixed(2)}`);
-  writeFileSync(MODEL_FILE(), JSON.stringify({ ...full, inputs: ["log1p(age_h)", "log1p(buys_1h)", "h6_change"], fitted_at: new Date().toISOString(), reads: L.length, test: { auc: aucM, auc_jev_same_reads: aucJ, auc_model_same_reads: aucMJ, n: test.length, drops } }, null, 1));
+  const t = { auc: aucM, auc_jev_same_reads: aucJ, auc_model_same_reads: aucMJ, n: test.length, drops, events: drops, event_coins: new Set(test.filter((r) => r.y).map((r) => r.x.mint)).size, judge };
+  promote("drop", MODEL_FILE(), { ...full, inputs: ["log1p(age_h)", "log1p(buys_1h)", "h6_change"], fitted_at: new Date().toISOString(), learn: LEARN, reads: L.length, test: t });
   upsideModel(L.map((r) => r.x));
 }
 
@@ -831,7 +897,8 @@ function upsideModel(rows: Row[]) {
   console.log(`upside model (+50% before -35% in 24h): train ${train.length}, test ${test.length} reads (${ups} hits, ${new Set(test.filter((r) => r.y).map((r) => r.x.mint)).size} coins) · test AUC ${auc?.toFixed(2)} · each input alone (AUC, higher value → more hits): ${alone}`);
   const full = fitLogit(L.map((r) => r.X), L.map((r) => r.y), wts(L));
   console.log(`  weights (standardized; + = more hits): age ${full.b[1].toFixed(2)}, buys 1h ${full.b[2].toFixed(2)}, 6h change ${full.b[3].toFixed(2)}`);
-  writeFileSync(path.join(process.cwd(), "data", "quant", "upside-model.json"), JSON.stringify({ ...full, fitted_at: new Date().toISOString(), reads: L.length, test: { auc, n: test.length, hits: ups } }, null, 1));
+  const judge = judgeSlice(test, P, tw);
+  promote("upside", path.join(process.cwd(), "data", "quant", "upside-model.json"), { ...full, fitted_at: new Date().toISOString(), learn: LEARN, reads: L.length, test: { auc, n: test.length, hits: ups, events: ups, event_coins: new Set(test.filter((r) => r.y).map((r) => r.x.mint)).size, judge } });
 }
 
 // ---------- the lookout (Pedro, 11 Oct) ----------
@@ -856,9 +923,9 @@ function addLook(L: Look[], x: Omit<Look, "added_at">) {
   return true;
 }
 /** P(30% drop in 60m) from the saved drop model, on fields every screen row and live pair has. */
-function dropP(age_h: number, buys1h: number, h6pct: number) {
-  const m = loadDropModel();
-  return m ? modelP(m, [Math.log1p(age_h), Math.log1p(Math.max(0, buys1h)), Math.max(-1, Math.min(5, h6pct / 100))]) : null;
+export function dropP(age_h: number, buys1h: number, h6pct: number) {
+  const m = loadDropModel() as (ReturnType<typeof loadDropModel> & { trusted?: boolean }) | null;
+  return m?.trusted ? modelP(m, [Math.log1p(age_h), Math.log1p(Math.max(0, buys1h)), Math.max(-1, Math.min(5, h6pct / 100))]) : null;
 }
 
 function lookoutFromSweep(screens: H[], reads: H[]) {
@@ -931,11 +998,12 @@ async function lookout() {
     const insiders = lf?.insiders_hold_pct ?? null, flagged = lf?.flagged_hold_pct ?? null, serial = kb?.serial_bundlers_hold_pct ?? null;
     const bundlesOut = [insiders, flagged, serial].every((v) => v === null || v <= LOOK.bundlesOutPct) && lf !== null;
     const stable = sh.state === "stabilizing" || sh.state === "picking up";
-    const coinNo = [!stable ? sh.state : null, !bundlesOut ? (lf ? `bundles not out (insiders ${insiders ?? "-"}%, flagged ${flagged ?? "-"}%, serial bundlers ${serial ?? "-"}%)` : "launch not scanned by isitbundled") : null,
+    const floor = belowFloor(num(live.marketCap)) ? floorWhy(num(live.marketCap)) : null;
+    const coinNo = [floor, !stable ? sh.state : null, !bundlesOut ? (lf ? `bundles not out (insiders ${insiders ?? "-"}%, flagged ${flagged ?? "-"}%, serial bundlers ${serial ?? "-"}%)` : "launch not scanned by isitbundled") : null,
       cashout > 50 ? `dev sent ${Math.round(cashout)} SOL to exchanges in 7d` : null, p !== null && p > LOOK.maxModelP ? `drop risk ${Math.round(p * 100)}%` : null, liq < LOOK.minLiqUsd ? `liquidity $${Math.round(liq / 1e3)}k` : null].filter(Boolean) as string[];
     const pool = await deepestPool(l.mint).catch(() => null);
     const swing6 = cs.length >= 6 ? Math.max(...cs.slice(-6).map((c) => c.h)) / Math.min(...cs.slice(-6).map((c) => c.l)) - 1 : 9;
-    const lpNo = [!stable ? sh.state : null, !bundlesOut ? "bundles not out" : null, cashout > 50 ? "dev cashing out" : null, !pool ? "no SOL Meteora pool" : pool.tvl < LOOK.lpMinTvlUsd ? `pool TVL $${Math.round(pool.tvl / 1e3)}k` : null, swing6 > LOOK.lpMaxSwing6h ? `6h swing ${Math.round(swing6 * 100)}%` : null].filter(Boolean) as string[];
+    const lpNo = [floor, !stable ? sh.state : null, !bundlesOut ? "bundles not out" : null, cashout > 50 ? "dev cashing out" : null, !pool ? "no SOL Meteora pool" : pool.tvl < LOOK.lpMinTvlUsd ? `pool TVL $${Math.round(pool.tvl / 1e3)}k` : null, swing6 > LOOK.lpMaxSwing6h ? `6h swing ${Math.round(swing6 * 100)}%` : null].filter(Boolean) as string[];
     const since = l.added_price ? Number(live.priceUsd) / l.added_price - 1 : null;
     console.log(`${tag.padEnd(22)} LP ${lpNo.length ? "no " : "YES"} · coin ${coinNo.length ? "no " : "YES"} · ${sh.state}${sh.fall_from_peak !== undefined ? ` (fell ${Math.round(num(sh.fall_from_peak) * 100)}%, low ${sh.low_hours_ago}h ago, 12h band ${Math.round(num(sh.band_12h) * 100)}%, vol 12h $${Math.round(num(sh.volume_12h_usd) / 1e3)}k x${sh.volume_12h_vs_prior})` : ""} · ${since === null ? "" : `${since >= 0 ? "+" : ""}${Math.round(since * 100)}% since added · `}insiders ${insiders ?? "-"}%${l.at_add.insiders_hold_pct !== null ? ` (was ${l.at_add.insiders_hold_pct}%)` : ""}, serial bundlers ${serial ?? "-"}% · drop risk ${p === null ? "-" : Math.round(p * 100) + "%"}`);
     const reasons = [...new Set([...coinNo, ...lpNo.filter((r) => !coinNo.some((c) => c.startsWith(r.split(" (")[0].slice(0, 12))))])];
@@ -1246,6 +1314,13 @@ function printRead(r: Awaited<ReturnType<typeof spotRead>>) {
   console.log(`${spotLine(r)} · 1h bought/sold $${k(m["1h"].buy_usd)}/$${k(m["1h"].sell_usd)} (avg trade $${m["1h"].avg_trade_usd}) · $500+ ratio ${d.big_money_500usd?.ratio ?? "-"}`);
   console.log(`bundlers hold ${c?.bundlers?.holding_pct ?? "-"}%, ${c?.bundlers?.sold_last_15m ?? "-"} sold in 15m · smart money holds ${c?.smart?.holding_pct ?? "-"}% · top100 selling in 15m ${e?.top100_selling_last_15m ?? "-"} · one-hand clusters ${e?.funding_clusters_2plus ?? "-"}`);
   for (const g of (e?.groups ?? []).filter((g: any) => g.wallets && g.group !== "top100")) console.log(`  if ${g.group} (${g.wallets}w, ${g.supply_pct}%) dumps: ${g.price_left_pct}% of the price left`);
+  const kn = d.karma_now;
+  if (kn) {
+    const top20 = kn.day?.top20_trades ?? [], sold = top20.reduce((a: number, t: any) => a + (t.sell_sol ?? 0), 0), bought = top20.reduce((a: number, t: any) => a + (t.buy_sol ?? 0), 0);
+    if (kn.scan) console.log(`karma scan: ${kn.scan.verdict ?? (kn.scan.eligible ? "-" : "not eligible: " + (kn.scan.refusal ?? []).join(", "))}${kn.scan.partial ? " (partial)" : ""} · ${(kn.scan.readout ?? []).join(" ")}`);
+    console.log(`karma: ${kn.life?.stage ?? "-"} · dev ${kn.dev_record?.grade ?? "-"} (${kn.dev_record?.launches ?? "?"} launches, ${kn.dev_record?.dumps ?? "?"} dumps, ${kn.dev_record?.bundles ?? "?"} bundled) · top30 bad ${kn.holders_vs_memory?.top30_bad_pct ?? "-"}% good ${kn.holders_vs_memory?.top30_good_pct ?? "-"}% · crews ${kn.crews_holding.length} · last ${kn.day?.hours_covered ?? "-"}h: ${kn.day?.moves.length ?? "-"} big moves, ${kn.day?.identical_buys.length ?? "-"} identical-buy groups, top20 sold ${sold.toFixed(1)} / bought ${bought.toFixed(1)} SOL`);
+    for (const f of kn.holders_vs_memory?.flagged ?? []) console.log(`  ${f.wallet} ${f.pct}% ${f.verdict}: ${f.tags.join(", ")}`);
+  }
   if (!s) return console.log("pump.fun social: unavailable");
   console.log(`pump.fun: ${s.callouts} callouts (${s.callouts_last_1h} in 1h, ${s.callouts_last_15m} in 15m) · median call at $${k(s.median_call_mcap ?? 0)}, median position $${s.median_bought_usd} · ${s.still_holding_pct}% still hold · big callers holding ${s.big_callers_holding}, exited ${s.big_callers_exited}`);
   for (const b of s.big_callers) {
@@ -1258,6 +1333,8 @@ function printRead(r: Awaited<ReturnType<typeof spotRead>>) {
 async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
+  // one heavy run at a time (lock.ts): a second sweep / rank / thesis waits instead of doubling GeckoTerminal's load
+  if (["sweep", "rank", "thesis"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
@@ -1274,6 +1351,10 @@ async function main() {
   else if (cmd === "lookout") return lookout();
   else if (cmd === "training") { const { buildTraining } = await import("./training"); return buildTraining(); }
   else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
+  else if (cmd === "thesis") { const T = await import("./thesisfile"); await (arg === "gaps" ? T.thesisGaps(process.argv[4]) : T.thesisFile(arg, process.argv[4])); process.exit(0); } // Karma's cache timers keep the loop alive: a finished run must not block the next (18 Oct)
+  else if (cmd === "grok-in") { const R = await import("./rank"); return await R.grokIn(arg, process.argv[4]); }
+  else if (cmd === "rank") { const R = await import("./rank"); return arg === "more" ? R.rankMore(Number(process.argv[4]) || Infinity, Number(process.argv[5]) || 6) : R.rank(arg); }
+  else if (cmd === "damm") { const { dammScan } = await import("./damm"); await dammScan(Number(arg) || 40); return; }
   else if (cmd === "lpsim") { const { lpBacktest, lpReport } = await import("./lpsim"); return lpReport((await lpBacktest()) as never); }
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);

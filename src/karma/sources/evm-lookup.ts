@@ -2,6 +2,7 @@ import type { KV } from "../cache";
 import { fetchJson } from "../http";
 import { evmChain, evmChains, evmTokenMeta, evmTotalSupply, type EvmChain } from "./evm";
 import type { PumpEvmCoin } from "./pumpfun";
+import { gtJson } from "./geckoterminal";
 
 /**
  * Finding an EVM coin pump.fun doesn't know. pump's record is the richest source, but a Robinhood
@@ -30,7 +31,7 @@ function chainFromDexId(dexChain: string): EvmChain | null {
   const byKey: Record<string, number> = { bsc: 56, base: 8453, ethereum: 1, hyperevm: 999, hyperliquid: 999 };
   if (byKey[k]) return evmChain(byKey[k]);
   if (k.includes("robinhood")) return evmChain(4663);
-  return null;
+  return evmChains().find((c) => (c.dex ?? c.key) === k) ?? null;
 }
 
 interface DexPair {
@@ -79,7 +80,7 @@ async function fromGeckoTerminal(mint: string): Promise<EvmCoinRecord | null> {
   const chains = evmChains().filter((c) => c.gt);
   const hits = await Promise.all(
     chains.map(async (chain) => {
-      const r = await fetchJson<GtToken>(`https://api.geckoterminal.com/api/v2/networks/${chain.gt}/tokens/${mint}?include=top_pools`, {}, { retries: 0, timeoutMs: 8000 }).catch(() => null);
+      const r = await gtJson<GtToken>(`/networks/${chain.gt}/tokens/${mint}?include=top_pools`, { retries: 0, timeoutMs: 8000 }).catch(() => null);
       return r?.data?.attributes ? { chain, r } : null;
     }),
   );

@@ -29,7 +29,7 @@ export class MemoryCache implements KV {
 
 /** Local disk cache for the CLI, so re-running validation after a threshold tweak costs no API calls. */
 export class FileCache implements KV {
-  constructor(private readonly dir = path.join(process.cwd(), ".cache")) {}
+  constructor(private readonly dir = path.join(/* turbopackIgnore: true */ process.cwd(), ".cache")) {}
 
   private file(key: string) {
     const h = createHash("sha1").update(key).digest("hex");

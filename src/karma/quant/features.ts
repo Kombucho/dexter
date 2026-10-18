@@ -7,6 +7,7 @@ import {
   rsi14, stochRsi, volumeZ, vwapDist,
 } from "./indicators";
 import type { QuantFeatures } from "./types";
+import { realQuotePairs } from "../constants";
 
 /** Live market numbers for the snapshot (DexScreener). */
 export interface MarketNow {
@@ -163,12 +164,14 @@ export async function fetchMarketNow(mint: string, chain = "solana"): Promise<Ma
     if (!res.ok) return null;
     const pairs = (await res.json()) as Array<{
       baseToken?: { address?: string };
+      quoteToken?: { address?: string };
       priceUsd?: string;
+      volume?: { h24?: number };
       marketCap?: number;
       fdv?: number;
       liquidity?: { usd?: number };
     }>;
-    const mine = (Array.isArray(pairs) ? pairs : []).filter((p) => p.baseToken?.address?.toLowerCase() === mint.toLowerCase());
+    const mine = realQuotePairs((Array.isArray(pairs) ? pairs : []).filter((p) => p.baseToken?.address?.toLowerCase() === mint.toLowerCase()));
     if (!mine.length) return null;
     const top = mine.reduce((a, b) => ((b.liquidity?.usd ?? 0) > (a.liquidity?.usd ?? 0) ? b : a));
     return {

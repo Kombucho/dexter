@@ -1,4 +1,5 @@
 import type { KV } from "../cache";
+import { gtFetch } from "./geckoterminal";
 
 /**
  * Chart health for coins old enough to have a real chart. Indicators (RSI, MACD, Bollinger), a
@@ -19,7 +20,6 @@ export interface Candle {
   v: number;
 }
 
-const GT = "https://api.geckoterminal.com/api/v2";
 /** Minimum candles for indicators to be stable (MACD 26+9 is the binding constraint). */
 const MIN_CANDLES = 50;
 
@@ -48,9 +48,7 @@ export async function fetchOHLCV(
   const hit = await cache.get<Candle[]>(key);
   if (hit) return hit;
   try {
-    const res = await fetch(`${GT}/networks/${network}/pools/${pool}/ohlcv/${timeframe}?${aggregate > 1 ? `aggregate=${aggregate}&` : ""}limit=${Math.min(limit, 300)}&currency=usd${token ? `&token=${token}` : ""}`, {
-      signal: AbortSignal.timeout(8000),
-    });
+    const res = await gtFetch(`/networks/${network}/pools/${pool}/ohlcv/${timeframe}?${aggregate > 1 ? `aggregate=${aggregate}&` : ""}limit=${Math.min(limit, 300)}&currency=usd${token ? `&token=${token}` : ""}`);
     if (!res.ok) return null;
     const j = (await res.json()) as { data?: { attributes?: { ohlcv_list?: number[][] } } };
     const list = j.data?.attributes?.ohlcv_list ?? [];
@@ -148,7 +146,7 @@ export interface VolumeTrend {
 }
 
 /**
- * Pedro's test: bucket volume into 2-hour windows and only call it a real trend when the last three
+ * Kombucho's test: bucket volume into 2-hour windows and only call it a real trend when the last three
  * consecutive windows all carried volume. Assumes hourly candles (2 candles per window).
  */
 export function volumeTrend(candles: Candle[]): VolumeTrend | null {
@@ -239,7 +237,7 @@ export async function resolveTopPool(network: string, mint: string, cache: KV): 
   const hit = await cache.get<string | null>(key);
   if (hit !== undefined) return hit;
   try {
-    const res = await fetch(`${GT}/networks/${network}/tokens/${mint}/pools?page=1`, { signal: AbortSignal.timeout(8000) });
+    const res = await gtFetch(`/networks/${network}/tokens/${mint}/pools?page=1`);
     if (!res.ok) return null;
     const j = (await res.json()) as { data?: GtPool[] };
     const best = pickTopPool(network, j.data ?? []);

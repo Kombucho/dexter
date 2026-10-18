@@ -1,0 +1,477 @@
+{
+  "generated_at": "2026-10-15T19:31:37.903Z",
+  "window": {
+    "pre_s": 1800,
+    "post_s": 900
+  },
+  "callers": [
+    {
+      "caller": "4Be9CvxqHW6BYiRAxW9Q3xu1ycTMWaL5z8NX4HR3ha7t",
+      "handle": "idrawline",
+      "followers": 578930,
+      "grade": "B",
+      "calls_read": 4,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "J23qr98GjGJJqKq9CBEnyRhHbmkaVxtTJNNxKu597wsA",
+      "handle": "gr3gor14n",
+      "followers": 183519,
+      "grade": "B",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "5YRgrP3mjGzrzirYYN5HAQH19cTYREYwGxW6XRJQUzij",
+      "handle": "slingoorio",
+      "followers": 168849,
+      "grade": "C",
+      "calls_read": 26,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "8deJ9xeUvXSJwicYptA9mHsU2rN2pDx37KWzkDkEXhU6",
+      "handle": "CookerFlips",
+      "followers": 139533,
+      "grade": "D",
+      "calls_read": 30,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "21rgbFW6sujQovCw3qt6R2EdE97Yzzvk8sSc37Bb72Cm",
+      "handle": "hexiecs",
+      "followers": 129940,
+      "grade": "D",
+      "calls_read": 8,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "6DQAGJT7VZPVBsuG4kn3AvpyHCEi7B2RFFvMZdbqQqqP",
+      "handle": "Cupseyy",
+      "followers": 126626,
+      "grade": "D",
+      "calls_read": 29,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "8MaVa9kdt3NW4Q5HyNAm1X5LbR8PQRVDc1W8NMVK88D5",
+      "handle": "daumenxyz",
+      "followers": 123289,
+      "grade": "F",
+      "calls_read": 25,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "EnPjBjzy6zaufzpZ2m3Q8nPS3KpyiRxNLKtcSiMYwWCa",
+      "handle": "collectible",
+      "followers": 118941,
+      "grade": "D",
+      "calls_read": 25,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "5hAgYC8TJCcEZV7LTXAzkTrm7YL29YXyQQJPCNrG84zM",
+      "handle": "Schoen_xyz",
+      "followers": 118861,
+      "grade": "D",
+      "calls_read": 28,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "6S8GezkxYUfZy9JPtYnanbcZTMB87Wjt1qx3c6ELajKC",
+      "handle": "nyhrox",
+      "followers": 113504,
+      "grade": "D",
+      "calls_read": 26,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "CAPn1yH4oSywsxGU456jfgTrSSUidf9jgeAnHceNUJdw",
+      "handle": "cap100x",
+      "followers": 113269,
+      "grade": "D",
+      "calls_read": 27,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "5f1AoBaqeBZ3sQhNVQp7xYANb7ykj4xzYBh8eW5RYyFE",
+      "handle": "CryptoDevinL",
+      "followers": 95823,
+      "grade": "D",
+      "calls_read": 3,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "5B52w1ZW9tuwUduueP5J7HXz5AcGfruGoX6YoAudvyxG",
+      "handle": "Yennii56",
+      "followers": 94230,
+      "grade": "D",
+      "calls_read": 28,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "DNsh1UfJdxmze6T6GV9QK5SoFm7HsM5TRNxVuwVgo8Zj",
+      "handle": "Hashbergers",
+      "followers": 92334,
+      "grade": "D",
+      "calls_read": 23,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "GccvEcZqMrcNdp3CarCasGdN5dUfdQ4wZ6iQsk5myRzX",
+      "handle": "SoloFNF",
+      "followers": 90056,
+      "grade": "D",
+      "calls_read": 22,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "EVqxB3F6iUBeWsTpBFQqWwxpqUS8s4NrzgxBvQ2VRbTq",
+      "handle": "faposhi__",
+      "followers": 89483,
+      "grade": "D",
+      "calls_read": 22,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "6qudAN2kV8mtCcYJxb5QQ6Vr15itdHHdeVbYm99NKMhy",
+      "handle": "MemeRetire",
+      "followers": 88300,
+      "grade": "D",
+      "calls_read": 30,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "ApRnQN2HkbCn7W2WWiT2FEKvuKJp9LugRyAE1a9Hdz1",
+      "handle": "runitbackghost",
+      "followers": 87824,
+      "grade": "D",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "BQVz7fQ1WsQmSTMY3umdPEPPTm1sdcBcX9sP7o6kPRmB",
+      "handle": "Limfork",
+      "followers": 87488,
+      "grade": "F",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "7YndBV5gp3VvAiBbSfv8M7CoyMhFsiKeGYWkwee49fTg",
+      "handle": "poe_real69",
+      "followers": 86964,
+      "grade": "D",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "2T5NgDDidkvhJQg8AHDi74uCFwgp25pYFMRZXBaCUNBH",
+      "handle": "untaxxable",
+      "followers": 83694,
+      "grade": "D",
+      "calls_read": 22,
+      "candidates": [
+        {
+          "wallet": "6GTY24Q4ZBBAZM9eCR3fK87mn9R1219Y8MZ5Xaz7xPXj",
+          "caller": "2T5NgDDidkvhJQg8AHDi74uCFwgp25pYFMRZXBaCUNBH",
+          "hits": 6,
+          "of": 22,
+          "sol_out": 19.96335013338505,
+          "other_callers": 0,
+          "copy_bot": false,
+          "proof": {
+            "kind": "shared_tx",
+            "sig": "43o66R5VR8qERZhgaXgQApcJLLH64HiXKjgtigv2cUD9BdWonPdFCg2eamfenoHN7wW5FQSrotPAuW1w6SHdJ8nt"
+          },
+          "runs": [
+            {
+              "wallet": "6GTY24Q4ZBBAZM9eCR3fK87mn9R1219Y8MZ5Xaz7xPXj",
+              "mint": "BtmX3MCSMLua7ZA8bLJpDEMy1eV5BTD5KUEY5RM3pump",
+              "symbol": "Gayle",
+              "call_at": 1791701313,
+              "buy_at": 1791699811,
+              "buy_sig": "13m8jpZQu5X1VYS7VpB8QorMMVfKyoPSwu9pnxQSVDifgxazAaZYonakMyJN1QnwdvThwsNBdPtpEby7t6hwyQT",
+              "sell_sig": "2Bboiqpj9nKDnBbyUPRH3Servsed48ah4785rGpaZF8VSPhjbwH1sWJp2z93Dkx6KQ7en5Abb63aybdsNBbD6aMG",
+              "sol_in": 2.643941855167247,
+              "sol_out": 3.6158213791780396,
+              "lag_vs_caller": 0
+            },
+            {
+              "wallet": "6GTY24Q4ZBBAZM9eCR3fK87mn9R1219Y8MZ5Xaz7xPXj",
+              "mint": "Hh7xPV5urX9HzPoZrYdjW8q14dzwpn1m68ytgbFHq5Sp",
+              "symbol": "CIRCUITINU",
+              "call_at": 1791566103,
+              "buy_at": 1791566068,
+              "buy_sig": "2sGoX8ZvHCZZzBHaPApkPpSi7ajgwUUDg3uxR8ZP4SdsERTGbL7u2yqwtnVXVY1tjobhtXGBF6yDcmqNdBUCi7b2",
+              "sell_sig": "zAUDmEAvLUbreoag9FhFg7D6qQA8yscbVLAWWUtudBbtEcqcLzD7BAZ1axgi7ptmUdYPgfhGEmNTLdaKuWmxyHH",
+              "sol_in": 2.444444443,
+              "sol_out": 3.84464724,
+              "lag_vs_caller": 0
+            },
+            {
+              "wallet": "6GTY24Q4ZBBAZM9eCR3fK87mn9R1219Y8MZ5Xaz7xPXj",
+              "mint": "GS56CZzG1VYT9Wf8Z5SzXAyAq4FQDcrBqAgWuDzipump",
+              "symbol": "LMAOINU!",
+              "call_at": 1791505023,
+              "buy_at": 1791504345,
+              "buy_sig": "33EBdFiwk4Pb9kWuxbL5jQrjBdPpSaFE38pbjGY3wc2tNb2fWMeRAdbp2kTAF535Wce2cjQSZ714jdNA8ouZzod3",
+              "sell_sig": "3yEZHGn7f5HYGiKhYnarZA322fQ8ZsybsRVUszo8ueKMxysyZp1n8bLQEasXseAfakz1BdQr43kaUqcur9uy4V5x",
+              "sol_in": 2.489169187903788,
+              "sol_out": 4.159258286207011,
+              "lag_vs_caller": 0
+            },
+            {
+              "wallet": "6GTY24Q4ZBBAZM9eCR3fK87mn9R1219Y8MZ5Xaz7xPXj",
+              "mint": "4Ye8A1oEYJTANrffgHnycWtKwrD8CDjnoFC2MQ7Jpump",
+              "symbol": null,
+              "call_at": 1791484857,
+              "buy_at": 1791484771,
+              "buy_sig": "4b4xoULFfbfTme8WhokcxQCFwLky7kdWqLP3p13GyZvogiHXmWPZ9ZTAb3fQ3R3gqtGHagHWKt82xFxCXcx1u8fi",
+              "sell_sig": "5pLDQ5g2BJ8Q8odpkC7EutF9BRb6sfnaAg2iaULtB7N2ER2FJTECjs2P1HKxxgHj4eyD2B3VVwRxNz3gsjm9fpuw",
+              "sol_in": 2.281481479,
+              "sol_out": 2.182873794,
+              "lag_vs_caller": 0
+            },
+            {
+              "wallet": "6GTY24Q4ZBBAZM9eCR3fK87mn9R1219Y8MZ5Xaz7xPXj",
+              "mint": "CH11taLBag7J9oia6EgmFDb3z9rX36nhdSgnstrTpump",
+              "symbol": "MOMO",
+              "call_at": 1789454132,
+              "buy_at": 1789453913,
+              "buy_sig": "4UeuMsP8g88bSrKEWQg3irz4Ugy1fzsUL9m3JAaPrRNUWMCc8VrMJygDx63AbEqnKnSvTgjpyMJPY1Z69Di7Z6L6",
+              "sell_sig": "2vdMBr8wZubfEjUBuKt8GEyMqyWdYFRHP18uYN1DQ6113hEPVybeLkd6bKbJ3bZnPoWzZforwuGzxRvC1ZGb4dE7",
+              "sol_in": 1.646090534,
+              "sol_out": 2.909215682,
+              "lag_vs_caller": 0
+            },
+            {
+              "wallet": "6GTY24Q4ZBBAZM9eCR3fK87mn9R1219Y8MZ5Xaz7xPXj",
+              "mint": "E9nmbyzLqnBQbAJL7dMta9aR3HYy5W1ewPRf221zpump",
+              "symbol": "AdamSandr",
+              "call_at": 1789339977,
+              "buy_at": 1789339136,
+              "buy_sig": "2VdfgZ7Q9H8w4eph7DPdncQSevNDvGEXhkHaZFJCMKWoRk9FKauygVA13XybcoCSftZHg8HrNfooGAkxf94kGCCW",
+              "sell_sig": "3UinRu84VqDsZdAsfJMDQvdw82Goko7KT14DKQMER86P35RBXXdkgLMgZ2MX1GNtCbbNcCR7PUYUJxLNYD6UogJu",
+              "sol_in": 2.4790123430000004,
+              "sol_out": 3.251533752,
+              "lag_vs_caller": 0
+            }
+          ],
+          "focus": 0.25,
+          "tier": "seen"
+        }
+      ],
+      "crews": []
+    },
+    {
+      "caller": "4DdrfiDHpmx55i4SPssxVzS9ZaKLb8qr45NKY9Er9nNh",
+      "handle": "TheMisterTurtle",
+      "followers": 82912,
+      "grade": "D",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "2X4H5Y9C4Fy6Pf3wpq8Q4gMvLcWvfrrwDv2bdR8AAwQv",
+      "handle": "OrangeSBS",
+      "followers": 79352,
+      "grade": "D",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "6vbrTLsWy76TxDQAUKLqZrPohQuq6EVaJgfGzR82paFa",
+      "handle": "MarcellxMarcell",
+      "followers": 150088,
+      "grade": "B",
+      "calls_read": 24,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "DdM1tyCdoEyoxYYmGMjdf5rRPcpmj3UzZTpE7ScuTf7d",
+      "handle": "Flippingprofits",
+      "followers": 147746,
+      "grade": "B",
+      "calls_read": 22,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "B5TrL7PsRUwCTL5bVcueieht5QchTw4TWLQDKqEaxEzi",
+      "handle": null,
+      "followers": 143089,
+      "grade": "A",
+      "calls_read": 9,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "AH39BneW9UeWxQysUcwogQrYFdPvJuRVZ5w4ccq9SKfL",
+      "handle": "_logjam",
+      "followers": 125759,
+      "grade": "C",
+      "calls_read": 28,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "6HJetMbdHBuk3mLUainxAPpBpWzDgYbHGTS2TqDAUSX2",
+      "handle": "OnlyLJC",
+      "followers": 121123,
+      "grade": "S",
+      "calls_read": 11,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "Be24Gbf5KisDk1LcWWZsBn8dvB816By7YzYF5zWZnRR6",
+      "handle": "Chairman_DN",
+      "followers": 121081,
+      "grade": "C",
+      "calls_read": 28,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "9oqcX4mTVdLP7MDs7ZTL7jueW5EMjXTx7bwqy57cEuww",
+      "handle": "miragemunny",
+      "followers": 117992,
+      "grade": "B",
+      "calls_read": 14,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "4UrFSCrGxgoCtCUBAEZq7ZmPK3Pczkxx7PwYnkBMi1KR",
+      "handle": "J777Crypto",
+      "followers": 117142,
+      "grade": "A",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "87rRdssFiTJKY4MGARa4G5vQ31hmR7MxSmhzeaJ5AAxJ",
+      "handle": "Dior100x",
+      "followers": 116990,
+      "grade": "C",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "BAr5csYtpWoNpwhUjixX7ZPHXkUciFZzjBp9uNxZXJPh",
+      "handle": "jackduval",
+      "followers": 110088,
+      "grade": "C",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "BQ4KBzzXXk6ZMxVQb4mePuUbJfe85MerzYj53eatzUWd",
+      "handle": "brc20niubi",
+      "followers": 109447,
+      "grade": "A",
+      "calls_read": 0,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "8k1sAmVUjzaZkxqexeYkCPphjcQobYugQeGmCyvKtHNG",
+      "handle": "PoorGoat_",
+      "followers": 101113,
+      "grade": "B",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "AK18Ru6UzvbhBWcfnhALuMM4hSXvyDCmvMkrZD3QQqrU",
+      "handle": "zinceth",
+      "followers": 99714,
+      "grade": "C",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "215nhcAHjQQGgwpQSJQ7zR26etbjjtVdW74NLzwEgQjP",
+      "handle": "0GAntD",
+      "followers": 98205,
+      "grade": "C",
+      "calls_read": 9,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "FNcrF6nt9BXswJrHom4hNmXCeW9no2C8wKh5UqdP8ueu",
+      "handle": "berdushsol",
+      "followers": 96850,
+      "grade": "C",
+      "calls_read": 6,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "HsQnUgdVVUJNTTEe5mzpQFFi55oXq4UwcjByEFb3Rd52",
+      "handle": "0xcounter",
+      "followers": 96677,
+      "grade": "A",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "D1H83ueSw5Nxy5okxH7VBfV4jRnqAK5Mm1tm3JAj3m5t",
+      "handle": "ieatjeets",
+      "followers": 95716,
+      "grade": "C",
+      "calls_read": 10,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "BvApEL9H3nnn2mezyUQQsSxvnwwBpkVFF3Yh61MZSruZ",
+      "handle": "MidTermDev",
+      "followers": 88488,
+      "grade": "D",
+      "calls_read": 18,
+      "candidates": [],
+      "crews": []
+    },
+    {
+      "caller": "C7Ds4FQ1H9EnQrhNayFcs9wDb5t7HS8jrCh37Me9eYVy",
+      "handle": "0xMistBlade",
+      "followers": 13883,
+      "grade": "F",
+      "calls_read": 5,
+      "candidates": [],
+      "crews": []
+    }
+  ]
+}

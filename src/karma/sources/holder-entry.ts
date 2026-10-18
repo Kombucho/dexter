@@ -54,6 +54,22 @@ export interface EntryRead {
   cohort_count: number;
 }
 
+/**
+ * The insider cohort, recomputed from a read's entries (stored scans included): snipers, bags routed in, and
+ * wallets born to buy, the last only inside the coin's first day. Fresh wallets arriving later are the
+ * fresh-wallet wave, reported on their own. Routed = members of `routers` (service senders already dropped).
+ */
+export function entryCohort(en: EntryRead, cfg: Pick<ScoringConfig["coin"], "entrySniperSeconds" | "entryFreshCohortSeconds">) {
+  const routed = new Set(en.routers.flatMap((r) => r.members));
+  const sniper = (e: HolderEntry) => e.after_launch_s !== null && e.after_launch_s <= cfg.entrySniperSeconds;
+  // Unknown launch time: keep the old reading (fresh counts), there's no "first day" to measure against.
+  const earlyFresh = (e: HolderEntry) => e.fresh_at_entry && (e.after_launch_s === null || e.after_launch_s <= cfg.entryFreshCohortSeconds);
+  const cohort = en.entries.filter((e) => sniper(e) || earlyFresh(e) || routed.has(e.wallet));
+  const wave = en.entries.filter((e) => e.fresh_at_entry && !earlyFresh(e) && !sniper(e) && !routed.has(e.wallet));
+  const sum = (xs: HolderEntry[]) => xs.reduce((s, e) => s + e.pct_supply, 0);
+  return { cohort_pct: sum(cohort), cohort_count: cohort.length, wave_pct: sum(wave), wave_count: wave.length };
+}
+
 interface TokenEntryTx {
   t: number | null;
   feePayer: string;
@@ -66,7 +82,7 @@ async function entryTx(rpc: SolanaRpc, sig: string, mint: string, cache: KV): Pr
   const hit = await cache.get<{ v: TokenEntryTx }>(key);
   if (hit) return hit.v;
   const tx = await rpc
-    .call<RpcTransaction | null>("getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0, commitment: "finalized" }])
+    .call<RpcTransaction | null>("getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "finalized" }])
     .catch(() => null);
   if (!tx?.meta) return null;
   const deltas: Record<string, number> = {};
@@ -182,9 +198,7 @@ export async function readHolderEntries(
       .map(([from, members]) => ({ from, members, pct_total: members.reduce((s, w) => s + (pctOf.get(w) ?? 0), 0) }))
       .sort((a, b) => b.pct_total - a.pct_total);
     const sniper = (e: HolderEntry) => e.after_launch_s !== null && e.after_launch_s <= cfg.coin.entrySniperSeconds;
-    const cohort = entries.filter((e) => sniper(e) || e.fresh_at_entry || routed(e));
-
-    return {
+    const read: EntryRead = {
       entries,
       launch_t: launchT,
       launch_window_pct: sum(inWindow),
@@ -192,9 +206,11 @@ export async function readHolderEntries(
       fresh_at_entry_pct: sum((e) => e.fresh_at_entry),
       routed_pct: sum(routed),
       routers,
-      cohort_pct: cohort.reduce((s, e) => s + e.pct_supply, 0),
-      cohort_count: cohort.length,
+      cohort_pct: 0,
+      cohort_count: 0,
     };
+    const c = entryCohort(read, cfg.coin);
+    return { ...read, cohort_pct: c.cohort_pct, cohort_count: c.cohort_count };
   } catch {
     return null;
   }

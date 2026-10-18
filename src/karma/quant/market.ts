@@ -1,5 +1,7 @@
+import { evmChains } from "../sources/evm";
 import { sleep } from "../http";
 import { pickTopPool, type Candle, type GtPool } from "../sources/ta";
+import { gtFetch, gtKeyed } from "../sources/geckoterminal";
 
 /**
  * The two market reads the quant loop needs, shaped for its budget:
@@ -13,7 +15,6 @@ import { pickTopPool, type Candle, type GtPool } from "../sources/ta";
  *    Candles are memoised per run: the snapshot step and the outcome step share one fetch per mint.
  */
 
-const GT = "https://api.geckoterminal.com/api/v2";
 const DEX = "https://api.dexscreener.com/tokens/v1";
 /** Adaptive pacer: the gap between calls grows ×1.6 on a 429 and shrinks 250ms per success. */
 class Pacer {
@@ -57,7 +58,9 @@ export interface DexNow {
 export function dexChain(network: string): string | null {
   // GeckoTerminal slugs double as DexScreener chain ids, except Ethereum.
   const ids: Record<string, string> = { solana: "solana", bsc: "bsc", base: "base", eth: "ethereum", robinhood: "robinhood", hyperevm: "hyperevm" };
-  return ids[network] ?? null;
+  if (ids[network]) return ids[network];
+  const chain = evmChains().find((c) => c.gt === network);
+  return chain ? chain.dex ?? chain.key : null;
 }
 
 interface DexPair {
@@ -115,9 +118,9 @@ export async function dexBatch(network: string, mints: string[]): Promise<{ ok: 
  */
 async function gtGet<T>(path: string): Promise<T | "missing" | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    await gtPacer.take();
+    if (!gtKeyed()) await gtPacer.take(); // the paid API paces itself inside gtFetch
     try {
-      const res = await fetch(`${GT}${path}`, { signal: AbortSignal.timeout(8_000), headers: { accept: "application/json" } });
+      const res = await gtFetch(path);
       if (res.status === 404) return "missing";
       if (res.status === 429) {
         gtPacer.refused();

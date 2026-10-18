@@ -1,14 +1,15 @@
 import type { KV } from "../cache";
 import { lowPriority } from "../http";
 import { INFRA_OWNERS } from "../constants";
-import type { ScoringConfig } from "../scoring.config";
+import { SCORING, type ScoringConfig } from "../scoring.config";
 import { getTokenMeta } from "../sources/dexscreener";
-import { pumpFunCoin, pumpFunCurveAddress, pumpFunDevStats, pumpFunEvmCoin } from "../sources/pumpfun";
+import { pumpFunCandles, pumpFunCoin, pumpFunCurveAddress, pumpFunDevStats, pumpFunEvmCoin } from "../sources/pumpfun";
 import { findEvmChain, findEvmCoin, type EvmCoinRecord, type EvmCoinSource } from "../sources/evm-lookup";
 import { blockscoutHolders, evmBalanceOf, evmChain, evmChains, evmTotalSupply, evmWallet, reconstructHolders, type EvmHolderBook } from "../sources/evm";
+import { evmCoinHolders, evmContracts, readEvmHolderEntries } from "../sources/evm-entry";
 import { tokenSafety, type TokenSafety } from "../sources/token-safety";
 import { resolveHolderClusters, type HolderCluster } from "../sources/holder-clusters";
-import { readHolderEntries, type EntryRead } from "../sources/holder-entry";
+import { entryCohort, readHolderEntries, type EntryRead } from "../sources/holder-entry";
 import { readHolderBehavior, type HolderBehavior } from "../sources/holder-behavior";
 import { readMarketStructure, type MarketStructure } from "../sources/market-structure";
 import { readFreshFlow, type FreshFlow } from "../sources/fresh-flow";
@@ -126,6 +127,13 @@ export interface DevProfile {
   native_balance?: number | null;
   /** EVM only: symbol for that native balance. */
   native_symbol?: string | null;
+  /** "X of Y migrated". Set on the coin API response. Graduation off the bonding curve. */
+  migrated?: string | null;
+  /** Near-total migration at volume: a launchpad or platform deployer, not a personal record. */
+  platform_like?: boolean;
+  /** Last 10 launches and each one's scanned sybil-bundle share. Null percent = not scanned. */
+  bundle_history?: { mint: string; symbol: string | null; pct_bundled: number | null }[];
+  bundle_history_note?: string;
 }
 
 /** The market read for an EVM coin — what pump.fun and the chain tell us without a holder index. */
@@ -205,6 +213,9 @@ export interface CoinScan {
   refusal_reasons: string[];
   /** True for coins under an hour old: the holder book is still forming, read the scan as a snapshot. */
   provisional: boolean;
+  /** Set by the layered cron when the scan's time budget ran out mid-read: stored so the next pass knows to
+   * finish it, never served (every reader treats a partial scan as no scan). */
+  partial?: boolean;
   age_seconds: number | null;
   volume_24h_usd: number;
   holders: CoinHolder[];
@@ -373,7 +384,7 @@ async function walletAgeDays(rpc: SolanaRpc, wallet: string, now: number, cache:
  * Costs nothing beyond the origin page already fetched for age, plus one getTransaction, cached
  * forever (a first funder never changes). Only resolve this for fresh wallets — old ones aren't Sybils.
  */
-async function walletFunder(rpc: SolanaRpc, wallet: string, cache: KV): Promise<{ funder: string | null; funded_sol: number }> {
+export async function walletFunder(rpc: SolanaRpc, wallet: string, cache: KV): Promise<{ funder: string | null; funded_sol: number }> {
   const key = `funder:${wallet}`;
   const hit = await cache.get<{ funder: string | null; funded_sol: number }>(key);
   if (hit) return hit;
@@ -448,6 +459,17 @@ async function funderFanout(rpc: SolanaRpc, funder: string, cache: KV, cfg: Scor
       recipients_sample: (g.spray?.recipients ?? []).slice(0, 100),
     },
   };
+}
+
+/**
+ * A fan-out that really is a holder farm: farm-scale recipients, from a purse that isn't sitting on a fortune it
+ * barely touched. Rich and barely spent (500+ SOL held, under 10% of it sent out) is an active wallet, not a farm.
+ */
+export function isFarmFanout(f: FunderFanout | null | undefined, cfg: ScoringConfig = SCORING): boolean {
+  if (!f || f.distinct_recipients < cfg.coin.farmRecipients) return false;
+  const bal = f.balance_sol ?? 0;
+  const richIdle = bal >= cfg.coin.exchangeFunderMinBalanceSol && f.dispensed_sol < bal * cfg.coin.farmMaxDispensedShare;
+  return !richIdle;
 }
 
 /** Coefficient of variation of positive seed amounts — near-0 means a scripted, uniform fan-out. */
@@ -671,6 +693,13 @@ export async function scanEvmCoin(mint: string, cfg: ScoringConfig, now: number,
   scan.provisional = scan.age_seconds !== null && scan.age_seconds < cfg.coin.provisionalUnderSeconds;
 
   const chain = evmChain(coin.chain_id);
+  // pump's EVM record carries no ATH: the highest high of its own USD candles × supply is the same number.
+  if (coin.ath_market_cap_usd == null && coin.created_ms && coin.total_supply) {
+    const supply = Number(coin.total_supply / 10n ** 12n) / 1e6;
+    const hours = await pumpFunCandles(mint, coin.created_ms, "1h", cache).catch(() => []);
+    const peak = hours.reduce((m, c) => Math.max(m, c.h), 0) * supply;
+    if (peak > 0) coin.ath_market_cap_usd = Math.max(peak, coin.market_cap_usd ?? 0);
+  }
   const drawdown =
     coin.market_cap_usd !== null && coin.ath_market_cap_usd && coin.ath_market_cap_usd > 0
       ? Math.max(0, 1 - coin.market_cap_usd / coin.ath_market_cap_usd)
@@ -737,6 +766,21 @@ export async function scanEvmCoin(mint: string, cfg: ScoringConfig, now: number,
   if (book && book.source !== "blockscout" && coin.created_ms === null) book.partial = true;
   scan.evm_holder_book = book;
 
+  // The Solana holder tools, on this book: contracts (pools, the v4 PoolManager, routers) are infra, the way
+  // Solana drops any owner that isn't a plain wallet, and concentration is over wallets only. Then each top
+  // wallet's entry: when, from whom, bought or routed in (sources/evm-entry.ts).
+  if (book?.holders.length) {
+    const head = book.holders.slice(0, 50);
+    const contracts = await evmContracts(chain, head.map((h) => h.address), cache).catch(() => new Set<string>());
+    scan.holders = evmCoinHolders(head, contracts);
+    const wallets = scan.holders.filter((h) => h.kind === "wallet");
+    const top = (n: number) => wallets.slice(0, n).reduce((a, h) => a + h.pct_supply, 0);
+    book.top1_pct = top(1);
+    book.top5_pct = top(5);
+    book.top10_pct = top(10);
+    scan.holder_entry = await readEvmHolderEntries(chain, mint, wallets, coin.created_ms, cfg, cache).catch(() => null);
+  }
+
   const bits: string[] = [];
   const dev = scan.dev;
   if (coin.is_banned) bits.push("pump.fun has banned this coin");
@@ -794,7 +838,7 @@ export async function scanEvmCoin(mint: string, cfg: ScoringConfig, now: number,
     pct_fresh: 0,
     pct_bundled: 0,
     pct_unknown: 0,
-    pct_infra_excluded: 0,
+    pct_infra_excluded: scan.holders.filter((h) => h.kind === "lp_or_infra").reduce((a, h) => a + h.pct_supply, 0),
     top1_pct: book?.top1_pct ?? 0,
     top5_pct: book?.top5_pct ?? 0,
     top10_pct: book?.top10_pct ?? 0,
@@ -920,11 +964,32 @@ export async function scanCoin(
     }),
   );
 
+  // A program's vault authority looks like a plain wallet (system-owned, no data) but trades nonstop. Any big top
+  // owner with 100 transactions inside two minutes is infrastructure, whatever launchpad it belongs to. Only owners
+  // with 2%+ of supply can distort the book, at most six are checked, and the answer is kept for a day: a signature
+  // lookup is the slowest call on the free RPC, and checking every top owner added ~30-40s to a cold scan.
+  const busy = new Set<string>();
+  const bigOwners = [...new Set(pool.filter((h) => ownerPrograms.get(h.owner) === SYSTEM_PROGRAM && !INFRA_OWNERS.has(h.owner) && pct(h.amountRaw) >= 2).map((h) => h.owner))].slice(0, 6);
+  await Promise.all(
+    bigOwners.map(async (o) => {
+      const key = `busyowner:${o}`;
+      let isBusy = await cache.get<boolean>(key);
+      if (isBusy === undefined || isBusy === null) {
+        const sigs = await rpc.getSignatures(o, undefined, 100).catch(() => null);
+        if (!sigs) return;
+        isBusy = sigs.length >= 100 && (sigs[0].blockTime ?? 0) - (sigs.at(-1)?.blockTime ?? 0) <= 120;
+        await cache.set(key, isBusy, 86_400);
+      }
+      if (isBusy) busy.add(o);
+    }),
+  );
+
   let infraPct = 0;
   const candidates: RawHolder[] = [];
   for (const h of pool) {
     const isInfra =
       INFRA_OWNERS.has(h.owner) ||
+      busy.has(h.owner) ||
       poolAddrs.has(h.owner) ||
       h.owner === curve ||
       ownerPrograms.get(h.owner) !== SYSTEM_PROGRAM;
@@ -1063,7 +1128,7 @@ export async function scanCoin(
     // spraying farm-scale right now.
     const uniform = coefficientOfVariation(idxs.map((i) => holders[i].funded_sol ?? 0)) <= cfg.coin.bundleUniformCv;
     const funderBurner = funderAge !== null && funderAge * 86400 < cfg.coin.bundleFunderBurnerSeconds;
-    const faucet = !!fan && fan.fo.distinct_recipients >= cfg.coin.farmRecipients;
+    const faucet = !!fan && isFarmFanout(fan.fo, cfg);
     if (!uniform && !funderBurner && !faucet) return;
     bundleId++;
     for (const i of idxs) holders[i].bundle_id = bundleId;
@@ -1123,6 +1188,7 @@ export async function scanCoin(
   scan.holder_entry = entry;
   scan.holder_behavior = behavior;
   scan.market_structure = market;
+  if (market && entry) explainEvenBook(market, entry);
   scan.fresh_flow = fresh;
   scan.sibling_overlap = sibling;
   // Token safety (RugCheck-style): a danger here (a transfer hook that blocks sells, a permanent
@@ -1161,22 +1227,26 @@ export async function scanCoin(
   // Snipers still sitting on a big bag weeks later are an insider tell on their own (KNOTS: 10% taken
   // within 2 minutes of launch by 3 wallets, still held 19 days on).
   const snipersHold = !!en && en.sniper_pct >= cfg.coin.entrySniperHoldPct;
-  const cohortHit = !!en && (en.cohort_pct >= cfg.coin.entryCohortPct || snipersHold);
-  if (en && en.cohort_pct >= 3) {
+  const co = en ? entryCohort(en, cfg.coin) : null;
+  const cohortHit = !!co && (co.cohort_pct >= cfg.coin.entryCohortPct || snipersHold);
+  if (en && co && co.cohort_pct >= 3) {
     const e = en.entries;
     const n = (f: (x: (typeof e)[number]) => boolean) => e.filter(f).length;
     const parts: string[] = [];
     const snipers = n((x) => x.after_launch_s !== null && x.after_launch_s <= cfg.coin.entrySniperSeconds);
     if (snipers) parts.push(`${snipers} sniper${snipers > 1 ? "s" : ""} from the first ${cfg.coin.entrySniperSeconds / 60} minutes still holding ${en.sniper_pct.toFixed(1)}%`);
-    const born = n((x) => x.fresh_at_entry);
-    if (born) parts.push(`${born} wallet${born > 1 ? "s" : ""} born within ${cfg.coin.entryFreshSeconds / 86400} days of buying (${en.fresh_at_entry_pct.toFixed(1)}%)`);
+    const born = n((x) => x.fresh_at_entry && (x.after_launch_s === null || x.after_launch_s <= cfg.coin.entryFreshCohortSeconds));
+    if (born) parts.push(`${born} wallet${born > 1 ? "s" : ""} born within ${cfg.coin.entryFreshSeconds / 86400} days of buying in the coin's first day`);
     const routedN = en.routers.reduce((k, r) => k + r.members.length, 0);
     if (routedN)
       parts.push(
         `${routedN} bag${routedN > 1 ? "s" : ""} (${en.routed_pct.toFixed(1)}%) moved in by token transfer from another wallet, not bought${en.routers[0] ? ` (biggest from ${en.routers[0].from.slice(0, 4)}…${en.routers[0].from.slice(-4)})` : ""}`,
       );
-    bits.push(`insider-shaped supply ${en.cohort_pct.toFixed(1)}% of the top ${e.length}: ${parts.join("; ")}`);
+    bits.push(`insider-shaped supply ${co.cohort_pct.toFixed(1)}% of the top ${e.length}: ${parts.join("; ")}`);
   }
+  // Past day one, wallets born to buy are a wave of new money with no history: not launch insiders, still a worry.
+  if (co && co.wave_pct >= 3)
+    bits.push(`fresh-wallet wave: ${co.wave_count} top holder${co.wave_count > 1 ? "s" : ""} (${co.wave_pct.toFixed(1)}%) bought after day one with wallets born within ${cfg.coin.entryFreshSeconds / 86400} days of buying — no history behind that money`);
   // A dust-sized larper position isn't a signal ("2 graded larpers hold 0.0%" read as noise).
   // The four new lenses, each folded to one line and a red/amber call (thresholds from their test runs:
   // see each module's header).
@@ -1211,7 +1281,7 @@ export async function scanCoin(
       // The purse's reach: the most prolific funder among the bundles.
       const reach = bundles
         .map((b) => b.fanout)
-        .filter((f): f is FunderFanout => f !== null && f.distinct_recipients >= cfg.coin.farmRecipients)
+        .filter((f): f is FunderFanout => f !== null && isFarmFanout(f, cfg))
         .sort((a, b) => b.distinct_recipients - a.distinct_recipients)[0];
       if (reach) {
         const count = reach.total_txs > reach.sampled_txs ? `${reach.distinct_recipients}+` : `${reach.distinct_recipients}`;
@@ -1223,8 +1293,8 @@ export async function scanCoin(
     }
   } else if (pctFresh > 0) bits.push(`fresh wallets (<7d old) hold ${pctFresh.toFixed(1)}%`);
   // Deployer fan-out fires independently of the top-N: the dead-holder farm lives in the long tail.
-  if (scan.creator_fanout && scan.creator_fanout.distinct_recipients >= cfg.coin.farmRecipients) {
-    const f = scan.creator_fanout;
+  if (isFarmFanout(scan.creator_fanout, cfg)) {
+    const f = scan.creator_fanout!;
     const count = f.total_txs > f.sampled_txs ? `${f.distinct_recipients}+` : `${f.distinct_recipients}`;
     bits.push(`the deployer wallet has seeded ${count} wallets (${f.total_txs}${f.total_txs_capped ? "+" : ""} txns, ${f.dispensed_sol} SOL out) — a manufactured holder farm, not organic buyers`);
   }
@@ -1255,7 +1325,7 @@ export async function scanCoin(
 
   // The finishing 3-line read: what it is, what's real, what to do. Synthesised from the same facts,
   // rule-based, so the card can close with a verdict instead of leaving the reader to add it up.
-  const farmScale = !!scan.creator_fanout && scan.creator_fanout.distinct_recipients >= cfg.coin.farmRecipients;
+  const farmScale = isFarmFanout(scan.creator_fanout, cfg);
   const funderBundles = bundles.filter((b) => b.funder).length;
   // A connected-wallet cluster among the holders (the $Brim case) is manufactured demand, whatever the
   // wallets' age — this is what turns "12 real traders" into "4 faces, one actor".
@@ -1327,4 +1397,23 @@ export async function scanCoin(
     readout,
   };
   return scan;
+}
+
+/**
+ * "Near-identical bags (spread 0.00)" says what, not how. When the top holders' identical bags all arrived by
+ * transfer from one wallet, that is the how: one wallet chose who owns the supply (ADP, 16 Oct 2026: EUnLbK… sent
+ * every top holder exactly 0.025% within 4 minutes of launch, ~4,000 wallets, a $566k pool under a $43.7M cap).
+ * Rewrites that signal in place; severity unchanged.
+ */
+function explainEvenBook(ms: MarketStructure, en: EntryRead): void {
+  const sig = ms.signals.find((x) => x.text.includes("near-identical in size"));
+  const top = en.routers[0];
+  if (!sig || !top || top.members.length < Math.max(5, 0.8 * en.entries.length)) return;
+  const got = en.entries.filter((e) => top.members.includes(e.wallet));
+  const bag = got.length ? got.reduce((a, e) => a + e.pct_supply, 0) / got.length : 0;
+  const late = Math.max(...got.map((e) => e.after_launch_s ?? 0));
+  const when = late > 0 ? ` within ${late < 3600 ? `${Math.max(1, Math.round(late / 60))} minutes` : `${Math.round(late / 3600)} hours`} of launch` : "";
+  const each = bag >= 0.1 ? bag.toFixed(1) : bag.toFixed(3);
+  const reach = bag > 0 ? `, enough for ~${Math.round(100 / bag).toLocaleString()} wallets at that size` : "";
+  sig.text = `one wallet (${top.from.slice(0, 4)}…${top.from.slice(-4)}) sent ${got.length} of the top ${en.entries.length} holders exactly ${each}% each${when}${reach}: a distributed book, the sender chose who holds it`;
 }

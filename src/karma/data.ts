@@ -1,7 +1,9 @@
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import path from "node:path";
-import { GRADE_TITLES } from "./scoring.config";
+import { corpusHas, listCorpus, readCorpus } from "./corpus";
+import { GRADE_TITLES, TRUST_V5 } from "./scoring.config";
 import type { Grade, Label } from "./types";
+import { getStoredCallerReport, listStoredBoardReports } from "./caller-store";
+import { mergeRows, rowFromReport, splitBoard } from "./board";
+import { scoredTrust } from "./engine/rules";
 
 /**
  * Server-side reader for the on-disk scoring output. The callout-first pivot
@@ -12,10 +14,6 @@ import type { Grade, Label } from "./types";
  * All reads are synchronous file reads inside server components / route handlers.
  */
 
-const ROOT = process.cwd();
-const VALIDATION_DIR = path.join(ROOT, "validation");
-const LEADERBOARD_PATH = path.join(ROOT, "seed", "leaderboard.json");
-const KOLS_PATH = path.join(ROOT, "seed", "kols.json");
 
 export const BASE58_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** EVM contract / wallet address (0x + 40 hex). pump.fun's multichain coins use these. */
@@ -24,7 +22,7 @@ export const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 export interface BoardRow {
   handle: string | null;
   wallet: string;
-  /** v3 trust score, 0–100. Null = no public record to score. */
+  /** Trust score (v5), 0–100. Null = no public record to score. */
   karma: number | null;
   karma_low: number | null;
   karma_high: number | null;
@@ -34,6 +32,9 @@ export interface BoardRow {
   dumps: number;
   rugs: number;
   wins: number;
+  /** v5 money axis: settled calls that cost the follower or went nowhere. */
+  bads: number;
+  badVsMarket: number | null;
   /** Shrunk rates as a multiple of the market's own. 1.0 = exactly average. */
   dumpVsMarket: number | null;
   rugVsMarket: number | null;
@@ -89,6 +90,15 @@ export interface Trust {
   model: string;
   priors_version: string;
   as_of: number;
+  /** Set when a floor, not the karma band, decided the letter. */
+  floor?: "integrity" | "outcome" | "wipeout" | "record" | null;
+  loss_rate?: number;
+  loss_rate_observed?: number;
+  loss_vs_market?: number;
+  win_rate?: number;
+  win_vs_market?: number;
+  /** Median settled copy return. Shown, not an input to the letter. */
+  typical_return?: number | null;
 }
 
 export interface Kol {
@@ -120,6 +130,12 @@ export interface TokenReceipt {
   // the opportunity `label` (WIN/NEUTRAL/LOSS = did the call offer a reachable 2x shot).
   rugged?: boolean;
   dumped?: boolean;
+  price_1h?: number | null;
+  price_24h?: number | null;
+  /** The caller's own exit timed against the call (engine/exit.ts). Absent when their trades couldn't be read. */
+  caller_exit?: { act: string; first_buy_s: number | null; half_out_s: number | null; sell_vs_buy: number | null };
+  /** Traders only: copying them in and out, from their own trades. */
+  trade_copy?: number | null;
 }
 
 export interface WalletReport {
@@ -127,10 +143,14 @@ export interface WalletReport {
   wallet: string;
   computed_at: number;
   config_version: string;
+  /** "apes": no public callouts, so the wallet's own buys were graded as its calls. Absent = callouts. */
+  kind?: "callouts" | "apes";
+  /** Apes only: "fomo" when the buys were placed on Fomo (its gas relayer paid for them). */
+  venue?: "fomo";
   /** Present on every v3-scored file. Absent means the wallet had too thin a record to score. */
   trust?: Trust;
   /** pump.fun profile pulled by enrich-identities. Reach orders the board, never the grade. */
-  identity?: { username?: string | null; followers?: number | null } | null;
+  identity?: { username?: string | null; x_username?: string | null; x_in_bio?: string | null; bio?: string | null; followers?: number | null; avatar_url?: string | null; banned?: boolean } | null;
   scan: Record<string, number | string>;
   score: {
     wallet: string;
@@ -160,7 +180,7 @@ let _kols: Kol[] | null = null;
 function kols(): Kol[] {
   if (_kols) return _kols;
   try {
-    _kols = JSON.parse(readFileSync(KOLS_PATH, "utf8")) as Kol[];
+    _kols = JSON.parse(readCorpus("seed", "kols.json")) as Kol[];
   } catch {
     _kols = [];
   }
@@ -209,7 +229,7 @@ export function sybilIndex(): Map<string, SybilMembership> {
   if (_sybilIndex) return _sybilIndex;
   const idx = new Map<string, SybilMembership>();
   try {
-    const raw = JSON.parse(readFileSync(path.join(ROOT, "seed", "sybil_clusters.json"), "utf8")) as { clusters?: SybilCluster[] };
+    const raw = JSON.parse(readCorpus("seed", "sybil_clusters.json")) as { clusters?: SybilCluster[] };
     for (const c of raw.clusters ?? []) {
       const tag = (role: SybilMembership["role"]): SybilMembership => ({ role, cluster_id: c.id, coin: c.coin, coin_symbol: c.coin_symbol, evidence: c.evidence });
       // Deployer/funder outrank member if a wallet appears twice — the more damning role wins.
@@ -223,26 +243,125 @@ export function sybilIndex(): Map<string, SybilMembership> {
 }
 
 /** Is this wallet a known Sybil-farm deployer, funder, or puppet? Null if clean. */
+let _fomo: Set<string> | null = null;
+/**
+ * Wallets proven to trade on Fomo: their buys are paid for by Fomo's gas relayer (seed/fomo_traders.json,
+ * npm run harvest-fomo). Chain evidence, read from the wallet's own transactions, never from Fomo.
+ */
+export function tradesOnFomo(wallet: string): boolean {
+  if (!_fomo) {
+    try {
+      const j = JSON.parse(readCorpus("seed", "fomo_traders.json")) as { traders: Array<{ wallet: string; evidence: string | null }> };
+      _fomo = new Set(j.traders.filter((t) => t.evidence).map((t) => t.wallet));
+    } catch {
+      _fomo = new Set();
+    }
+  }
+  return _fomo.has(wallet);
+}
+
+export interface TerminalsSeed {
+  generated_at: string;
+  frontruns: number;
+  sample: number;
+  classified: number;
+  terminals: Array<{ id: string; name: string | null; label: string; traders: number; callers: number; fee_pct: number | null; kind: string; fingerprint: string[] }>;
+  callers: Array<{ caller: string; handle: string | null; traders: number; top: { id: string; label: string; share: number; traders: number } | null; unclassified: number }>;
+  /** Buys that call pump.fun / an AMM directly, no platform fee: own-built bots, grouped by transaction shape. */
+  direct?: { traders: number; share: number; groups: Array<{ label: string; traders: number }> };
+  /** Share of sampled buys that match no platform and aren't direct. */
+  unclassified?: number;
+}
+
+export interface TerminalsHistoryRow { at: string; sample: number; classified: number; direct?: number; unclassified?: number; shares: Record<string, number> }
+/** Dated platform shares, one row per study run (seed/terminals_history.json), oldest first. */
+export function terminalsHistory(): TerminalsHistoryRow[] {
+  try {
+    const rows = JSON.parse(readCorpus("seed", "terminals_history.json")) as TerminalsHistoryRow[] | { rows: TerminalsHistoryRow[] };
+    return (Array.isArray(rows) ? rows : rows.rows ?? []).slice().sort((a, b) => a.at.localeCompare(b.at));
+  } catch {
+    return [];
+  }
+}
+let _terminals: TerminalsSeed | null | undefined;
+/** The platform study (seed/terminals.json, npm run terminals-seed): which trading platforms front-run whose calls. */
+export function terminalsSeed(): TerminalsSeed | null {
+  if (_terminals !== undefined) return _terminals;
+  try {
+    _terminals = JSON.parse(readCorpus("seed", "terminals.json")) as TerminalsSeed;
+  } catch {
+    _terminals = null;
+  }
+  return _terminals;
+}
+
 export function sybilFor(wallet: string): SybilMembership | null {
   return sybilIndex().get(wallet) ?? null;
 }
 
 export function getLeaderboard(): Leaderboard {
   try {
-    return JSON.parse(readFileSync(LEADERBOARD_PATH, "utf8")) as Leaderboard;
+    return JSON.parse(readCorpus("seed", "leaderboard.json")) as Leaderboard;
   } catch {
     return { generated_at: null, highest: [], shame: [], unproven: [] };
   }
 }
 
+let _live: { at: number; board: Leaderboard } | null = null;
+const LIVE_BOARD_TTL_MS = 5 * 60_000;
+
+/**
+ * The board as people see it: the committed seed/leaderboard.json with every live-scored lookup laid over
+ * it (newer wins), so using Karma moves the rankings without a deploy. Cached per instance for 5 minutes;
+ * falls back to the file alone when the store is unreachable.
+ */
+export async function getLiveLeaderboard(): Promise<Leaderboard> {
+  if (_live && Date.now() - _live.at < LIVE_BOARD_TTL_MS) return _live.board;
+  const file = getLeaderboard();
+  const stored = await listStoredBoardReports();
+  if (!stored?.length) return file;
+  const merged = mergeRows([...file.highest, ...file.shame, ...file.unproven], stored.map(rowFromReport));
+  const board = { ...file, ...splitBoard(merged) };
+  _live = { at: Date.now(), board };
+  return board;
+}
+
 export function getWalletReport(wallet: string): WalletReport | null {
-  const file = path.join(VALIDATION_DIR, `${wallet}.json`);
-  if (!existsSync(file)) return null;
+  const file = `${wallet}.json`;
+  if (!corpusHas("validation", file)) return null;
   try {
-    return JSON.parse(readFileSync(file, "utf8")) as WalletReport;
+    return JSON.parse(readCorpus("validation", file)) as WalletReport;
   } catch {
     return null;
   }
+}
+
+/**
+ * The newest report we hold for a wallet: the committed corpus file or the live-scored one a visitor's
+ * lookup stored, whichever was computed later. Callers that can await should prefer this over the file read.
+ */
+export async function getLatestWalletReport(wallet: string): Promise<WalletReport | null> {
+  const file = getWalletReport(wallet);
+  const stored = (await getStoredCallerReport(wallet)) as WalletReport | null;
+  const report = !stored ? file : !file ? stored : stored.computed_at > file.computed_at ? { ...stored, identity: stored.identity ?? file.identity, handle: stored.handle ?? file.handle } : file;
+  return report ? freshenTrust(report) : null;
+}
+
+/**
+ * Recompute the letter from the stored tokens. A row written by an older model can still say S
+ * after the calls have been counted; the page, the score API, and the card image all read this.
+ */
+function freshenTrust(report: WalletReport): WalletReport {
+  if (!Array.isArray(report.tokens)) return report;
+  const t = scoredTrust(report.tokens);
+  if (!t) return report;
+  return {
+    ...report,
+    trust: { ...t, model: "trust-v5", priors_version: TRUST_V5.version, as_of: report.computed_at },
+    score: report.score
+      ? { ...report.score, karma_score: t.karma, grade: t.grade, title: t.title, verdict: t.verdict, confidence: t.confidence }
+      : report.score,
+  };
 }
 
 let _gradeIndex: Map<string, { grade: Grade | null; title: string | null }> | null = null;
@@ -252,10 +371,9 @@ export function gradeIndex(): Map<string, { grade: Grade | null; title: string |
   if (_gradeIndex) return _gradeIndex;
   const idx = new Map<string, { grade: Grade | null; title: string | null }>();
   try {
-    for (const f of readdirSync(VALIDATION_DIR)) {
-      if (!f.endsWith(".json")) continue;
+    for (const f of listCorpus("validation")) {
       try {
-        const r = JSON.parse(readFileSync(path.join(VALIDATION_DIR, f), "utf8"));
+        const r = JSON.parse(readCorpus("validation", f));
         // Title is a pure function of grade, so derive it — the stored string can be a stale
         // taxonomy (e.g. an old "Saint" before the Chad/Larper rename); grade is the source of truth.
         const grade: Grade | null = r.trust?.grade ?? r.score?.grade ?? null;
@@ -280,11 +398,10 @@ export function coverageStats() {
   let calls = 0;
   const coins = new Set<string>();
   try {
-    for (const f of readdirSync(VALIDATION_DIR)) {
-      if (!f.endsWith(".json")) continue;
+    for (const f of listCorpus("validation")) {
       scored++;
       try {
-        const r = JSON.parse(readFileSync(path.join(VALIDATION_DIR, f), "utf8"));
+        const r = JSON.parse(readCorpus("validation", f));
         if (r.trust) graded++;
         for (const t of r.tokens ?? []) {
           if (t.status !== "scored") continue;
@@ -304,7 +421,7 @@ export const shortWalletOG = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
 /** Community fortune-cookie lines, proven by the same claim post that binds the handle. */
 export function getQuotes(): Array<{ text: string; handle: string }> {
   try {
-    return JSON.parse(readFileSync(path.join(ROOT, "seed", "quotes.json"), "utf8"));
+    return JSON.parse(readCorpus("seed", "quotes.json"));
   } catch {
     return [];
   }
