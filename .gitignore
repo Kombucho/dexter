@@ -11,3 +11,4 @@ src/dexter/lab/__pycache__/
 backups/
 data/quant/
 data/quant.pre-runner-*/
+data/quant
