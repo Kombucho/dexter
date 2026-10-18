@@ -72,6 +72,7 @@ export async function winners() {
 
 export async function monitor() {
   const L = load();
+  await walletWatch();
   const open = L.filter((w) => ["waiting", "in"].includes(w.state));
   if (!open.length) return console.log("monitor: no open winners");
   const now = Math.floor(Date.now() / 1000);
@@ -118,4 +119,40 @@ export async function monitor() {
     else if (mc > 0 && mc <= w.sl) { w.state = "stopped"; notify(`Dexter · ${w.symbol}`, `back to the stop ${m(w.sl)} after TP1 (now ${m(mc)})`); }
   }
   save(L);
+}
+
+
+/**
+ * Wallet watch (Pedro, 18 Oct, on WTH's team Safe holding 16.4%: "do 1 and 2"): a token balance per (chain, token, wallet),
+ * read every monitor run; a drop of WATCH_DROP or more of the last balance notifies (treasury selling or distributing).
+ * EVM via the chain's RPC (balanceOf), Solana via getTokenAccountsByOwner. data/quant/wallet-watch.json:
+ *   [{ "label": "WTH team Safe", "chain": "robinhood", "token": "0x…", "wallet": "0x…", "decimals": 18 }]
+ */
+const WATCH = () => path.join(DIR(), "wallet-watch.json");
+const WATCH_DROP = 0.01;
+const RPC: Record<string, string> = { robinhood: "https://rpc.mainnet.chain.robinhood.com", base: "https://base-rpc.publicnode.com", bsc: "https://bsc-rpc.publicnode.com" };
+async function evmBalance(chain: string, token: string, wallet: string, decimals: number) {
+  const data = "0x70a08231" + wallet.slice(2).toLowerCase().padStart(64, "0");
+  const r = await fetch(RPC[chain], { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: token, data }, "latest"] }), signal: AbortSignal.timeout(15_000) }).then((x) => x.json()).catch(() => null) as H | null;
+  return r?.result ? Number(BigInt(r.result)) / 10 ** decimals : null;
+}
+async function solBalance(token: string, wallet: string) {
+  const url = process.env.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com";
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTokenAccountsByOwner", params: [wallet, { mint: token }, { encoding: "jsonParsed" }] }), signal: AbortSignal.timeout(15_000) }).then((x) => x.json()).catch(() => null) as H | null;
+  const accs = r?.result?.value ?? null;
+  return accs ? accs.reduce((a: number, x: H) => a + Number(x.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0), 0) : null;
+}
+export async function walletWatch() {
+  let W: H[] = [];
+  try { W = JSON.parse(readFileSync(WATCH(), "utf8")); } catch { return; }
+  for (const w of W) {
+    const bal = w.chain === "solana" ? await solBalance(w.token, w.wallet) : RPC[w.chain] ? await evmBalance(w.chain, w.token, w.wallet, w.decimals ?? 18) : null;
+    if (bal == null) { console.log(`  watch ${w.label}: no balance read`); continue; }
+    const last = typeof w.last === "number" ? w.last : null;
+    if (last != null && bal < last * (1 - WATCH_DROP)) notify(`Dexter · ${w.label}`, `balance down ${(((last - bal) / last) * 100).toFixed(1)}%: ${Math.round(last).toLocaleString("en-US")} → ${Math.round(bal).toLocaleString("en-US")} tokens moved out`);
+    if (last != null && bal > last * (1 + WATCH_DROP)) console.log(`  watch ${w.label}: balance up ${(((bal - last) / last) * 100).toFixed(1)}%`);
+    console.log(`  watch ${w.label}: ${Math.round(bal).toLocaleString("en-US")} tokens${last != null ? ` (was ${Math.round(last).toLocaleString("en-US")})` : " (first read)"}`);
+    w.last = bal; w.checked_at = new Date().toISOString();
+  }
+  writeFileSync(WATCH(), JSON.stringify(W, null, 1));
 }
