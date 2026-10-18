@@ -60,7 +60,11 @@ export interface EntryRead {
  * fresh-wallet wave, reported on their own. Routed = members of `routers` (service senders already dropped).
  */
 export function entryCohort(en: EntryRead, cfg: Pick<ScoringConfig["coin"], "entrySniperSeconds" | "entryFreshCohortSeconds">) {
-  const routed = new Set(en.routers.flatMap((r) => r.members));
+  // A router that fed ≥2 top holders is a distributor at any age. One wallet handing one bag on after the first day is
+  // someone moving their own bag (WALLET, CASHCAT on Robinhood: 9 and 16 one-to-one moves, 10-100 days in, read as
+  // 16% and 40% "insider-shaped"); inside the first day it still counts, the launch is when insiders spread supply.
+  const firstDay = new Set(en.entries.filter((e) => e.after_launch_s === null || e.after_launch_s <= cfg.entryFreshCohortSeconds).map((e) => e.wallet));
+  const routed = new Set(en.routers.flatMap((r) => (r.members.length >= 2 ? r.members : r.members.filter((w) => firstDay.has(w)))));
   const sniper = (e: HolderEntry) => e.after_launch_s !== null && e.after_launch_s <= cfg.entrySniperSeconds;
   // Unknown launch time: keep the old reading (fresh counts), there's no "first day" to measure against.
   const earlyFresh = (e: HolderEntry) => e.fresh_at_entry && (e.after_launch_s === null || e.after_launch_s <= cfg.entryFreshCohortSeconds);

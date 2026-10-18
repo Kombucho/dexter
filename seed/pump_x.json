@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-10-16T08:53:24.759Z",
+ "generated_at": "2026-10-18T13:56:14.141Z",
  "source": "pump.fun profiles (x_username, OAuth-linked)",
  "min_followers": 1000,
  "accounts": [
@@ -821,6 +821,15 @@
    "followers": 74129,
    "banned": false,
    "checked_at": "2026-10-16T06:41:06.910Z"
+  },
+  {
+   "username": "mog",
+   "x_username": "10piecedawg",
+   "svm": "5VWsGgH8r7utQ7CEvwwnjZ5TRaCrH2aYEacxNmKSGrvG",
+   "evm": "0x2e9197906b43843d662bb239c05a0339c2f07f7a",
+   "followers": 73765,
+   "banned": false,
+   "checked_at": "2026-10-18T13:56:12.667Z"
   },
   {
    "username": "mog",
@@ -7564,6 +7573,15 @@
    "checked_at": "2026-10-16T08:53:15.374Z"
   },
   {
+   "username": "NillaGuriIla",
+   "x_username": "NillaGurilla",
+   "svm": "j38fhfqWsJyt8hzym48P8QMsXWx1FfLUxQwuor7Ti4o",
+   "evm": "0xa3c269f5ee52822447dc17ddef8f2b83ee691c84",
+   "followers": 1000,
+   "banned": false,
+   "checked_at": "2026-10-18T13:56:01.487Z"
+  },
+  {
    "username": "0xWarlord_",
    "x_username": "0xWarlord",
    "svm": "H1TLERBQyQzSd5gbvbWwP97GjeL9txzWoN5BK4UG7xYm",
@@ -7870,6 +7888,15 @@
    "checked_at": "2026-10-16T07:23:21.051Z"
   },
   {
+   "username": "minwage777",
+   "x_username": "minwage777",
+   "svm": "BwUFW6Usn5fXyiqZYT4GJY1dku5J6QSu6FZLCLVyzr43",
+   "evm": "0xd9f392799ffdaf94209abba691e793d0c1a75c77",
+   "followers": 680,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:55.052Z"
+  },
+  {
    "username": "Starb0ySOL",
    "x_username": "starb0ySOL",
    "svm": "2w85VLX4W4qm8SPS7UJ35XwKZuLiNEeJr9MGzArKXkBF",
@@ -7940,6 +7967,15 @@
    "followers": 629,
    "banned": false,
    "checked_at": "2026-10-16T07:35:37.015Z"
+  },
+  {
+   "username": "MattInWeb3",
+   "x_username": "MattInWeb3",
+   "svm": "EL9UVYKSc3pR4Gf6Znd7Mg3LeVP8NBixvJPR3Me2jYTi",
+   "evm": "0x85b59df953ec568e30f3b2b734f536beb8f234a7",
+   "followers": 612,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:39.984Z"
   },
   {
    "username": "notjessix",
@@ -8030,6 +8066,15 @@
    "followers": 523,
    "banned": false,
    "checked_at": "2026-10-16T07:31:03.137Z"
+  },
+  {
+   "username": "HyperProphet",
+   "x_username": "HyperProphet",
+   "svm": "FBjPG7G46E35r3jr3iXfC8utDnf4XALKeEuX7Ufiniga",
+   "evm": "0xab081251c34f0cee3e261d7b1f5ba310496564e8",
+   "followers": 521,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:48.493Z"
   },
   {
    "username": "parsiiix",
@@ -8455,6 +8500,15 @@
    "checked_at": "2026-10-16T07:34:33.358Z"
   },
   {
+   "username": "yeekidd",
+   "x_username": "yeekiddd",
+   "svm": "88e2kBDJoN7eQCBj2sxT15etUZ3jPNzD4ijCs1TNySWJ",
+   "evm": null,
+   "followers": 296,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:50.209Z"
+  },
+  {
    "username": "moonkraken626",
    "x_username": "sprayche",
    "svm": "BN73buQDU4WLMmRkRSjV4qKkEvFVYNC8g1YNfuPe95Aj",
@@ -8525,6 +8579,15 @@
    "followers": 268,
    "banned": false,
    "checked_at": "2026-10-16T07:32:30.885Z"
+  },
+  {
+   "username": "TrollFather",
+   "x_username": "Trollfather",
+   "svm": "8romDdXEXD7A6ytTNiLz2FkRgnrCizjzeVvTTRCLmc7z",
+   "evm": "0x0343b800b8a2df8a016aabd623294ddcff850024",
+   "followers": 266,
+   "banned": false,
+   "checked_at": "2026-10-18T13:56:04.808Z"
   },
   {
    "username": "brian_degens",
@@ -8644,6 +8707,15 @@
    "checked_at": "2026-10-16T07:33:21.787Z"
   },
   {
+   "username": "mannthatsreal",
+   "x_username": "mannthatsreal",
+   "svm": "Hnu7UKjdS8NkZCoo9ue74ansdwExwyQA65XtniiCHH35",
+   "evm": "0xb30001a9b11f0e231d487f407cac2f3cab95a328",
+   "followers": 187,
+   "banned": false,
+   "checked_at": "2026-10-18T13:56:09.394Z"
+  },
+  {
    "username": "pxy",
    "x_username": "pxysol",
    "svm": "4CE33zq4XtQwo8WGuBYHdeH68rUkRwYrztGKkzgiuRmk",
@@ -8651,6 +8723,15 @@
    "followers": 186,
    "banned": false,
    "checked_at": "2026-10-16T07:23:57.913Z"
+  },
+  {
+   "username": "_CrypT0ny_",
+   "x_username": "_CrypT0ny_",
+   "svm": "nFjY5eX5soBCV8qUTaaHq6UGRGwEgxNAsZNsfBkatAC",
+   "evm": "0xa9dc0bd8e6687ed7520df4e1402f8184ab2f8f40",
+   "followers": 184,
+   "banned": false,
+   "checked_at": "2026-10-18T13:56:06.381Z"
   },
   {
    "username": "Jalennnnn",
@@ -8770,6 +8851,15 @@
    "checked_at": "2026-10-16T07:36:27.686Z"
   },
   {
+   "username": "0xlemuel",
+   "x_username": "0xLemuel",
+   "svm": "4DiW7Bwure1Gh6vdMEzCFiniGFEjfzuPai3bUCM18Y2t",
+   "evm": "0x8767d3cea25836ff60d6c2b88871afb6bd37dcd9",
+   "followers": 119,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:46.864Z"
+  },
+  {
    "username": "Russky",
    "x_username": "Crypto_rusky",
    "svm": "J4rYYPEXHwYMvyNzVwRsTyaSVpHv4SXK6kQNGgvBdvc4",
@@ -8797,6 +8887,15 @@
    "checked_at": "2026-10-16T07:21:02.927Z"
   },
   {
+   "username": "JeeterTheDemon",
+   "x_username": "JeeterTheDemon",
+   "svm": "FQzf3W9HtTY4kZc4fhAyw12S9BcwScDDRVhSJDepoPiS",
+   "evm": "0x569a2c5650e74bee2ea9c80d66cc04b95c2d4eeb",
+   "followers": 104,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:45.239Z"
+  },
+  {
    "username": "saint10fourteen",
    "x_username": "Saint10Fourteen",
    "svm": "8bPZSYG72cZnzjzeQaAW7Z5h5u8gXcNAxNHZDaMZYGrk",
@@ -8822,6 +8921,51 @@
    "followers": 65,
    "banned": false,
    "checked_at": "2026-10-16T07:37:17.899Z"
+  },
+  {
+   "username": "rcris015",
+   "x_username": "rcris015",
+   "svm": "53wT5Y8iDGnYmxUu4XwSxnE5E3WgchnQENuRCEzm2MHZ",
+   "evm": "0x3f290e70b1f63d665acf1df6f017ea5cbb54dfdb",
+   "followers": 46,
+   "banned": false,
+   "checked_at": "2026-10-18T13:56:03.164Z"
+  },
+  {
+   "username": "apsteveweb3",
+   "x_username": "Apsteveweb3",
+   "svm": "E6LLvr4Q61Zjvh1Un7xv73Y8BWsaDtBEogXDMm8sAGGD",
+   "evm": "0x49758e9c43bbf9ad053e213100fd6ab1ac5c95d5",
+   "followers": 20,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:51.801Z"
+  },
+  {
+   "username": "stitchdegen",
+   "x_username": "stitchdegen",
+   "svm": "3NQuyLqNTycp6ZGv1iVMDr98dyafXsfQoxLSJzBfZcfP",
+   "evm": "0xab55d871182b7bd739f888e416257b14d6e8cef9",
+   "followers": 10,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:43.625Z"
+  },
+  {
+   "username": "daraofsoll",
+   "x_username": "daraofsoll",
+   "svm": "4zadkYHQSfZC9eAuMzXT7kKkB4kD8YJxRQmFvZTQzHJ6",
+   "evm": "0xa01c05425471bb5816ea6714baaf7bad49cb73d1",
+   "followers": 8,
+   "banned": false,
+   "checked_at": "2026-10-18T13:55:59.767Z"
+  },
+  {
+   "username": "degenv_eth",
+   "x_username": "degenv_eth",
+   "svm": "8yaF7CXNoA3ALaHsWwcQYNpt8eMLctwXLqJLG6j1DrwS",
+   "evm": "0x87afed01ddb3a6ac3f4b3f48dd79b40066d72b41",
+   "followers": 1,
+   "banned": false,
+   "checked_at": "2026-10-18T13:56:11.085Z"
   }
  ]
 }

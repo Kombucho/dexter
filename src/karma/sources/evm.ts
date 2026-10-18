@@ -1,3 +1,4 @@
+import { RateLimiter } from "../http";
 /**
  * The thinnest possible EVM reader: enough JSON-RPC to answer the two questions a coin scan needs on
  * a chain where nobody hands us a holder index for free — "how much of this coin does the dev still
@@ -635,15 +636,27 @@ interface BsHolder {
   value?: string;
 }
 
+const blockscoutLimiter = new RateLimiter(220);
+
 /** One Blockscout REST v2 GET: the Pro API when BLOCKSCOUT_API_KEY is set, the explorer's own API otherwise. */
-async function blockscoutGet<T>(bs: NonNullable<EvmChain["blockscout"]>, path: string): Promise<T | null> {
+export async function blockscoutGet<T>(bs: NonNullable<EvmChain["blockscout"]>, path: string): Promise<T | null> {
   const key = process.env.BLOCKSCOUT_API_KEY;
   const urls = key
     ? [`https://api.blockscout.com/${bs.chainId}${path}${path.includes("?") ? "&" : "?"}apikey=${key}`, `${bs.url}${path}`]
     : [`${bs.url}${path}`];
   for (const url of urls) {
+    const pro = url.includes("apikey=");
     try {
-      const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+      // Pro allows 5 calls/s: spaced, and a 429 waits and retries instead of falling through to the Cloudflare-walled
+      // explorer (CASHCAT's funder cluster came and went between runs on a burst of 20 births).
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (pro) await blockscoutLimiter.take();
+        res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+        if (res.status !== 429 || !pro) break;
+        blockscoutLimiter.penalize(1000);
+      }
+      if (!res) continue;
       if (res.ok) return (await res.json()) as T;
       console.warn(`[blockscout] ${res.status} for ${path}${url.includes("apikey") ? " (pro)" : ""}`);
     } catch (e) {

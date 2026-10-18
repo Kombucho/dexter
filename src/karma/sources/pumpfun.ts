@@ -86,6 +86,8 @@ export async function pumpFunLaunch(mint: string, cache: KV): Promise<{ created_
 
 export type PumpCandle = { t: number; o: number; h: number; l: number; c: number; v: number };
 export type PumpInterval = "1m" | "5m" | "15m" | "1h" | "4h" | "6h" | "12h";
+/** Largest believable wick, as a multiple of the candle's body: a long candle can hold a real pump-and-dump. */
+const WICK_MAX: Record<PumpInterval, number> = { "1m": 3, "5m": 3, "15m": 3, "1h": 5, "4h": 10, "6h": 10, "12h": 10 };
 
 /**
  * pump.fun's own USD candles for a coin, bonding curve and PumpSwap pool as one series: the ground-truth price
@@ -104,9 +106,13 @@ export async function pumpFunCandles(mint: string, createdMs: number, interval: 
     );
     if (!res?.ok) return [];
     const rows = (await res.json()) as Array<{ timestamp: number; open: string; high: string; low: string; close: string; volume: string }>;
+    const wick = WICK_MAX[interval];
     const out = (Array.isArray(rows) ? rows : [])
       .map((r) => ({ t: Math.floor(r.timestamp / 1000), o: Number(r.open), h: Number(r.high), l: Number(r.low), c: Number(r.close), v: Number(r.volume) }))
       .filter((r) => r.o > 0 && r.c > 0)
+      // A bad print, not a price: CASHCAT's 19 Sep hour opened and closed at $0.22 with a $32.24 high (146×), and its
+      // "ATH" became $988B. A wick past this multiple of the candle's body is clamped to it.
+      .map((r) => ({ ...r, h: Math.min(r.h, Math.max(r.o, r.c) * wick), l: Math.max(r.l, Math.min(r.o, r.c) / wick) }))
       .sort((a, b) => a.t - b.t);
     await cache.set(key, out, 300);
     return out;

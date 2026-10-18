@@ -1,5 +1,5 @@
 import { jevAsk } from "../lp/dossier";
-import { plan } from "./ichimoku";
+import { chartHealth, plan } from "./ichimoku";
 import { FLOOR } from "./floor";
 
 /**
@@ -68,6 +68,7 @@ export function chartInMcap(chart: H | null, facts: H) {
 export type Thesis = { rounds: H[]; pillars: H; plan?: H | null; scenarios: H | null; cost: number; pass: 1 | 2 };
 
 export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<Thesis> {
+  facts = { ...facts, chart_health: chartHealth(facts.karma_chart?.candles1h_tail ?? null, Number(facts.price_now?.mcap_usd || facts.mcap_usd) || 0) };
   facts = { ...facts, karma_chart: chartInMcap(facts.karma_chart ?? null, facts) };
   const rounds: H[] = prior ? prior.rounds.filter((r) => r.round <= 3) : [];
   let cost = 0;
@@ -95,7 +96,7 @@ export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<T
       pattern_resolves: { type: "noul", instructions: "Will the pattern in play reach its target before its invalidation within 7 days (if none, will price leave its current range upward within 7 days)?" },
       trend: { type: "choice", instructions: "The trend on the coin's own chart.", criteria: { uptrend: "higher highs and higher lows", range: "between clear support and resistance", downtrend: "lower highs and lower lows" } },
       holds_support: { type: "noul", instructions: "If price reaches the nearest support below within 24h, does it hold (close back above it)?" },
-      ichimoku: { type: "choice", instructions: "What does the 4h Ichimoku say, read with the 1h for timing?", criteria: { bullish: "above the cloud, tenkan over kijun, chikou free, cloud ahead green", turning_up: "testing or reclaiming the cloud / kijun from below with a fresh bull cross", mixed: "inside the cloud or signals split", turning_down: "losing the kijun or cloud from above with a fresh bear cross", bearish: "below the cloud, tenkan under kijun, chikou below, cloud ahead red" } },
+      ichimoku: { type: "choice", instructions: "What does the 4h Ichimoku say (if facts.chart_health.manufactured, the trend is a staircase on thin volume: no trend signal counts), read with the 1h for timing?", criteria: { bullish: "above the cloud, tenkan over kijun, chikou free, cloud ahead green", turning_up: "testing or reclaiming the cloud / kijun from below with a fresh bull cross", mixed: "inside the cloud or signals split", turning_down: "losing the kijun or cloud from above with a fresh bear cross", bearish: "below the cloud, tenkan under kijun, chikou below, cloud ahead red" } },
     }, { chart_levels: facts.karma_chart ?? null, aged: facts.karma_aged ?? null });
     await run(3, "holders", "Who holds it and how do they trade? Karma's scan (verdict, readout, connected wallets, insiders, the top 20's trades over the last day, identical-amount buys, holders against Karma's wallet memory). Coordinated or danger means the supply is in few hands that can move the chart: weigh it hard.", {
       phase: { type: "choice", instructions: "The coin's phase now.", criteria: { accumulating: "holding a level while independent wallets build positions", distributing: "holders and insiders selling into bids", ranging: "chopping a range, no side winning", trending_up: "higher lows, buyers in control", exhausted_pump: "a fast run fading on falling volume", bleeding: "lower highs, sellers in control", dead_cat: "a bounce inside a larger fall" } },
@@ -118,7 +119,10 @@ export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<T
   const px = Number(facts.karma_chart?.price ?? facts.price_now?.price_usd ?? facts.price_usd) || 0;
   // the 4h frame when it has the history, else the 1h (a young coin or a short fetch), and the card says which
   const i4 = facts.karma_chart?.ichimoku?.h4?.usable ? facts.karma_chart.ichimoku.h4 : facts.karma_chart?.ichimoku?.h1?.usable ? facts.karma_chart.ichimoku.h1 : facts.karma_chart?.ichimoku?.h4;
-  const pl = i4 ? plan(px, i4, (facts.karma_chart?.support ?? []).map((l: H) => l.price), (facts.karma_chart?.resistance ?? []).map((l: H) => l.price)) : null;
+  const health = facts.chart_health as ReturnType<typeof chartHealth>;
+  const pl0 = i4 ? plan(px, i4, (facts.karma_chart?.support ?? []).map((l: H) => l.price), (facts.karma_chart?.resistance ?? []).map((l: H) => l.price)) : null;
+  // a staircase chart gets no plan, whatever the trend signals say (ATFS, 18 Oct)
+  const pl = health?.manufactured ? { stand_aside: `MANUFACTURED CHART: ${health.why}`, alt: null } as const : pl0;
   const legM = (l: H | null | undefined) => l ? { style: l.style, entry: fmtMcap(mcapOf(l.entry, facts)), stop: fmtMcap(mcapOf(l.sl, facts)), tp1: fmtMcap(mcapOf(l.tp1, facts)), tp2: fmtMcap(mcapOf(l.tp2, facts)), first_hurdle: l.hurdle ? fmtMcap(mcapOf(l.hurdle, facts)) : null, entry_vs_now_pct: l.entry_vs_now_pct, stop_pct: l.sl_pct, tp1_pct: l.tp1_pct, tp2_pct: l.tp2_pct, rr1: l.rr1, rr2: l.rr2 } : null;
   const plM = pl && !pl.stand_aside ? { ...legM(pl)!, alt: legM(pl.alt) } : pl?.stand_aside ? { stand_aside: pl.stand_aside } : null;
   const mc0 = Number(facts.price_now?.mcap_usd || facts.mcap_usd) || 0, up = fmtMcap(mc0 * (1 + SCEN.band)), dn = fmtMcap(mc0 * (1 - SCEN.band));
@@ -142,7 +146,7 @@ export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<T
   const [m, c, h, nv] = [by(1), by(2), by(3), by(4)];
   const pillars = {
     market: { btc: m.btc?.choice ?? null, supports_ta: m.supports_ta?.choice ?? null, tide: market.state?.tide?.risk ?? null },
-    chart: { pattern: c.pattern?.choice === "none" ? "none" : (facts.karma_chart?.patterns ?? [])[Number(String(c.pattern?.choice ?? "").slice(1)) - 1]?.label ?? null, pattern_resolves: c.pattern_resolves?.noul ?? null, trend: c.trend?.choice ?? null, from_chart: !!facts.karma_chart, ichimoku: c.ichimoku?.choice ?? null, ichi4h: i4?.usable ? { tf: i4.tf, position: i4.position, score: i4.score, tk_cross: i4.tk_cross, chikou: i4.chikou, cloud_ahead: i4.cloud_ahead?.colour ?? null, kijun_mcap: mcapOf(i4.kijun, facts), cloud_top_mcap: mcapOf(i4.cloud_top, facts), cloud_bottom_mcap: mcapOf(i4.cloud_bottom, facts), note: i4.note } : i4 ? { unusable: i4.why } : null, holds_support: c.holds_support?.noul ?? null, support: sup ?? null, resistance: res ?? null, support_mcap: mcapOf(sup, facts), resistance_mcap: mcapOf(res, facts), week: facts.karma_chart?.week ? { up25: facts.karma_chart.week.up25, down25: facts.karma_chart.week.down25 } : null },
+    chart: { pattern: c.pattern?.choice === "none" ? "none" : (facts.karma_chart?.patterns ?? [])[Number(String(c.pattern?.choice ?? "").slice(1)) - 1]?.label ?? null, pattern_resolves: c.pattern_resolves?.noul ?? null, trend: c.trend?.choice ?? null, from_chart: !!facts.karma_chart, health: health ? { manufactured: health.manufactured, flags: health.flags, move: health.move } : null, ichimoku: c.ichimoku?.choice ?? null, ichi4h: i4?.usable ? { tf: i4.tf, position: i4.position, score: i4.score, tk_cross: i4.tk_cross, chikou: i4.chikou, cloud_ahead: i4.cloud_ahead?.colour ?? null, kijun_mcap: mcapOf(i4.kijun, facts), cloud_top_mcap: mcapOf(i4.cloud_top, facts), cloud_bottom_mcap: mcapOf(i4.cloud_bottom, facts), note: i4.note } : i4 ? { unusable: i4.why } : null, holds_support: c.holds_support?.noul ?? null, support: sup ?? null, resistance: res ?? null, support_mcap: mcapOf(sup, facts), resistance_mcap: mcapOf(res, facts), week: facts.karma_chart?.week ? { up25: facts.karma_chart.week.up25, down25: facts.karma_chart.week.down25 } : null },
     holders: { karma: facts.karma_scan?.verdict ?? null, phase: h.phase?.choice ?? null, control: h.control?.choice ?? null, accumulation: h.accumulation?.score ?? null },
     narrative: g ? { meta: nv.meta?.score ?? null, tech: nv.tech?.score ?? null, sentiment: nv.sentiment?.score ?? null, grok_verdict: (typeof g.verdict === "object" ? g.verdict?.answer : g.verdict) ?? (g.paid_or_organic ? `${g.paid_or_organic}${g.still_bullish != null ? `, still bullish ${g.still_bullish}` : ""}` : null) } : "pending: Grok",
   };

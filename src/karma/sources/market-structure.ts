@@ -1,4 +1,5 @@
 import { address, isOffCurveAddress } from "@solana/kit";
+import { staircaseText, type ChartShape } from "./chart-shape";
 import type { KV } from "../cache";
 import { WSOL_MINT, realQuotePairs } from "../constants";
 import { RateLimiter, fetchJson } from "../http";
@@ -111,11 +112,14 @@ const EVEN_TOP_N = 20;
 // A power-law book never puts 4 top-20 bags within 2% of each other, or 6 within 10% (that needs rank ≳50).
 // Two bands, so both the identical-bag farm (CACKLE: 13 × 0.41%) and the plateau-then-cliff farm (14 wallets
 // at 0.16-0.20%, then 0.02%) are caught.
+// A third band reaches below the dust floor, but only for a big group: PORKU (Robinhood, 18 Oct 2026) had 19 of its top
+// 20 at 0.0894-0.0897%, sprayed by the deployer to 100 wallets in one transaction. Ranks 2-20 of a real 1,000-holder
+// book spread over 10× or more; ten of them inside 2% is a script.
 const EVEN_BANDS = [
-  { band: 1.02, min: 4 },
-  { band: 1.1, min: 6 },
+  { band: 1.02, min: 4, floor: 0.1 },
+  { band: 1.1, min: 6, floor: 0.1 },
+  { band: 1.02, min: 10, floor: 0.02 },
 ];
-const EVEN_MIN_PCT = 0.1; // each member holds at least this % of supply (below it, dust ranks bunch up naturally)
 const EVEN_DANGER_GROUP = 10;
 /** Signal thresholds (see the check script's calibration table). */
 const T = {
@@ -243,7 +247,7 @@ export interface EvenShare {
   n: number;
   /** Coefficient of variation of their balances. Power-law books sit ~0.6-1.5; farms below ~0.3. */
   cv: number | null;
-  /** The largest group of top holders whose bags sit within `group_band` (max/min) of each other, each ≥ EVEN_MIN_PCT. */
+  /** The largest group of top holders whose bags sit within `group_band` (max/min) of each other, each above its band's floor. */
   group_size: number;
   group_band: number | null;
   group_pct: number;
@@ -255,6 +259,8 @@ export interface MarketStructure {
   volume: VolumeRead | null;
   wash: WashSample | null;
   even: EvenShare | null;
+  /** The coin's own 1h chart over five days: a straight-line climb with no red is one hand, not a market. */
+  chart?: ChartShape | null;
   signals: MarketSignal[];
   severity: MarketSeverity;
   /** Calls spent, by source — the scan's shared budget. */
@@ -338,11 +344,12 @@ export function evenShare(holders: { wallet: string; pct_supply: number }[]): Ev
   // Largest run of near-identical bags: sorted descending, so a window [i, j] is within band iff top[i]/top[j] ≤ band.
   let group: typeof top = [];
   let groupBand: number | null = null;
-  for (const { band, min } of EVEN_BANDS) {
+  for (const { band, min, floor } of EVEN_BANDS) {
     let best = { i: 0, j: -1 };
-    for (let i = 0, j = 0; i < top.length && top[i].pct_supply >= EVEN_MIN_PCT; i++) {
+    for (let i = 0, j = 0; i < top.length; i++) {
+      if (top[i].pct_supply < floor) break;
       j = Math.max(j, i);
-      while (j + 1 < top.length && top[j + 1].pct_supply >= EVEN_MIN_PCT && top[i].pct_supply / top[j + 1].pct_supply <= band) j++;
+      while (j + 1 < top.length && top[j + 1].pct_supply >= floor && top[i].pct_supply / top[j + 1].pct_supply <= band) j++;
       if (j - i > best.j - best.i) best = { i, j };
     }
     if (best.j - best.i + 1 >= min && best.j - best.i + 1 > group.length) {
@@ -763,7 +770,8 @@ async function sampleWash(rpc: SolanaRpc, mint: string, pool: string, priceUsd: 
 // ─── Signals ─────────────────────────────────────────────────────────────────────────────────────
 function signalsOf(ms: Omit<MarketStructure, "signals" | "severity" | "calls">): MarketSignal[] {
   const out: MarketSignal[] = [];
-  const { lp, volume, wash, even } = ms;
+  const { lp, volume, wash, even, chart } = ms;
+  if (chart?.staircase) out.push({ severity: "danger", text: staircaseText(chart) });
 
   if (lp) {
     const walletPools = lp.pools.filter((p) => (p.wallet_share ?? 0) >= 0.05);
@@ -822,6 +830,19 @@ function signalsOf(ms: Omit<MarketStructure, "signals" | "severity" | "calls">):
   return out;
 }
 
+/**
+ * The even-share read alone, as a MarketStructure: for a chain whose pools and LP we don't read (EVM), so the
+ * identical-bag book still reaches the verdict through the same `severity` the Solana scan sets.
+ */
+export function evenOnlyStructure(holders: { wallet: string; pct_supply: number }[], chart: ChartShape | null = null): MarketStructure | null {
+  const even = evenShare(holders);
+  if (!even && !chart) return null;
+  const partial = { lp: null, volume: null, wash: null, even, chart };
+  const signals = signalsOf(partial);
+  const severity: MarketSeverity = signals.some((s) => s.severity === "danger") ? "danger" : signals.length ? "caution" : "clean";
+  return { ...partial, signals, severity, calls: { dexscreener: 0, rpc: 0, enhanced: 0 } };
+}
+
 // ─── Entry point ─────────────────────────────────────────────────────────────────────────────────
 /**
  * LP pull risk, fake volume, and even-share read for a mint. `holders` are the top real (non-infra)
@@ -832,6 +853,7 @@ export async function readMarketStructure(
   cache: KV,
   mint: string,
   holders: { wallet: string; pct_supply: number }[],
+  chart: ChartShape | null = null,
 ): Promise<MarketStructure | null> {
   try {
     const even = evenShare(holders);
@@ -853,7 +875,7 @@ export async function readMarketStructure(
       base = { lp, volume: readVolume(mint, pairs), wash, calls };
       if (pairs.length) await cache.set(key, base, CACHE_TTL);
     }
-    const partial = { ...base, even };
+    const partial = { ...base, even, chart };
     const signals = signalsOf(partial);
     const severity: MarketSeverity = signals.some((s) => s.severity === "danger") ? "danger" : signals.length ? "caution" : "clean";
     return { ...partial, signals, severity, calls: hit ? calls : base.calls };

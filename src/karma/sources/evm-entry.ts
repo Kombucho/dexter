@@ -1,7 +1,8 @@
 import type { KV } from "../cache";
 import type { ScoringConfig } from "../scoring.config";
-import type { EntryRead, HolderEntry } from "./holder-entry";
-import { TRANSFER_TOPIC, blockAtTimestamp, blockscoutHolders, evmChain, getBlock, rpc, type EvmChain, type EvmHolder } from "./evm";
+import { entryCohort, type EntryRead, type HolderEntry } from "./holder-entry";
+import type { HolderCluster } from "./holder-clusters";
+import { TRANSFER_TOPIC, blockAtTimestamp, blockscoutGet, blockscoutHolders, evmChain, getBlock, rpc, type EvmChain, type EvmHolder } from "./evm";
 import { pumpFunEvmCoin } from "./pumpfun";
 
 /**
@@ -64,24 +65,42 @@ export async function evmContracts(chain: EvmChain, addrs: string[], cache: KV):
 interface FirstIn {
   block: number;
   from: string;
+  tx: string;
 }
 
 async function firstTransferIn(chain: EvmChain, token: string, holder: string, fromBlock: number, cache: KV): Promise<FirstIn | null> {
-  const key = `evmentry:${chain.id}:${token.toLowerCase()}:${holder.toLowerCase()}`;
+  // v2: v1 started at pump's launch time, so a bag sent before it (PORKU's pre-launch spray) was never found, and a
+  // later transfer was cached as the "first". v2 starts at the token's creation block and records the tx.
+  const key = `evmentry2:${chain.id}:${token.toLowerCase()}:${holder.toLowerCase()}`;
   const hit = await cache.get<{ v: FirstIn | null }>(key);
   if (hit) return hit.v;
+  // Blockscout's token-transfer index first: the wallet's oldest transfer of this coin in one call (its first can only
+  // be incoming). The log sweep below is 9+ getLogs per wallet on an 80M-block coin and the RPC 429s most of them.
+  if (chain.blockscout) {
+    type Tt = { from: string; to: string; hash: string; blockNumber: string };
+    const res = await blockscoutGet<{ status?: string; result?: Tt[] | null }>(
+      chain.blockscout,
+      `/api?module=account&action=tokentx&address=${holder}&contractaddress=${token}&sort=asc&page=1&offset=1`,
+    );
+    const first = res?.status === "1" ? res.result?.[0] : undefined;
+    if (first && first.to?.toLowerCase() === holder.toLowerCase()) {
+      const v = { block: Number(first.blockNumber), from: first.from.toLowerCase(), tx: first.hash.toLowerCase() };
+      await cache.set(key, { v });
+      return v;
+    }
+  }
   const latest = await getBlock(chain, "latest");
   if (!latest) return null;
   // Oldest window first: the first one with a log holds the entry.
   for (let lo = fromBlock; lo <= latest.number; lo += MAX_SPAN_BLOCKS + 1) {
     const hi = Math.min(latest.number, lo + MAX_SPAN_BLOCKS);
-    const logs = await rpc<Array<{ blockNumber: string; logIndex: string; topics: string[] }>>(chain, "eth_getLogs", [
+    const logs = await rpc<Array<{ blockNumber: string; logIndex: string; transactionHash: string; topics: string[] }>>(chain, "eth_getLogs", [
       { address: token, topics: [TRANSFER_TOPIC, null, pad(holder)], fromBlock: "0x" + lo.toString(16), toBlock: "0x" + hi.toString(16) },
     ]);
     if (logs == null) return null; // unreadable, not "never received"
     if (logs.length) {
       const first = [...logs].sort((a, b) => Number(a.blockNumber) - Number(b.blockNumber) || Number(a.logIndex) - Number(b.logIndex))[0];
-      const v = { block: Number(first.blockNumber), from: topicAddr(first.topics[1]) };
+      const v = { block: Number(first.blockNumber), from: topicAddr(first.topics[1]), tx: first.transactionHash.toLowerCase() };
       await cache.set(key, { v }); // a first acquisition never changes
       return v;
     }
@@ -89,9 +108,140 @@ async function firstTransferIn(chain: EvmChain, token: string, holder: string, f
   return null;
 }
 
+/** The token contract's creation: block and deployer (Blockscout). Null off Blockscout chains. Cached forever. */
+export async function evmContractCreation(chain: EvmChain, token: string, cache: KV): Promise<{ block: number; creator: string } | null> {
+  if (!chain.blockscout) return null;
+  const key = `evmcreation:${chain.id}:${token.toLowerCase()}`;
+  const hit = await cache.get<{ v: { block: number; creator: string } }>(key);
+  if (hit) return hit.v;
+  const res = await blockscoutGet<{ result?: Array<{ blockNumber?: string; contractCreator?: string }> | null }>(
+    chain.blockscout,
+    `/api?module=contract&action=getcontractcreation&contractaddresses=${token}`,
+  );
+  const r = res?.result?.[0];
+  if (!r?.blockNumber || !r.contractCreator) return null;
+  const v = { block: Number(r.blockNumber), creator: r.contractCreator.toLowerCase() };
+  await cache.set(key, { v });
+  return v;
+}
+
 /**
- * Entry read for an EVM coin's top wallets (infra already dropped by the caller). `launchMs` from pump.fun.
- * Mirrors readHolderEntries' cohort rules: sniper / launch window from cfg, routed = transfer from a wallet.
+ * A wallet's birth, the EVM side of Solana's first-signature read: when it first did anything, and who first sent
+ * it native gas (the "funded by"). `funder_nonce` is the funder's own nonce at that send, a free throughput gauge: an
+ * exchange or bridge hot wallet is tens of thousands deep, an insider purse is not. `quiet` = the wallet has never
+ * sent or received a transaction of its own (token transfers don't count): it exists only to hold what it was sent.
+ */
+export interface WalletBirth {
+  first_t: number | null;
+  funder: string | null;
+  funder_nonce: number | null;
+  quiet: boolean;
+}
+
+/** A funder or sender this deep in its own history is a service (exchange, bridge, relayer), never an insider purse. */
+const SERVICE_FUNDER_NONCE = 1000;
+
+/** A wallet's nonce now; 0 when unreadable (reads as not-a-service, the old behaviour). A day's cache. */
+async function evmNonce(chain: EvmChain, addr: string, cache: KV): Promise<number> {
+  const key = `evmnonce:${chain.id}:${addr.toLowerCase()}`;
+  const hit = await cache.get<{ n: number }>(key);
+  if (hit) return hit.n;
+  const hex = await rpc<string>(chain, "eth_getTransactionCount", [addr, "latest"]).catch(() => null);
+  if (hex == null) return 0;
+  const n = Number(hex);
+  await cache.set(key, { n }, 86400);
+  return n;
+}
+const BIRTH_PAGE = 25;
+
+export async function evmWalletBirth(chain: EvmChain, wallet: string, cache: KV): Promise<WalletBirth | null> {
+  if (!chain.blockscout) return null;
+  const key = `evmbirth:${chain.id}:${wallet.toLowerCase()}`;
+  const hit = await cache.get<{ v: WalletBirth }>(key);
+  if (hit) return hit.v;
+  type Tx = { from: string; to: string; value: string; timeStamp: string; nonce: string };
+  const res = await blockscoutGet<{ status?: string; message?: string; result?: Tx[] | null }>(
+    chain.blockscout,
+    `/api?module=account&action=txlist&address=${wallet}&sort=asc&page=1&offset=${BIRTH_PAGE}`,
+  );
+  if (!res || (res.status !== "1" && !/no transactions/i.test(res.message ?? ""))) return null;
+  const txs = res.result ?? [];
+  const w = wallet.toLowerCase();
+  const fund = txs.find((t) => t.to?.toLowerCase() === w && t.from?.toLowerCase() !== w && BigInt(t.value || "0") > 0n);
+  const v: WalletBirth = {
+    first_t: txs.length ? Number(txs[0].timeStamp) : null,
+    funder: fund ? fund.from.toLowerCase() : null,
+    funder_nonce: fund ? Number(fund.nonce) : null,
+    quiet: txs.length === 0,
+  };
+  // A birth never changes once the wallet has one; a quiet wallet may still wake, so it's re-read after a day.
+  await cache.set(key, { v }, v.quiet ? 86400 : undefined);
+  return v;
+}
+
+export async function evmWalletBirths(chain: EvmChain, wallets: string[], cache: KV): Promise<Map<string, WalletBirth>> {
+  const out = new Map<string, WalletBirth>();
+  await pool(wallets, PARALLEL, async (w) => {
+    const b = await evmWalletBirth(chain, w, cache).catch(() => null);
+    if (b) out.set(w.toLowerCase(), b);
+  });
+  return out;
+}
+
+/**
+ * Holder clusters on EVM: top wallets whose first gas came from one purse, of any age, the same bubble-map read the
+ * Solana lens makes. Service funders (deep nonce) are dropped, so a shared exchange withdrawal never clusters.
+ */
+export function evmHolderClusters(holders: Array<{ wallet: string; pct_supply: number }>, births: Map<string, WalletBirth>): HolderCluster[] {
+  const by = new Map<string, Array<{ wallet: string; pct_supply: number }>>();
+  for (const h of holders) {
+    const b = births.get(h.wallet.toLowerCase());
+    if (!b?.funder || b.funder_nonce == null || b.funder_nonce >= SERVICE_FUNDER_NONCE) continue;
+    by.set(b.funder, [...(by.get(b.funder) ?? []), h]);
+  }
+  return [...by]
+    .filter(([, m]) => m.length >= 2)
+    .map(([funder, m]) => ({
+      funder,
+      members: m.map((h) => h.wallet),
+      member_count: m.length,
+      pct_total: m.reduce((s, h) => s + h.pct_supply, 0),
+      funder_balance_sol: null,
+    }))
+    .sort((a, b) => b.pct_total - a.pct_total);
+}
+
+/** Top wallets that received in ONE transaction this many at a time were sent their bags by a script, not buying. */
+const SAME_TX_MIN = 3;
+/** A transaction moving the coin to this many distinct wallets is a spray (a swap touches 1-3). */
+const SPRAY_MIN = 5;
+
+/** Who ran a transaction and how many distinct wallets it sent this coin to. Cached forever. */
+async function txSpread(chain: EvmChain, token: string, tx: string, cache: KV): Promise<{ from: string; recipients: number } | null> {
+  const key = `evmspread:${chain.id}:${tx}`;
+  const hit = await cache.get<{ v: { from: string; recipients: number } }>(key);
+  if (hit) return hit.v;
+  const r = await rpc<{ from: string; logs: Array<{ address: string; topics: string[] }> }>(chain, "eth_getTransactionReceipt", [tx]);
+  if (!r?.from) return null;
+  const t = token.toLowerCase();
+  const to = new Set(r.logs.filter((l) => l.address.toLowerCase() === t && l.topics[0] === TRANSFER_TOPIC && l.topics[2]).map((l) => topicAddr(l.topics[2])));
+  const v = { from: r.from.toLowerCase(), recipients: to.size };
+  await cache.set(key, { v });
+  return v;
+}
+
+export interface EvmEntryRead {
+  read: EntryRead;
+  /** Groups of top wallets that bought in the same block (≥ SAME_TX_MIN): a bundled buy. */
+  same_block_buys: string[][];
+}
+
+/**
+ * Entry read for an EVM coin's top wallets (infra already dropped by the caller). `launchMs` from pump.fun; the log
+ * sweep starts at `fromBlock` when given (the token's creation), else just before the launch. A bag counts as bought
+ * only when a contract sent it AND that transaction didn't hand the same coin to ≥3 top wallets at once: a disperse
+ * contract is code too, and PORKU's deployer sprayed 100 wallets through one. Those are routed in from the
+ * transaction's sender. `births` (optional) mark wallets born to buy.
  */
 export async function readEvmHolderEntries(
   chain: EvmChain,
@@ -100,57 +250,96 @@ export async function readEvmHolderEntries(
   launchMs: number | null,
   cfg: ScoringConfig,
   cache: KV,
-): Promise<EntryRead | null> {
+  opts: { fromBlock?: number | null; births?: Map<string, WalletBirth> } = {},
+): Promise<EvmEntryRead | null> {
   if (!holders.length) return null;
   const launchT = launchMs ? Math.floor(launchMs / 1000) : null;
-  const fromBlock = launchT ? await blockAtTimestamp(chain, launchT - LAUNCH_SLACK_S) : null;
+  const fromBlock = opts.fromBlock ?? (launchT ? await blockAtTimestamp(chain, launchT - LAUNCH_SLACK_S) : null);
   if (fromBlock == null) return null;
   const top = holders.slice(0, cfg.coin.entryHolders);
   const firsts = await pool(top, PARALLEL, (h) => firstTransferIn(chain, token, h.wallet, fromBlock, cache).catch(() => null));
-  const senders = await evmContracts(chain, [...new Set(firsts.filter((f): f is FirstIn => !!f).map((f) => f.from))], cache);
+  const found = firsts.filter((f): f is FirstIn => !!f);
+  const senders = await evmContracts(chain, [...new Set(found.map((f) => f.from))], cache);
   const times = new Map<number, number>();
-  await pool([...new Set(firsts.filter((f): f is FirstIn => !!f).map((f) => f.block))], PARALLEL, async (b) => {
+  await pool([...new Set(found.map((f) => f.block))], PARALLEL, async (b) => {
     const blk = await getBlock(chain, "0x" + b.toString(16));
     if (blk) times.set(b, blk.timestamp);
   });
+  // One transaction handing the coin to many wallets is a distribution, whoever the token sender: a disperse contract
+  // has code like a pool does. Every contract-sent entry's receipt is read (cached forever): ≥ SPRAY_MIN recipients of
+  // this coin in it, or ≥ SAME_TX_MIN of the top wallets, and the EOA that ran it is the router.
+  const perTx = new Map<string, number>();
+  for (const f of found) perTx.set(f.tx, (perTx.get(f.tx) ?? 0) + 1);
+  const sprayer = new Map<string, string>();
+  const viaContract = [...new Set(found.filter((f) => senders.has(f.from) || (perTx.get(f.tx) ?? 0) >= SAME_TX_MIN).map((f) => f.tx))];
+  await pool(viaContract, PARALLEL, async (tx) => {
+    const r = await txSpread(chain, token, tx, cache).catch(() => null);
+    if (r && (r.recipients >= SPRAY_MIN || (perTx.get(tx) ?? 0) >= SAME_TX_MIN)) sprayer.set(tx, r.from);
+  });
+
+  // A token transfer out of an exchange or bridge is a withdrawal, not routing: the Solana gate, by throughput. A wallet
+  // sender this deep in its own nonce is a service (CASHCAT's routers at 1,063-22,748).
+  // Same for a spray: an exchange batches withdrawals through a disperse contract (WALLET: a 1,965-nonce wallet).
+  const walletSenders = [
+    ...new Set([...found.filter((f) => !senders.has(f.from) && !sprayer.has(f.tx)).map((f) => f.from), ...sprayer.values()]),
+  ];
+  const service = new Set<string>();
+  await pool(walletSenders, PARALLEL, async (a) => {
+    if ((await evmNonce(chain, a, cache)) >= SERVICE_FUNDER_NONCE) service.add(a);
+  });
+  for (const [tx, from] of sprayer) if (service.has(from)) sprayer.delete(tx);
 
   const ZERO = "0x0000000000000000000000000000000000000000";
   const entries: HolderEntry[] = top.map((h, i) => {
     const f = firsts[i];
     const t = f ? (times.get(f.block) ?? null) : null;
-    const bought = !!f && (senders.has(f.from) || f.from === ZERO);
+    const sprayedBy = f ? sprayer.get(f.tx) : undefined;
+    const bought = !!f && !sprayedBy && (senders.has(f.from) || f.from === ZERO || service.has(f.from));
+    const b = opts.births?.get(h.wallet.toLowerCase());
+    // Born to buy: first activity within the fresh window before entry, or no activity of its own at all.
+    const fresh = !!b && t != null && (b.quiet || (b.first_t != null && t - b.first_t <= cfg.coin.entryFreshSeconds));
     return {
       wallet: h.wallet,
       pct_supply: h.pct_supply,
       entry_t: t,
       via: !f ? "unknown" : bought ? "buy" : "transfer",
-      from: f && !bought ? f.from : null,
+      from: !f || bought ? null : (sprayedBy ?? f.from),
       after_launch_s: t != null && launchT != null ? Math.max(0, t - launchT) : null,
-      fresh_at_entry: false,
+      fresh_at_entry: fresh,
     };
   });
 
   const sum = (p: (e: HolderEntry) => boolean) => entries.filter(p).reduce((s, e) => s + e.pct_supply, 0);
   const routed = (e: HolderEntry) => e.via === "transfer" && !!e.from;
   const inWindow = (e: HolderEntry) => e.after_launch_s !== null && e.after_launch_s <= cfg.coin.entryLaunchWindowSeconds;
-  const sniper = (e: HolderEntry) => e.after_launch_s !== null && e.after_launch_s <= cfg.coin.entrySniperSeconds;
+  // A sniper bought: a bag handed over before trading opened is routed, not sniped.
+  const sniper = (e: HolderEntry) => e.via === "buy" && e.after_launch_s !== null && e.after_launch_s <= cfg.coin.entrySniperSeconds;
   const byRouter = new Map<string, string[]>();
   for (const e of entries) if (routed(e)) byRouter.set(e.from!, [...(byRouter.get(e.from!) ?? []), e.wallet]);
   const pctOf = new Map(entries.map((e) => [e.wallet, e.pct_supply]));
-  const cohort = entries.filter((e) => sniper(e) || routed(e));
-  return {
+  const read: EntryRead = {
     entries,
     launch_t: launchT,
     launch_window_pct: sum(inWindow),
     sniper_pct: sum(sniper),
-    fresh_at_entry_pct: 0,
+    fresh_at_entry_pct: sum((e) => e.fresh_at_entry),
     routed_pct: sum(routed),
     routers: [...byRouter]
       .map(([from, members]) => ({ from, members, pct_total: members.reduce((s, w) => s + (pctOf.get(w) ?? 0), 0) }))
       .sort((a, b) => b.pct_total - a.pct_total),
-    cohort_pct: cohort.reduce((s, e) => s + e.pct_supply, 0),
-    cohort_count: cohort.length,
+    cohort_pct: 0,
+    cohort_count: 0,
   };
+  const c = entryCohort(read, cfg.coin);
+  read.cohort_pct = c.cohort_pct;
+  read.cohort_count = c.cohort_count;
+
+  const byBlock = new Map<number, string[]>();
+  top.forEach((h, i) => {
+    const f = firsts[i];
+    if (f && entries[i].via === "buy") byBlock.set(f.block, [...(byBlock.get(f.block) ?? []), h.wallet]);
+  });
+  return { read, same_block_buys: [...byBlock.values()].filter((g) => g.length >= SAME_TX_MIN) };
 }
 
 /** The EVM book as the Solana holder list: contracts become infra, everyone else a wallet. */

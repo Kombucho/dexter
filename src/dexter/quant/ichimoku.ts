@@ -110,3 +110,34 @@ export function plan(price: number, i4: Ichi, support: number[], resistance: num
   if (!first) return { stand_aside: `below the cloud with the kijun ${(((kijun / price) - 1) * 100).toFixed(0)}% and the cloud top ${(((top / price) - 1) * 100).toFixed(0)}% above: no entry in reach`, alt: null };
   return { ...first, alt: reclaim && breakout ? breakout : null };
 }
+
+/**
+ * Is the trend a market or a staircase? (Pedro, 18 Oct, on ATFS: a straight climb from $5M to $27.8M in 6 days, nearly
+ * every 1h candle green, $7.3k volume in an hour on a $27.8M coin: "it's horrible ... I don't know why you think it's
+ * clean". Ichimoku scored it +5, Jev read "trending up, holders adding", Karma said caution: every trend signal rewards a
+ * smooth climb.) Over the last ~120 1h bars of the coin's own pool:
+ *   fit     log-price linear fit R² (a straight line in log space = a stepped price)
+ *   red     share of red candles
+ *   dd      max drawdown from the running high
+ *   flow    24h candle volume / market cap
+ * Same rule as Karma's chart-shape lens (Karma 3b6f4d7, calibrated on 155 stored pump coins: 8 hits, all one fake-currency
+ * family, nearest organic climb R² 0.84): 48h+ of bars, log-close R² >= 0.95, red <= 20%, drawdown <= 8%, rise >= 1.5x,
+ * all of them. Flow (volume / mcap) is reported, not decided on: one pool's candles under-read migrated coins' volume.
+ */
+export function chartHealth(bars: Bar[] | null | undefined, mcapUsd: number) {
+  const b = (bars ?? []).filter((x) => x && x.c > 0).slice(-120);
+  if (b.length < 48) return null;
+  const n = b.length, y = b.map((x) => Math.log(x.c)), mx = (n - 1) / 2, my = y.reduce((a, v) => a + v, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxy += (i - mx) * (y[i] - my); sxx += (i - mx) ** 2; syy += (y[i] - my) ** 2; }
+  const r2 = syy > 0 ? (sxy * sxy) / (sxx * syy) : 0;
+  const red = b.filter((x) => x.c < x.o).length / n;
+  let peak = 0, dd = 0;
+  for (const x of b) { peak = Math.max(peak, x.h); dd = Math.max(dd, 1 - x.l / peak); }
+  const vol24 = b.slice(-24).reduce((a, x: any) => a + (Number(x.v) || 0), 0);
+  const flow = mcapUsd > 0 ? vol24 / mcapUsd : null;
+  const move = b[n - 1].c / b[0].c;
+  const flags = [`log-linear fit R² ${r2.toFixed(3)}`, `${Math.round(red * 100)}% red candles`, `max drawdown ${(dd * 100).toFixed(1)}%`, ...(flow != null ? [`24h volume ${(flow * 100).toFixed(2)}% of mcap`] : [])];
+  const manufactured = n >= 48 && r2 >= 0.95 && red <= 0.2 && dd <= 0.08 && move >= 1.5;
+  return { bars: n, move: +move.toFixed(2), r2: +r2.toFixed(3), red_share: +red.toFixed(2), max_drawdown: +dd.toFixed(3), flow_24h: flow == null ? null : +flow.toFixed(4), flags, manufactured, why: manufactured ? `${move.toFixed(1)}x in ${Math.round(n / 24)} days with ${flags.join(", ")}: a staircase, not a market` : null };
+}

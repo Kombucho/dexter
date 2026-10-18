@@ -103,6 +103,9 @@ export function solanaChips(scan: CoinScan, s: Summary, v: ReturnType<typeof sol
   if (devBag) chips.push({ text: `dev holds ${dev!.holds_pct.toFixed(1)}%`, bad: true });
   if (badKols.length) chips.push({ text: `${badKols.length} graded larper${badKols.length > 1 ? "s" : ""} · ${s.pct_bad_kol.toFixed(1)}%`, bad: true });
   if (crowdFake) chips.push({ text: `crowd ~${Math.round(hs!.manufactured_pct * 100)}% manufactured`, bad: true });
+  // Every caution the verdict reads gets a line: these two used to set it silently (PRIORS, AI on Robinhood).
+  if (ms?.severity === "caution") chips.push({ text: ms.signals.find((x) => x.severity === "caution")?.text ?? "market structure", bad: false });
+  if (s.pct_fresh > 10) chips.push({ text: `fresh wallets (<7d old) hold ${s.pct_fresh.toFixed(1)}%`, bad: false });
   if (s.top10_pct > 60) chips.push({ text: `top 10 hold ${s.top10_pct.toFixed(0)}%`, bad: false });
   if (!chips.length) {
     if (s.pct_kol > 0) chips.push({ text: `known callers hold ${s.pct_kol.toFixed(1)}%`, bad: false });
@@ -111,20 +114,42 @@ export function solanaChips(scan: CoinScan, s: Summary, v: ReturnType<typeof sol
   return chips;
 }
 
-/** The EVM verdict: no holder index off Solana, so it's the dev-and-market read. */
+/**
+ * The EVM verdict: the full Solana read over the same fields (clusters, bundles, entries, identical bags, dev bag),
+ * then the market flags only EVM carries. "clean" also needs the entries actually read: the top-20 sweep used to
+ * find 1-3 of 20 on Robinhood (WALLET, PORKU) and the card still said clean.
+ */
 export function evmVerdict(scan: CoinScan, s: Summary, market: EvmMarket) {
-  const dev = scan.dev;
-  const bag = !!dev && dev.holds_pct >= 5;
+  const sol = solanaVerdict(scan, s);
   const flagged = !!market.security_verdict && market.security_verdict !== "allow";
   const dd = market.drawdown_from_ath;
   const thin = market.liquidity_usd != null && market.liquidity_usd < 5000;
   const roundTrip = dd != null && dd >= 0.85;
-  // Insider-shaped supply (snipers, bags routed in) as on Solana; and "clean" only once the holder entries were
-  // actually read: a market-only card used to say NO RED FLAGS having checked next to nothing.
-  const en = scan.holder_entry;
-  const insiders = !!en && en.cohort_pct >= 15;
-  const verdict: Verdict = flagged ? "danger" : bag || roundTrip || thin || insiders || s.top10_pct > 70 || !en ? "caution" : "clean";
-  return { verdict, dev, bag, flagged, dd, thin, roundTrip };
+  const en = scan.holder_entry ?? null;
+  const read = en?.entries.length ?? 0;
+  const found = en ? en.entries.filter((e) => e.via !== "unknown").length : 0;
+  const unread = !en || found * 2 < read;
+  const verdict: Verdict =
+    flagged || sol.verdict === "danger"
+      ? "danger"
+      : sol.verdict === "coordinated"
+        ? "coordinated"
+        : sol.verdict === "caution" || roundTrip || thin || unread
+          ? "caution"
+          : "clean";
+  return { ...sol, verdict, bag: sol.devBag, flagged, dd, thin, roundTrip, unread, read, found };
+}
+
+/** The EVM flag lines: pump's own flag, the Solana lenses' chips, then the market and coverage flags. */
+export function evmChips(scan: CoinScan, s: Summary, market: EvmMarket, v: ReturnType<typeof evmVerdict>): GlanceChip[] {
+  const lead: GlanceChip[] = v.flagged ? [{ text: `pump security: ${market.security_verdict}`, bad: true }] : [];
+  const sol = solanaChips(scan, s, v);
+  const extra: GlanceChip[] = [];
+  if (v.roundTrip) extra.push({ text: `down ${Math.round(v.dd! * 100)}% from ATH`, bad: true });
+  if (v.thin) extra.push({ text: `thin liquidity`, bad: true });
+  if (v.unread) extra.push({ text: v.en ? `entries found for ${v.found} of ${v.read} top wallets` : "holder entries not read", bad: false });
+  const bad = sol.filter((c) => c.bad);
+  return [...lead, ...bad, ...extra, ...sol.filter((c) => !c.bad), { text: `${market.chain_label} · ${(market.protocol ?? "AMM").replace(/_/g, " ")}`, bad: false }];
 }
 
 /** The verdict the page shows for this scan, or null when the page shows none (ineligible / no summary). */

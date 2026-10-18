@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { ichimoku } from "../quant/ichimoku";
+import { chartHealth, ichimoku } from "../quant/ichimoku";
 
 /**
  * Karma's coin-page lenses for coins past their first hour (vendored Karma @ src/karma, 16 Oct sync):
@@ -144,6 +144,8 @@ export function karmaChart(mint: string, symbol: string | null, network = "solan
     let cs = await fetchC();
     if ((cs?.candles4h?.length ?? 0) < 60 && (cs?.candles1h?.length ?? 0) < 60) { await new Promise((r) => setTimeout(r, 20_000)); cs = (await fetchC()) ?? cs; }
     const ichi = { h4: ichimoku(cs?.candles4h ?? null, "4h"), h1: ichimoku(cs?.candles1h ?? null, "1h") };
+    // is the trend a market or a staircase (ichimoku.ts chartHealth; mcap from the pool's price × the read's supply later)
+    const h1 = cs?.candles1h ?? null;
     const near = (side: string) => c.levels.filter((l) => l.side === side).slice(0, 3).map((l) => ({ price: l.price, dist: r2(l.dist), p_touch_24h: r2(l.p_touch_24h), p_touch_7d: r2(l.p_touch_7d), from: l.sources }));
     return {
       headline: c.headline, timeframe: c.timeframe, young: !!c.young, week: c.week ?? null,
@@ -153,6 +155,7 @@ export function karmaChart(mint: string, symbol: string | null, network = "solan
       jev_record: c.record ?? null,
       price: c.price ?? null,
       ichimoku: ichi,
+      candles1h_tail: (h1 ?? []).slice(-120).map((x) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: (x as { v?: number }).v ?? 0 })),
     };
   })().catch(() => null);
 }

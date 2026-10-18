@@ -152,7 +152,7 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
     gate: { type: "choice", instructions: "The market for upside right now.", criteria: { good: "paying: risk-on, upside breaks happen", neutral: "mixed: no clear tailwind", bad: "risk-off: breaks fail, bleed dominates" } },
   }).catch(() => null);
   const gate = gateJ?.answers?.gate?.choice ?? "neutral";
-  console.log(`market: SOL ${market.sol?.h24_pct ?? "?"}% 24h, ${market.sol?.d7_pct ?? "?"}% 7d · universe median 6h ${market.sweep_universe.median_6h_pct}% (${Math.round((market.sweep_universe.share_up_6h ?? 0) * 100)}% up) · realized $5M+: reached +25% ${market.dexter_realized.last_72h.reached_up25} last 72h vs ${market.dexter_realized.all.reached_up25} all, fell 20% ${market.dexter_realized.last_72h.fell20} vs ${market.dexter_realized.all.fell20} · tide ${market.karma_tide?.risk ?? "?"} → gate ${gate.toUpperCase()}`);
+  console.log(`market: SOL ${market.sol?.h24_pct ?? "?"}% 24h, ${market.sol?.d7_pct ?? "?"}% 7d · universe median 6h ${market.sweep_universe.median_6h_pct}% (${Math.round((market.sweep_universe.share_up_6h ?? 0) * 100)}% up) · realized ${FLOOR}+: reached +25% ${market.dexter_realized.last_72h.reached_up25} last 72h vs ${market.dexter_realized.all.reached_up25} all, fell 20% ${market.dexter_realized.last_72h.fell20} vs ${market.dexter_realized.all.fell20} · tide ${market.karma_tide?.risk ?? "?"} → gate ${gate.toUpperCase()}`);
 
   // 3. Per coin: hard vetoes, then Jev
   const rows: H[] = [];
@@ -218,13 +218,17 @@ export function grokPrompt(ranked: H[], market: H, gate: string, sweep: string) 
   const tpl = path.join(process.cwd(), "prompts", "grok-sentiment.template.md");
   let t: string;
   try { t = readFileSync(tpl, "utf8"); } catch { return null; }
-  const pick = ranked.filter((x) => x.thesis?.scenarios && x.facts.karma_scan?.verdict !== "danger" && !FALLING.has(x.thesis.pillars.holders.phase) && x.thesis.pillars.chart.trend !== "downtrend").slice(0, GROK_N);
+  // by the plan's edge (P(TP1 first) x R - (1 - P), in R), the coins with a live plan, not danger (18 Oct: the phase
+  // filter left nothing when every coin read "bleeding" or "ranging" in a risk-off tape)
+  const edge = (x: H) => { const p = x.thesis?.plan; return p && !p.stand_aside && typeof p.p_tp1_first === "number" ? p.p_tp1_first * p.rr1 - (1 - p.p_tp1_first) : -9; };
+  const pick = ranked.filter((x) => x.thesis?.scenarios && x.facts.karma_scan?.verdict !== "danger" && edge(x) > -9).sort((a, b) => edge(b) - edge(a)).slice(0, GROK_N);
   if (!pick.length) return null;
   const m = (v: number | null | undefined) => (v == null ? "?" : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}k`);
   const coins = pick.map((x, i) => {
     const P = x.thesis.pillars, S = x.thesis.scenarios, k = x.facts.karma_scan;
     const caveat = (k?.readout?.[0] ?? "").replace(/\s+/g, " ").slice(0, 160);
-    return `${i + 1}. ${x.facts.symbol} — CA ${x.facts.mint} — ~${m(x.facts.price_now?.mcap_usd || x.facts.mcap_usd)}. Dexter: chart ${P.chart.trend}${P.chart.pattern && P.chart.pattern !== "none" ? `, ${P.chart.pattern}` : ""}, support ${fmtMcap(P.chart.support_mcap)} / resistance ${fmtMcap(P.chart.resistance_mcap)} mcap; holders ${String(P.holders.phase).replace("_", " ")}, control ${String(P.holders.control).replace("_", " ")}; scenarios bull ${S.bull} / base ${S.base} / bear ${S.bear}; Karma ${k?.verdict ?? "-"}${caveat ? ` (${caveat})` : ""}.`;
+    const pl = x.thesis.plan;
+    return `${i + 1}. ${x.facts.symbol} — CA ${x.facts.mint} — ~${m(x.facts.price_now?.mcap_usd || x.facts.mcap_usd)}. Dexter: plan ${pl.style} entry ${m(pl.entry_mcap)}, stop ${m(pl.sl_mcap)}, TP1 ${m(pl.tp1_mcap)}; ichimoku ${P.chart.ichi4h?.position ?? "n/a"} (${P.chart.ichimoku ?? "?"}); chart ${P.chart.trend}${P.chart.pattern && P.chart.pattern !== "none" ? `, ${P.chart.pattern}` : ""}, support ${fmtMcap(P.chart.support_mcap)} / resistance ${fmtMcap(P.chart.resistance_mcap)} mcap; holders ${String(P.holders.phase).replace("_", " ")}, control ${String(P.holders.control).replace("_", " ")}; scenarios bull ${S.bull} / base ${S.base} / bear ${S.bear}; Karma ${k?.verdict ?? "-"}${caveat ? ` (${caveat})` : ""}.`;
   }).join("\n");
   const sol = market.sol, tide = market.karma_tide;
   const mk = `Today's market reads ${gate === "bad" ? "risk-off" : gate === "good" ? "risk-on" : "mixed"} (${tide?.note ?? "tide n/a"}; SOL ${sol?.h24_pct ?? "?"}% 24h, ${sol?.d7_pct ?? "?"}% 7d).`;
@@ -291,6 +295,7 @@ export function card(x: H, n: number) {
     `\n${String(n).padStart(2)}. ${x.facts.symbol}  ${x.facts.chain && x.facts.chain !== "solana" ? `[${x.facts.chain}] ` : ""}${x.facts.mint}  ~$${((x.facts.price_now?.mcap_usd || x.facts.mcap_usd || 0) / 1e6).toFixed(1)}M${x.facts.price_now ? ` (${typeof x.facts.price_now.vs_read_pct === "number" ? `${x.facts.price_now.vs_read_pct >= 0 ? "+" : ""}${x.facts.price_now.vs_read_pct}% since read` : "price now"})` : ""}`,
     `    market    BTC ${P.market?.btc ?? "?"} · ${P.market?.supports_ta ?? "?"} a chart read · tide ${P.market?.tide ?? "?"}`,
     `    chart     ${P.chart?.from_chart === false ? `${P.chart?.trend ?? "?"} (NO CHART READ: trend from price change only)` : P.chart?.trend ?? "?"} · pattern ${P.chart?.pattern ?? "?"} → resolves ${pc(P.chart?.pattern_resolves)} in 7d · support ${fmtMcap(P.chart?.support_mcap)} mcap (holds ${pc(P.chart?.holds_support)}) · resistance ${fmtMcap(P.chart?.resistance_mcap)} mcap${x.facts.karma_aged?.length ? "" : " · aged: n/a"}${P.chart?.week ? ` · week ±25%: up ${pc(P.chart.week.up25)} / down ${pc(P.chart.week.down25)} (physics, upper bound)` : ""}`,
+    ...(P.chart?.health?.manufactured ? [`    !!        MANUFACTURED CHART: ${P.chart.health.move}x on ${P.chart.health.flags.join(", ")}`] : []),
     ...(P.chart?.ichi4h?.position ? [`    ichimoku  ${P.chart.ichi4h.tf ?? "4h"} ${P.chart.ichi4h.position} · score ${P.chart.ichi4h.score >= 0 ? "+" : ""}${P.chart.ichi4h.score}/5 · ${P.chart.ichi4h.tk_cross ? `${P.chart.ichi4h.tk_cross.dir} TK cross ${P.chart.ichi4h.tk_cross.bars_ago} bars ago` : "no recent TK cross"} · chikou ${P.chart.ichi4h.chikou ?? "?"} · cloud ahead ${P.chart.ichi4h.cloud_ahead ?? "?"} · kijun ${fmtMcap(P.chart.ichi4h.kijun_mcap)} · cloud ${fmtMcap(P.chart.ichi4h.cloud_bottom_mcap)}–${fmtMcap(P.chart.ichi4h.cloud_top_mcap)} → Jev: ${P.chart.ichimoku ?? "?"}${P.chart.ichi4h.note ? ` (${P.chart.ichi4h.note})` : ""}`] : P.chart?.ichi4h?.unusable ? [`    ichimoku  n/a: ${P.chart.ichi4h.unusable}`] : []),
     ...(T?.plan?.stand_aside ? [`    plan      STAND ASIDE: ${T.plan.stand_aside}`] : T?.plan ? [
       `    plan      ${T.plan.style} (${T.plan.tf ?? "4h"}) · entry ${fmtMcap(T.plan.entry_mcap)} (${T.plan.entry_vs_now_pct >= 0 ? "+" : ""}${T.plan.entry_vs_now_pct}% from now) · SL ${fmtMcap(T.plan.sl_mcap)} (${T.plan.sl_pct}%) · TP1 ${fmtMcap(T.plan.tp1_mcap)} (+${T.plan.tp1_pct}%, ${T.plan.rr1}R) · TP2 ${fmtMcap(T.plan.tp2_mcap)} (+${T.plan.tp2_pct}%, ${T.plan.rr2}R)${T.plan.hurdle_mcap ? ` · first hurdle ${fmtMcap(T.plan.hurdle_mcap)}` : ""}${T.plan.thin ? " · THIN" : ""} · P(fill 72h) ${pc(T.plan.p_fill)} · P(TP1 before SL, 7d) ${pc(T.plan.p_tp1_first)}`,

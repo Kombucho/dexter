@@ -1,7 +1,7 @@
 import { shortWallet } from "../grade-ui";
 import { SCORING } from "../scoring.config";
 import type { CoinHolder, CoinScan } from "../engine/coin";
-import { evmVerdict, solanaChips, solanaVerdict, type Verdict } from "../engine/verdict";
+import { evmChips, evmVerdict, solanaChips, solanaVerdict, type Verdict } from "../engine/verdict";
 import type { CardAccent, CardCell, CardView } from "./model";
 import { LIFE_GOOD, LIFE_WORD, type CoinLife } from "../coin-life";
 
@@ -194,13 +194,5 @@ export function coinCard(scan: CoinScan, life?: CoinLife | null): CardView | nul
 function evmFlagLines(scan: CoinScan): string[] {
   const market = scan.market!;
   const s = scan.summary!;
-  const { dev, bag, flagged, dd, thin, roundTrip } = evmVerdict(scan, s, market);
-  const lines: string[] = [];
-  if (flagged) lines.push(`pump security: ${market.security_verdict}`);
-  if (bag && dev) lines.push(`dev holds ${dev.holds_pct.toFixed(1)}%`);
-  if (roundTrip && dd != null) lines.push(`down ${Math.round(dd * 100)}% from ATH`);
-  if (thin) lines.push(`liquidity ${usd(market.liquidity_usd) ?? "thin"}`);
-  if (s.holder_count > 0) lines.push(`top 10 hold ${s.top10_pct.toFixed(0)}%`);
-  lines.push(`${market.chain_label} · ${(market.protocol ?? "AMM").replace(/_/g, " ")}`);
-  return lines;
+  return evmChips(scan, s, market, evmVerdict(scan, s, market)).map((c) => c.text);
 }
