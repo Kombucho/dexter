@@ -21,7 +21,10 @@ import { get as gecko } from "../feeds/gecko";
 type H = Record<string, any>;
 const DIR = () => path.join(process.cwd(), "data", "quant");
 const COST = 0.02;
-const FILL = 18, HOLD = 42, STEP = 6;
+// bars per 72h fill window, 7-day hold and one decision a day, per timeframe; 1h covers the young coins (18 Oct: only 45
+// of 183 coins had 17+ days of 4h bars, the median coin 6 days)
+const TF = { "4h": { agg: 4, FILL: 18, HOLD: 42, STEP: 6, dir: "candles4h" }, "1h": { agg: 1, FILL: 72, HOLD: 168, STEP: 24, dir: "candles1h" } } as const;
+let FILL = 18, HOLD = 42, STEP = 6;
 
 function pivots(b: Bar[], end: number) {
   const lo: number[] = [], hi: number[] = [];
@@ -49,15 +52,16 @@ function trade(b: Bar[], t: number, entry: number, sl: number, tp: number, kind:
   return (b[end].c - entry) / risk - cost;
 }
 
-export async function ichiBacktest() {
+export async function ichiBacktest(tf: "4h" | "1h" = "4h") {
+  ({ FILL, HOLD, STEP } = TF[tf]);
   const reads = savedReads(DIR());
   const floorReads = [...reads.values()].filter((x) => x.mcap >= MIN_TRADE_MCAP);
   const mints = [...new Set(floorReads.map((x) => x.mint))];
   const pairOf = new Map(floorReads.filter((x) => x.pair).map((x) => [x.mint, x.pair as string]));
-  const cdir = path.join(DIR(), "candles4h");
+  const cdir = path.join(DIR(), TF[tf].dir);
   mkdirSync(cdir, { recursive: true });
   const [{ fetchChartCandles }, { serverCache }] = await Promise.all([import("../../karma/quant/chart-read-engine"), import("../../karma/registry")]);
-  console.log(`ichi-backtest: ${mints.length} coins read at $${MIN_TRADE_MCAP / 1e6}M+; 4h candles (cached in data/quant/candles4h)`);
+  console.log(`ichi-backtest ${tf}: ${mints.length} coins read at $${MIN_TRADE_MCAP / 1e6}M+; ${tf} candles (cached in data/quant/${TF[tf].dir})`);
   const rows: H[] = [];
   let got = 0;
   for (const [n, mint] of mints.entries()) {
@@ -67,19 +71,19 @@ export async function ichiBacktest() {
       // one GeckoTerminal call on the read's own pool: 4h bars, up to 1000 (18 Oct: Karma's fetch pulls four timeframes,
       // ~1 coin a minute); Karma's fetch only when the read has no pool
       const pair = pairOf.get(mint);
-      const j = pair ? await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pair}/ohlcv/hour?aggregate=4&limit=1000&token=${mint}`) : null;
+      const j = pair ? await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pair}/ohlcv/hour?aggregate=${TF[tf].agg}&limit=1000&token=${mint}`) : null;
       bars = (j?.data?.attributes?.ohlcv_list ?? []).map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v } as Bar)).sort((a, b) => a.t - b.t);
       if (!bars.length) {
         const c = await Promise.race([fetchChartCandles("solana", mint, serverCache).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 90_000))]);
-        bars = (c?.candles4h ?? []).map((x) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c }));
+        bars = ((tf === "4h" ? c?.candles4h : c?.candles1h) ?? []).map((x) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c }));
       }
       if (bars.length) writeFileSync(f, JSON.stringify(bars));
     }
-    if (!bars || bars.length < 60 + HOLD) continue;
+    if (!bars || bars.length < 60 + HOLD / 2) continue; // half the hold is enough future to judge (trade() checks per decision)
     got++;
     for (let t = 60; t < bars.length - HOLD / 2; t += STEP) {
       const hist = bars.slice(0, t + 1), px = bars[t].c;
-      const i4 = ichimoku(hist, "4h");
+      const i4 = ichimoku(hist, tf);
       if (!i4.usable) continue;
       const pv = pivots(bars, t);
       const pl = plan(px, i4, pv.lo.filter((x) => x < px), pv.hi.filter((x) => x > px));
@@ -114,12 +118,12 @@ export async function ichiBacktest() {
   const bucket = (s: number) => (s >= 3 ? "+3..+5 bullish" : s <= -3 ? "-5..-3 bearish" : "-2..+2 mixed");
   done.forEach((r) => (r.bucket = bucket(r.score)));
   const report = { at: new Date().toISOString(), coins: got, decisions: done.length, all: stat(done.filter((r) => r.style !== "stand aside")), by_style: by("style"), by_score: by("bucket"), by_position: by("position") };
-  writeFileSync(path.join(DIR(), "ichi-backtest.json"), JSON.stringify({ report, rows: done }, null, 1));
+  writeFileSync(path.join(DIR(), `ichi-backtest-${tf}.json`), JSON.stringify({ report, rows: done }, null, 1));
   const line = (k: string, s: H) => console.log(`  ${k.padEnd(22)} ${String(s.decisions).padStart(5)} decisions · filled ${s.filled} (${s.fill_rate ?? "-"}) · TP1 first ${s.tp1_first ?? "-"} · avg ${s.avg_r ?? "-"}R per trade · blind same-bracket entry ${s.blind_avg_r ?? "-"}R`);
-  console.log(`\nICHIMOKU BACKTEST · ${got} coins · ${done.length} decisions · 4h, one a day per coin, 72h to fill, 7d to resolve, 2% costs`);
+  console.log(`\nICHIMOKU BACKTEST ${tf} · ${got} coins · ${done.length} decisions · one a day per coin, 72h to fill, 7d to resolve, 2% costs`);
   line("all plans", report.all);
   console.log(" by style:"); for (const [k, s] of Object.entries(report.by_style)) line(k, s as H);
   console.log(" by 4h score:"); for (const [k, s] of Object.entries(report.by_score)) line(k, s as H);
   console.log(" by cloud position:"); for (const [k, s] of Object.entries(report.by_position)) line(k, s as H);
-  console.log(`saved data/quant/ichi-backtest.json`);
+  console.log(`saved data/quant/ichi-backtest-${tf}.json`);
 }
