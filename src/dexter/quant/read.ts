@@ -1388,7 +1388,7 @@ async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
   // one heavy run at a time (lock.ts): a second sweep / rank / thesis waits instead of doubling GeckoTerminal's load
-  if (["sweep", "rank", "thesis", "ichi-backtest"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
+  if (["sweep", "rank", "thesis", "ichi-backtest", "combo"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
@@ -1407,6 +1407,7 @@ async function main() {
   else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
   else if (cmd === "thesis") { const T = await import("./thesisfile"); await (arg === "gaps" ? T.thesisGaps(process.argv[4]) : T.thesisFile(arg, process.argv[4])); process.exit(0); } // Karma's cache timers keep the loop alive: a finished run must not block the next (18 Oct)
   else if (cmd === "ichi-backtest") { const B = await import("./ichiback"); await B.ichiBacktest(arg === "1h" ? "1h" : "4h"); process.exit(0); }
+  else if (cmd === "combo") { const C = await import("./combo"); await C.combo(Number(arg) || undefined); process.exit(0); }
   else if (cmd === "grok-in") { const R = await import("./rank"); return await R.grokIn(arg, process.argv[4]); }
   else if (cmd === "rank") { const R = await import("./rank"); return arg === "more" ? R.rankMore(Number(process.argv[4]) || Infinity, Number(process.argv[5]) || 6) : R.rank(arg); }
   else if (cmd === "damm") { const { dammScan } = await import("./damm"); await dammScan(Number(arg) || 40); return; }

@@ -10,7 +10,7 @@
  * Read on 4h candles (60 bars = 10 days, 120 = 20 days: the frame of a 72h-7d thesis) and 1h for entry timing.
  * A coin with fewer than 150 bars gets what its history allows (no span B under 120 bars), said plainly.
  */
-export type Bar = { t: number; o: number; h: number; l: number; c: number };
+export type Bar = { t: number; o: number; h: number; l: number; c: number; v?: number };
 export const ICHI = { tenkan: 20, kijun: 60, spanB: 120, shift: 30 };
 
 const mid = (b: Bar[], end: number, n: number) => {
