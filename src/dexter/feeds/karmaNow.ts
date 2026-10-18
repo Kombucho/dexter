@@ -20,12 +20,12 @@ import { chartHealth, ichimoku } from "../quant/ichimoku";
  */
 const KARMA_DIR = process.env.KARMA_DIR ?? path.join(process.env.HOME ?? "", "Desktop", "03_Code", "Karma");
 let envDone = false;
-function karmaEnv() {
+export function karmaEnv() {
   if (envDone) return;
   envDone = true;
   try {
     for (const line of readFileSync(path.join(KARMA_DIR, ".env.local"), "utf8").split("\n")) {
-      const m = line.match(/^(SUPABASE_URL|SUPABASE_SECRET_KEY|HELIUS_API_KEY|SOLANA_RPC_EXTRA_URLS|PUBLICNODE_SOLANA_URL)=(.*)$/);
+      const m = line.match(/^(SUPABASE_URL|SUPABASE_SECRET_KEY|HELIUS_API_KEY|SOLANA_RPC_EXTRA_URLS|PUBLICNODE_SOLANA_URL|COINGECKO_API_KEY)=(.*)$/);
       if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
     }
   } catch {}

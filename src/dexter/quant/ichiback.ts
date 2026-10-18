@@ -3,6 +3,7 @@ import path from "node:path";
 import { ichimoku, plan, type Bar } from "./ichimoku";
 import { MIN_TRADE_MCAP } from "./floor";
 import { savedReads } from "./read";
+import { get as gecko } from "../feeds/gecko";
 
 /**
  * Does the Ichimoku plan make money? (Pedro, 18 Oct: "No ichimoku backtesting?") Walk-forward over every coin Dexter
@@ -50,7 +51,9 @@ function trade(b: Bar[], t: number, entry: number, sl: number, tp: number, kind:
 
 export async function ichiBacktest() {
   const reads = savedReads(DIR());
-  const mints = [...new Set([...reads.values()].filter((x) => x.mcap >= MIN_TRADE_MCAP).map((x) => x.mint))];
+  const floorReads = [...reads.values()].filter((x) => x.mcap >= MIN_TRADE_MCAP);
+  const mints = [...new Set(floorReads.map((x) => x.mint))];
+  const pairOf = new Map(floorReads.filter((x) => x.pair).map((x) => [x.mint, x.pair as string]));
   const cdir = path.join(DIR(), "candles4h");
   mkdirSync(cdir, { recursive: true });
   const [{ fetchChartCandles }, { serverCache }] = await Promise.all([import("../../karma/quant/chart-read-engine"), import("../../karma/registry")]);
@@ -61,8 +64,15 @@ export async function ichiBacktest() {
     const f = path.join(cdir, `${mint}.json`);
     let bars: Bar[] | null = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
     if (!bars) {
-      const c = await Promise.race([fetchChartCandles("solana", mint, serverCache).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 90_000))]);
-      bars = (c?.candles4h ?? []).map((x) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c }));
+      // one GeckoTerminal call on the read's own pool: 4h bars, up to 1000 (18 Oct: Karma's fetch pulls four timeframes,
+      // ~1 coin a minute); Karma's fetch only when the read has no pool
+      const pair = pairOf.get(mint);
+      const j = pair ? await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pair}/ohlcv/hour?aggregate=4&limit=1000&token=${mint}`) : null;
+      bars = (j?.data?.attributes?.ohlcv_list ?? []).map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v } as Bar)).sort((a, b) => a.t - b.t);
+      if (!bars.length) {
+        const c = await Promise.race([fetchChartCandles("solana", mint, serverCache).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 90_000))]);
+        bars = (c?.candles4h ?? []).map((x) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c }));
+      }
       if (bars.length) writeFileSync(f, JSON.stringify(bars));
     }
     if (!bars || bars.length < 60 + HOLD) continue;
@@ -92,7 +102,8 @@ export async function ichiBacktest() {
     if ((n + 1) % 20 === 0) console.log(`  ${n + 1}/${mints.length} coins, ${rows.length} decisions`);
   }
   // the report
-  const done = rows.filter((r) => r.r !== undefined && r.blind !== undefined);
+  // a stand-aside row has no r (no trade): it stays in so the report shows what a blind entry would have done there
+  const done = rows.filter((r) => (r.style === "stand aside" || r.r !== undefined) && r.blind !== undefined);
   const stat = (L: H[]) => {
     const tr = L.filter((r) => typeof r.r === "number");
     const bl = L.filter((r) => typeof r.blind === "number");

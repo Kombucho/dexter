@@ -6,11 +6,18 @@
  * ONE pacer for every Gecko call in the process (3 Oct: read.ts kept its own, the two together tripped the limit and
  * 12 of 13 sweep reads lost their big-money input to a silent null). A 429/5xx is retried, a 404 is a real miss.
  */
-const BASE = "https://api.geckoterminal.com/api/v2/networks/solana";
+// 18 Oct: Karma pays for CoinGecko (COINGECKO_API_KEY, Basic: 300 req/min, 100k/month) and Dexter ran keyless for weeks
+// (scoring 40 min, the Ichimoku backtest 1 coin a minute on 429s). With the key: the pro on-chain endpoint (same paths and
+// payloads as GeckoTerminal), spaced for 300/min; without it, the free API as before.
+import { karmaEnv } from "./karmaNow";
+karmaEnv();
+const KEY = process.env.COINGECKO_API_KEY?.trim() || null;
+const BASE = KEY ? "https://pro-api.coingecko.com/api/v3/onchain/networks/solana" : "https://api.geckoterminal.com/api/v2/networks/solana";
+export const geckoKeyed = !!KEY;
 const MIN_USD = 500;
 const WINDOW_H = 6; // recent money; falls back to the whole list when fewer than MIN_TRADES big trades landed in it
 const MIN_TRADES = 8;
-const SPACING_MS = 2500;
+const SPACING_MS = KEY ? 220 : 2500; // ~270/min under the 300/min plan; 2.5 s keyless
 
 let nextFree = 0;
 export async function get<T>(p: string, tries = 4): Promise<T | null> {
@@ -18,7 +25,7 @@ export async function get<T>(p: string, tries = 4): Promise<T | null> {
     const wait = nextFree - Date.now();
     nextFree = Math.max(nextFree, Date.now()) + SPACING_MS;
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    const r = await fetch(BASE + p, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const r = await fetch(BASE + p, { headers: { accept: "application/json", ...(KEY ? { "x-cg-pro-api-key": KEY } : {}) }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
     if (r?.ok) return (await r.json().catch(() => null)) as T | null;
     if (r && r.status < 500 && r.status !== 429) return null;
     nextFree = Math.max(nextFree, Date.now() + 15_000 * (a + 1)); // throttled: back off everyone, not just this call
