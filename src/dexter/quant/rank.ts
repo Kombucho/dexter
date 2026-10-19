@@ -258,7 +258,10 @@ export async function grokIn(sweep?: string, file?: string) {
     if (got) break;
   }
   const R = JSON.parse(readFileSync(rf, "utf8")) as H;
-  const mood = text.match(/mood[^\n:]*[:\-]\s*(.+)/i)?.[1]?.trim() ?? blocks.find((b) => b.mood)?.mood ?? null;
+  // a whole-JSON reply carries its mood as a field, often {line, links} (19 Oct: the regex read the mood as "{")
+  const whole = (() => { try { return JSON.parse(text) as H; } catch { return null; } })();
+  const wm = whole?.mood, moodField = typeof wm === "string" ? wm : wm?.line ?? null;
+  const mood = moodField ?? text.match(/mood[^\n:]*[:\-]\s*(.+)/i)?.[1]?.trim() ?? blocks.find((b) => b.mood)?.mood ?? null;
   let hit = 0;
   for (const b of blocks) {
     const id = JSON.stringify(b);
