@@ -76,7 +76,7 @@ export async function winners() {
   const L = [...load(), ...pick];
   save(L);
   for (const w of pick) await logCall(w.mint, "watch", "weak", "winners", `winner ${w.style}: entry ${m(w.entry)} stop ${m(w.sl)} TP1 ${m(w.tp1)} edge ${w.edge}R (p ${w.p_tp1}, ${w.rr1}R)`).catch((e) => console.log(`  ledger ${w.symbol}: ${(e as Error).message}`));
-  console.log(`winners: ${pick.length} new from ${latest.join(", ")}${pick.length ? "" : " (no card with a live plan and an edge of ${MIN_EDGE}R+ or +25%-first at ${Math.round(NEED * 100)}%+ passed the filters)"}`);
+  console.log(`winners: ${pick.length} new from ${latest.join(", ")}${pick.length ? "" : ` (no card with a live plan and an edge of ${MIN_EDGE}R+ or +25%-first at ${Math.round(NEED * 100)}%+ passed the filters)`}`);
   for (const w of pick) console.log(`  ${w.symbol.padEnd(10)} ${w.mint} · ${w.style} · entry ${m(w.entry)} · stop ${m(w.sl)} · TP1 ${m(w.tp1)} · TP2 ${m(w.tp2)} · edge ${w.edge}R`);
   notify("Dexter winners", pick.length ? pick.map((w) => `${w.symbol} in ${m(w.entry)} SL ${m(w.sl)} TP1 ${m(w.tp1)}`).join(" · ") : `No winner this sweep: nothing with a live plan and an edge of ${MIN_EDGE}R+.`);
 }
