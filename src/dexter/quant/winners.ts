@@ -103,6 +103,9 @@ export async function monitor() {
       const breakout = /breakout|reclaim/.test(w.style);
       if (breakout ? mc >= w.entry : mc <= w.entry) { w.state = "in"; w.filled_at = now; }
       else if (now - w.at > EXPIRE_H * 3600) w.state = "expired";
+      // 19 Oct: Dacity's pullback plan (entry $3.0M, TP1 $4.0M) sat "waiting" with the coin at $6.6M, and that blocked
+      // the new 0.76R Dacity card; a pullback that ran past TP1 without filling is gone
+      else if (!breakout && mc >= w.tp1) { w.state = "expired"; w.notes.push(`ran past TP1 ${m(w.tp1)} unfilled (now ${m(mc)})`); }
     }
     if (w.state === "in") {
       if (mc <= w.sl) w.state = "stopped";
