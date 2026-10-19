@@ -93,8 +93,53 @@ async function readCall(c: Call, anchor: { slot: number; at: number }, cache: Fi
   return { ...c, ok: !!pre || !!tr, feat, hits };
 }
 
+/** P(X >= k) for X ~ Binomial(n, p): how often luck alone puts a wallet in front of k of n calls. */
+function binomTail(k: number, n: number, p: number) {
+  let s = 0, c = 1;
+  for (let i = 0; i <= n; i++) { if (i >= k) s += c * p ** i * (1 - p) ** (n - i); c = (c * (n - i)) / (i + 1); }
+  return Math.min(1, s);
+}
+
+/**
+ * Wallets TIED to one caller (Pedro, 19 Oct: "it's not just wallet repeating, it's wallet repeating tied to a caller").
+ * For caller C and wallet w: in profit before k of C's n WIN calls. The luck rate is w's pre-buy rate on every OTHER
+ * caller's calls (floored at one call in that pool): a sniper that is in front of everyone gets a high rate and no tie;
+ * a hand that is in front of C and nobody else gets a tiny one, and k of n by luck becomes very unlikely.
+ *   funded_by_caller: GMGN's first funder of w is C's wallet (the hard link)
+ */
+function tiedToCaller(ok: Read[]) {
+  const pre = new Map<string, Set<string>>(); // wallet -> every call it pre-bought (any label, profit or not)
+  for (const r of ok) for (const h of r.hits) pre.set(h.wallet, (pre.get(h.wallet) ?? new Set()).add(`${r.caller}:${r.mint}`));
+  const out: H[] = [];
+  for (const caller of new Set(ok.map((r) => r.caller))) {
+    const mine = ok.filter((r) => r.caller === caller), wins = mine.filter((r) => r.label === "WIN"), others = ok.filter((r) => r.caller !== caller);
+    if (wins.length < 2) continue;
+    const per = new Map<string, { k: number; calls: string[]; profit: number; leads: number[]; funded: boolean; name: string | null; roles: Set<string> }>();
+    for (const r of wins) for (const h of r.hits) {
+      if (!h.profited) continue;
+      const e = per.get(h.wallet) ?? { k: 0, calls: [], profit: 0, leads: [], funded: false, name: null, roles: new Set<string>() };
+      if (!e.calls.includes(r.symbol + ":" + r.mint)) { e.k++; e.calls.push(r.symbol + ":" + r.mint); e.leads.push(r.at - (h.first_at ?? r.at)); }
+      e.profit += h.profit_usd ?? 0; e.funded ||= h.funder === caller; e.name ||= h.name ?? null; h.role?.forEach((x) => e.roles.add(x));
+      per.set(h.wallet, e);
+    }
+    for (const [wallet, e] of per) {
+      if (e.k < 2) continue;
+      const elsewhere = [...(pre.get(wallet) ?? [])].filter((id) => !id.startsWith(caller + ":")).length;
+      const ctrlHere = mine.filter((r) => r.label !== "WIN" && r.hits.some((h) => h.wallet === wallet)).length;
+      const pLuck = Math.max(elsewhere, 1) / Math.max(others.length, 1);
+      const pv = binomTail(e.k, wins.length, pLuck);
+      out.push({ caller, handle: mine[0].handle, wallet, name: e.name, wins_read: wins.length, hits: e.k, hit_rate: +(e.k / wins.length).toFixed(2), ctrl_hits: ctrlHere, ctrl_read: mine.length - wins.length, elsewhere, others_read: others.length, p_luck: +pv.toPrecision(2), funded_by_caller: e.funded, median_lead_min: median(e.leads) == null ? null : +(median(e.leads)! / 60).toFixed(1), profit_usd: Math.round(e.profit), roles: [...e.roles], calls: e.calls });
+    }
+  }
+  // with hundreds of (caller, wallet) pairs, keep only what survives the number of pairs tested (Bonferroni-style)
+  const bar = 0.01 / Math.max(out.length, 1);
+  for (const t of out) t.tied = t.funded_by_caller || (t.p_luck <= bar && t.elsewhere <= t.hits);
+  return out.sort((a, b) => Number(b.tied) - Number(a.tied) || a.p_luck - b.p_luck || b.hits - a.hits);
+}
+
 function analyse(reads: Read[]) {
   const ok = reads.filter((r) => r.ok), win = ok.filter((r) => r.label === "WIN"), ctl = ok.filter((r) => r.label !== "WIN");
+  const tied = tiedToCaller(ok);
   // conditions: the pre-window of WIN calls against the control
   const keys = [...new Set(ok.flatMap((r) => Object.keys(r.feat)))];
   const conditions = keys.map((k) => {
@@ -146,7 +191,7 @@ function analyse(reads: Read[]) {
     wallets: g.map((w) => w.wallet), size: g.length, shared_calls: [...new Set(g.flatMap((w) => w.calls))].filter((x) => g.filter((w) => w.calls.includes(x)).length >= 2),
     callers: [...new Set(g.flatMap((w) => w.callers))], profit_usd: g.reduce((a, w) => a + w.profit_usd, 0),
   })).sort((a, b) => b.shared_calls.length - a.shared_calls.length);
-  return { calls_read: ok.length, win: win.length, ctrl: ctl.length, conditions, wallets, crews };
+  return { calls_read: ok.length, win: win.length, ctrl: ctl.length, conditions, tied, wallets, crews };
 }
 
 export async function precall(n = 50) {
@@ -167,12 +212,26 @@ export async function precall(n = 50) {
     if ((i + 1) % 20 === 0) save();
   }
   save();
-  const A = analyse(reads);
-  console.log(`\nPRE-CALL STUDY · ${A.calls_read} calls read (${A.win} WIN, ${A.ctrl} control) · saved ${OUT()}`);
+  print(analyse(reads), OUT());
+}
+
+/** Re-read a saved study (also mid-run) and print it with the current analysis. */
+export function precallReport(file?: string) {
+  const dir = path.join(process.cwd(), "data", "quant");
+  const f = file ? path.resolve(file) : path.join(dir, readdirSync(dir).filter((x) => /^precall-\d{4}-\d\d-\d\d\.json$/.test(x)).sort().pop()!);
+  const A = analyse((JSON.parse(readFileSync(f, "utf8")) as { reads: Read[] }).reads);
+  print(A, f);
+}
+
+function print(A: ReturnType<typeof analyse>, f: string) {
+  console.log(`\nPRE-CALL STUDY · ${A.calls_read} calls read (${A.win} WIN, ${A.ctrl} control) · ${f}`);
   console.log(`\nconditions in the 15 min before the call (AUC: 0.5 = no difference, >0.5 higher before winners):`);
   for (const k of A.conditions) console.log(`  ${k.feature.padEnd(26)} WIN ${String(k.win_median).padEnd(8)} control ${String(k.ctrl_median).padEnd(8)} AUC ${k.auc}  (n ${k.n.join("/")})`);
-  console.log(`\nwallets in profit before 2+ WIN calls (not bot-like first):`);
-  for (const w of [...A.wallets.filter((w) => !w.bot_like), ...A.wallets.filter((w) => w.bot_like)].slice(0, 40))
+  const T = A.tied as H[];
+  console.log(`\nwallets TIED to a caller: in profit before 2+ of that caller's WIN calls, rare elsewhere (${T.filter((t) => t.tied).length} pass the bar of ${T.length} pairs):`);
+  for (const t of T.slice(0, 30)) console.log(`  ${t.tied ? "TIED " : "     "}${t.handle.padEnd(16)} ${t.wallet}${t.name ? ` (${t.name})` : ""} · ${t.hits}/${t.wins_read} WIN calls · control ${t.ctrl_hits}/${t.ctrl_read} · elsewhere ${t.elsewhere}/${t.others_read} · luck p ${t.p_luck}${t.funded_by_caller ? " · FUNDED BY CALLER" : ""} · lead ${t.median_lead_min} min · $${t.profit_usd}${t.roles.length ? ` · ${t.roles.join("/")}` : ""}\n         ${t.calls.join(", ")}`);
+  console.log(`\nwallets in profit before WIN calls of 2+ callers (not bot-like first):`);
+  for (const w of [...A.wallets.filter((w) => !w.bot_like), ...A.wallets.filter((w) => w.bot_like)].slice(0, 25))
     console.log(`  ${w.wallet} ${w.name ? `(${w.name}) ` : ""}· WIN ${w.win_hits} · control ${w.ctrl_hits} · callers ${w.distinct_callers} (${w.callers.slice(0, 4).join(", ")}) · enrich ${w.enrichment}x · lead ${w.median_lead_min} min · $${w.profit_usd} · ${w.sol_net} SOL${w.roles.length ? ` · ${w.roles.join("/")}` : ""}${w.bot_like ? " · BOT-LIKE" : ""}`);
   console.log(`\ncrews (3+ shared WIN calls or a shared funder): ${A.crews.length}`);
   for (const c of A.crews.slice(0, 15)) console.log(`  ${c.size} wallets · ${c.shared_calls.length} shared calls · callers ${c.callers.join(", ")} · $${c.profit_usd}\n    ${c.wallets.join("\n    ")}`);
