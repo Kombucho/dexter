@@ -1408,6 +1408,7 @@ async function main() {
   else if (cmd === "thesis") { const T = await import("./thesisfile"); await (arg === "gaps" ? T.thesisGaps(process.argv[4]) : T.thesisFile(arg, process.argv[4])); process.exit(0); } // Karma's cache timers keep the loop alive: a finished run must not block the next (18 Oct)
   else if (cmd === "ichi-backtest") { const B = await import("./ichiback"); await B.ichiBacktest(arg === "1h" ? "1h" : "4h"); process.exit(0); }
   else if (cmd === "combo") { const C = await import("./combo"); await C.combo(Number(arg) || undefined); process.exit(0); }
+  else if (cmd === "calib") { const C = await import("./calib"); await C.calib(); process.exit(0); }
   else if (cmd === "precall") { const P = await import("./precall"); if (arg === "report") P.precallReport(process.argv[4]); else await P.precall(Number(arg) || 50); process.exit(0); }
   else if (cmd === "winners") { const W = await import("./winners"); await W.winners(); process.exit(0); }
   else if (cmd === "monitor") { const W = await import("./winners"); await W.monitor(); process.exit(0); }

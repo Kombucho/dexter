@@ -20,7 +20,7 @@ if [ "$JOB" != monitor ] && [ -z "${DEXTER_PULLED:-}" ]; then
   [ "$(git rev-parse HEAD:scripts/runner-job.sh 2>/dev/null)" != "$self" ] && { echo "--- runner script changed: restarting"; DEXTER_PULLED=1 exec "$RUNNER/scripts/runner-job.sh" "$JOB"; }
 fi
 q() { npm run -s quant -- "$@"; }
-nightly() { q outcomes; q model; }
+nightly() { q outcomes; q model; q calib; }
 weekly() { q combo 200000; cp data/quant/combo-backtest.json "data/quant/combo-backtest-$(date +%Y-%m-%d)-200k.json"; q combo; }
 # 19 Oct: the Mac sleeps every night with Pedro, so a 03:30 nightly or a Sunday 05:00 weekly never fires. The day's first
 # sweep runs the nightly scoring first, and the weekly combo runs after a sweep once the last one is 6+ days old.
