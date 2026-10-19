@@ -3,13 +3,14 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { avoided, belowFloor } from "./floor";
 import { chartHealth, type Bar } from "./ichimoku";
+import { NEED } from "./decide";
 import { dexPair, logCall, STAIRCASE_FAMILY } from "./read";
 import { get as gecko } from "../feeds/gecko";
 
 /**
  * The day's winners and their watch (Pedro, 18 Oct: "run it on a daily schedule, pick the winners of the day and monitor
  * them throughout the day"; alerts as Mac notifications).
- *   winners   after a sweep: the cards of the latest rank files with a live plan and a positive edge
+ *   winners   after a sweep: the cards of the latest rank files with a live plan and an edge of 0.25R+ (or +25%-first at 48%+)
  *             (P(TP1 first) x R - (1 - P)), not a staircase, Karma not coordinated / danger, not on the avoid list, at the
  *             floor and up; the top WINNERS_N go to data/quant/winners.json with their levels in mcap and are logged as
  *             "watch" calls by "winners" (scored like every call). Until a combination survives the combined backtest
@@ -22,6 +23,9 @@ const DIR = () => path.join(process.cwd(), "data", "quant");
 const FILE = () => path.join(DIR(), "winners.json");
 const WINNERS_N = 5;
 const EXPIRE_H = 72; // a plan not filled in 72h is dropped
+// 19 Oct: "edge > 0" alerted SI at 0.01R and ELON at 0.06R on an all-bear day, coin flips that fees eat. A winner needs
+// 0.25R+ or a card that clears the ledger's after-costs bar (+25% before -20% in 24h at NEED, 48%).
+const MIN_EDGE = 0.25;
 type H = Record<string, any>;
 type W = { mint: string; symbol: string; chain: string; at: number; from: string; style: string; entry: number; sl: number; tp1: number; tp2: number; p_tp1: number; rr1: number; edge: number; state: "waiting" | "in" | "tp1" | "stopped" | "tp2" | "expired" | "staircase"; filled_at?: number; last_mcap?: number; notes: string[] };
 
@@ -50,7 +54,7 @@ export async function winners() {
       const edge = p.p_tp1_first * p.rr1 - (1 - p.p_tp1_first);
       const mcap = Number(F.price_now?.mcap_usd || F.mcap_usd) || 0;
       const v = F.karma_scan?.verdict;
-      if (edge <= 0 || belowFloor(mcap) || avoided(F.mint) || v === "coordinated" || v === "danger" || T.pillars?.chart?.health?.manufactured || STAIRCASE_FAMILY.has(String(F.symbol ?? "").toUpperCase()) || seen.has(F.mint)) continue;
+      if (!(edge >= MIN_EDGE || (T.scenarios?.up_first ?? 0) >= NEED) || edge <= 0 || belowFloor(mcap) || avoided(F.mint) || v === "coordinated" || v === "danger" || T.pillars?.chart?.health?.manufactured || STAIRCASE_FAMILY.has(String(F.symbol ?? "").toUpperCase()) || seen.has(F.mint)) continue;
       // the staircase check live, on the pool's last 120 1h bars: a saved card may predate the guard (ATFS, WOTF 18 Oct)
       // the plan against the live mcap: a card can be hours old by the time winners runs (18 Oct VEIL: card $3.8M,
       // alert at $3.1M, already under its $3.18M stop)
@@ -72,9 +76,9 @@ export async function winners() {
   const L = [...load(), ...pick];
   save(L);
   for (const w of pick) await logCall(w.mint, "watch", "weak", "winners", `winner ${w.style}: entry ${m(w.entry)} stop ${m(w.sl)} TP1 ${m(w.tp1)} edge ${w.edge}R (p ${w.p_tp1}, ${w.rr1}R)`).catch((e) => console.log(`  ledger ${w.symbol}: ${(e as Error).message}`));
-  console.log(`winners: ${pick.length} new from ${latest.join(", ")}${pick.length ? "" : " (no card with a live plan and a positive edge passed the filters)"}`);
+  console.log(`winners: ${pick.length} new from ${latest.join(", ")}${pick.length ? "" : " (no card with a live plan and an edge of ${MIN_EDGE}R+ or +25%-first at ${Math.round(NEED * 100)}%+ passed the filters)"}`);
   for (const w of pick) console.log(`  ${w.symbol.padEnd(10)} ${w.mint} · ${w.style} · entry ${m(w.entry)} · stop ${m(w.sl)} · TP1 ${m(w.tp1)} · TP2 ${m(w.tp2)} · edge ${w.edge}R`);
-  notify("Dexter winners", pick.length ? pick.map((w) => `${w.symbol} in ${m(w.entry)} SL ${m(w.sl)} TP1 ${m(w.tp1)}`).join(" · ") : "No winner this sweep: nothing with a live plan and a positive edge.");
+  notify("Dexter winners", pick.length ? pick.map((w) => `${w.symbol} in ${m(w.entry)} SL ${m(w.sl)} TP1 ${m(w.tp1)}`).join(" · ") : `No winner this sweep: nothing with a live plan and an edge of ${MIN_EDGE}R+.`);
 }
 
 export async function monitor() {
