@@ -18,11 +18,22 @@ if [ "$JOB" != monitor ]; then
   [ "$(git rev-parse HEAD:package-lock.json 2>/dev/null)" != "$before" ] && npm ci --silent
 fi
 q() { npm run -s quant -- "$@"; }
+nightly() { q outcomes; q model; }
+weekly() { q combo 200000; cp data/quant/combo-backtest.json "data/quant/combo-backtest-$(date +%Y-%m-%d)-200k.json"; q combo; }
+# 19 Oct: the Mac sleeps every night with Pedro, so a 03:30 nightly or a Sunday 05:00 weekly never fires. The day's first
+# sweep runs the nightly scoring first, and the weekly combo runs after a sweep once the last one is 6+ days old.
 case "$JOB" in
-  sweep)   q sweep; q rank; q rank more; q winners; q lookout ;;
+  sweep)
+    if [ ! -e logs/nightly-done-$(date +%Y-%m-%d) ]; then
+      echo "--- nightly (catch-up)"; nightly && touch logs/nightly-done-$(date +%Y-%m-%d)
+    fi
+    q sweep; q rank; q rank more; q winners; q lookout
+    if [ -z "$(find logs -name 'weekly-done' -mtime -6 2>/dev/null)" ]; then
+      echo "--- weekly (catch-up)"; weekly && touch logs/weekly-done
+    fi ;;
   monitor) q monitor ;;
-  nightly) q outcomes; q model ;;
-  weekly)  q combo 200000; cp data/quant/combo-backtest.json "data/quant/combo-backtest-$(date +%Y-%m-%d)-200k.json"; q combo ;;
+  nightly) nightly && touch logs/nightly-done-$(date +%Y-%m-%d) ;;
+  weekly)  weekly && touch logs/weekly-done ;;
   *) echo "unknown job $JOB"; exit 2 ;;
 esac
 echo "=== $JOB done $(date '+%H:%M:%S')"
