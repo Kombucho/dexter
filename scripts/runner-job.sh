@@ -12,10 +12,12 @@ mkdir -p logs
 LOG="logs/$JOB-$(date +%Y-%m-%d).log"
 exec >>"$LOG" 2>&1
 echo "=== $JOB $(date '+%Y-%m-%d %H:%M:%S %Z')"
-if [ "$JOB" != monitor ]; then
-  before=$(git rev-parse HEAD:package-lock.json 2>/dev/null)
+if [ "$JOB" != monitor ] && [ -z "${DEXTER_PULLED:-}" ]; then
+  before=$(git rev-parse HEAD:package-lock.json 2>/dev/null) self=$(git rev-parse HEAD:scripts/runner-job.sh 2>/dev/null)
   git pull -q --ff-only || echo "git pull failed: running the code already here"
   [ "$(git rev-parse HEAD:package-lock.json 2>/dev/null)" != "$before" ] && npm ci --silent
+  # 19 Oct: zsh had already read this script when the pull changed it, so the 15:00 sweep ran the old steps; restart once
+  [ "$(git rev-parse HEAD:scripts/runner-job.sh 2>/dev/null)" != "$self" ] && { echo "--- runner script changed: restarting"; DEXTER_PULLED=1 exec "$RUNNER/scripts/runner-job.sh" "$JOB"; }
 fi
 q() { npm run -s quant -- "$@"; }
 nightly() { q outcomes; q model; }
