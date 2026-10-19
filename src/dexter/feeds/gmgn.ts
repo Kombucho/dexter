@@ -208,3 +208,8 @@ export const holders = (mint: string, limit = 100, ttl = 60) =>
 /** The last trades of GMGN's KOL and smart-money wallets across ALL coins (one call each per sweep, filtered per coin). */
 export const tape = (who: "kol" | "smartmoney", limit = 200) =>
   cached(`gmgn:tape:${who}:${limit}`, 30, async () => (((await run(["track", who, "--chain", "sol", "--limit", String(limit)], 3)) as { list?: Record<string, unknown>[] }).list ?? []));
+
+/** A coin's top 100 traders by profit across every venue (pump, PumpSwap, Meteora, Raydium…), each with its first-hold
+ *  time, profit and tags. History barely moves once a coin is days old, so it caches for 12h. */
+export const traders = (mint: string, orderBy = "profit", ttl = 43_200) =>
+  cached(`gmgn:traders:${mint}:${orderBy}`, ttl, async () => (((await run(["token", "traders", "--chain", "sol", "--address", mint, "--limit", "100", "--order-by", orderBy], 8)) as { list?: Record<string, unknown>[] }).list ?? []));
