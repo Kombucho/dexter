@@ -31,7 +31,11 @@ const KARMA_DIR = process.env.KARMA_DIR ?? path.join(process.env.HOME ?? "", "De
 const OUT = () => path.join(process.cwd(), "data", "quant", `precall-${new Date().toISOString().slice(0, 10)}.json`);
 type H = Record<string, any>;
 type Call = { caller: string; handle: string; mint: string; symbol: string; at: number; label: string; peak: number | null; ret24: number | null };
-type Hit = { wallet: string; src: "pump" | "gmgn"; profited: boolean; sol_in?: number; sol_out?: number; profit_usd?: number; first_at?: number; role?: string[]; platform?: string[]; name?: string | null; funder?: string | null; funder_name?: string | null };
+type Hit = { wallet: string; src: "pump" | "gmgn"; profited: boolean; sol_in?: number; sol_out?: number; profit_usd?: number; first_at?: number; role?: string[]; platform?: string[]; name?: string | null; funder?: string | null; funder_name?: string | null;
+  /** after the call (19 Oct, Pedro: "we should make a post-call on the same wallets as well") */
+  first_sell_s?: number | null; into_followers?: number | null; added_after?: boolean; exit_s?: number | null; sold_pct?: number | null; realized_usd?: number; unrealized_usd?: number; style?: Style };
+/** dump: out within 15 min of the call, most of the bag (sold into the followers) · ride: still holding or out after 1h+ · swing: in between */
+type Style = "dump" | "swing" | "ride";
 type Read = Call & { ok: boolean; feat: Record<string, number | null>; hits: Hit[] };
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -78,16 +82,28 @@ async function readCall(c: Call, anchor: { slot: number; at: number }, cache: Fi
   if (pre) {
     feat = preFeatures(pre.filter((t) => t.wallet !== c.caller));
     const post = pre.some((t) => t.buy) ? await tradesBetween(c.mint, c.at + 1, c.at + POST, anchor, cache).catch(() => null) : [];
-    const by = new Map<string, { in: number; out: number; first: number }>();
-    for (const t of pre) if (t.buy && t.wallet !== c.caller) { const w = by.get(t.wallet) ?? { in: 0, out: 0, first: t.at }; w.in += t.sol; w.first = Math.min(w.first, t.at); by.set(t.wallet, w); }
-    for (const t of post ?? []) if (!t.buy && by.has(t.wallet)) by.get(t.wallet)!.out += t.sol;
-    for (const [wallet, w] of by) hits.push({ wallet, src: "pump", profited: w.out > w.in * 1.05, sol_in: +w.in.toFixed(3), sol_out: +w.out.toFixed(3), first_at: w.first });
+    const by = new Map<string, { in: number; out: number; first: number; sell: number | null; added: boolean }>();
+    for (const t of pre) if (t.buy && t.wallet !== c.caller) { const w = by.get(t.wallet) ?? { in: 0, out: 0, first: t.at, sell: null, added: false }; w.in += t.sol; w.first = Math.min(w.first, t.at); by.set(t.wallet, w); }
+    // the followers: wallets buying after the call that weren't in before it (nor the caller)
+    const followerSol = (post ?? []).filter((t) => t.buy && !by.has(t.wallet) && t.wallet !== c.caller).reduce((a, t) => a + t.sol, 0);
+    for (const t of post ?? []) {
+      const w = by.get(t.wallet); if (!w) continue;
+      if (t.buy) w.added = true; else { w.out += t.sol; w.sell = w.sell === null ? t.at - c.at : Math.min(w.sell, t.at - c.at); }
+    }
+    for (const [wallet, w] of by) hits.push({ wallet, src: "pump", profited: w.out > w.in * 1.05, sol_in: +w.in.toFixed(3), sol_out: +w.out.toFixed(3), first_at: w.first,
+      first_sell_s: w.sell, into_followers: followerSol ? +(w.out / followerSol).toFixed(3) : null, added_after: w.added,
+      style: w.sell !== null && w.out >= w.in * 0.8 ? "dump" : w.sell !== null ? "swing" : "ride" });
+    feat.post_follower_sol = +followerSol.toFixed(2);
+    feat.prebuyers_sold_into_followers = followerSol ? +([...by.values()].reduce((a, w) => a + w.out, 0) / followerSol).toFixed(2) : null;
   }
   const tr = (await traders(c.mint, "profit", 7 * 86_400).catch(() => null)) as H[] | null;
   for (const r of tr ?? []) {
     const first = num(r.start_holding_at);
     if (r.address === c.caller || !first || first < c.at - PRE || first >= c.at) continue;
-    hits.push({ wallet: r.address, src: "gmgn", profited: num(r.profit) > 0, profit_usd: Math.round(num(r.profit)), first_at: first, role: r.maker_token_tags ?? [], platform: r.tags ?? [], name: r.twitter_username || r.name || null, funder: r.native_transfer?.from_address || null, funder_name: r.native_transfer?.name || null });
+    hits.push({ wallet: r.address, src: "gmgn", profited: num(r.profit) > 0, profit_usd: Math.round(num(r.profit)), first_at: first, role: r.maker_token_tags ?? [], platform: r.tags ?? [], name: r.twitter_username || r.name || null, funder: r.native_transfer?.from_address || null, funder_name: r.native_transfer?.name || null,
+      exit_s: num(r.end_holding_at) ? num(r.end_holding_at) - c.at : null, sold_pct: r.sell_amount_percentage != null ? +num(r.sell_amount_percentage).toFixed(2) : null,
+      realized_usd: Math.round(num(r.realized_profit)), unrealized_usd: Math.round(num(r.unrealized_profit)),
+      style: num(r.end_holding_at) && num(r.end_holding_at) - c.at <= 15 * 60 && num(r.sell_amount_percentage) >= 0.8 ? "dump" : !num(r.end_holding_at) || num(r.end_holding_at) - c.at > 3600 ? "ride" : "swing" });
   }
   feat.gmgn_profitable_prebuyers = tr ? hits.filter((h) => h.src === "gmgn" && h.profited).length : null;
   return { ...c, ok: !!pre || !!tr, feat, hits };
@@ -98,6 +114,17 @@ function binomTail(k: number, n: number, p: number) {
   let s = 0, c = 1;
   for (let i = 0; i <= n; i++) { if (i >= k) s += c * p ** i * (1 - p) ** (n - i); c = (c * (n - i)) / (i + 1); }
   return Math.min(1, s);
+}
+
+/** What a wallet did AFTER the calls it was in before: GMGN's read wins over pump's when both saw it (it sees every venue). */
+function postOf(hs: Hit[]) {
+  const best = new Map<string, Hit>(); // one read per call
+  for (const h of hs) { const k = (h as Hit & { _call?: string })._call ?? ""; if (!best.has(k) || h.src === "gmgn") best.set(k, h); }
+  const L = [...best.values()], n = (st: Style) => L.filter((h) => h.style === st).length;
+  const exits = L.map((h) => h.exit_s ?? h.first_sell_s).filter((v): v is number => v != null);
+  const into = L.map((h) => h.into_followers).filter((v): v is number => v != null);
+  const style = n("dump") > L.length / 2 ? "DUMPER" : n("ride") > L.length / 2 ? "RIDER" : "MIXED";
+  return { style, dump: n("dump"), swing: n("swing"), ride: n("ride"), median_exit_min: median(exits) == null ? null : +(median(exits)! / 60).toFixed(1), median_into_followers: median(into), added_after: L.filter((h) => h.added_after).length };
 }
 
 /**
@@ -114,10 +141,11 @@ function tiedToCaller(ok: Read[]) {
   for (const caller of new Set(ok.map((r) => r.caller))) {
     const mine = ok.filter((r) => r.caller === caller), wins = mine.filter((r) => r.label === "WIN"), others = ok.filter((r) => r.caller !== caller);
     if (wins.length < 2) continue;
-    const per = new Map<string, { k: number; calls: string[]; profit: number; leads: number[]; funded: boolean; name: string | null; roles: Set<string> }>();
+    const per = new Map<string, { k: number; calls: string[]; profit: number; leads: number[]; funded: boolean; name: string | null; roles: Set<string>; hs: Hit[] }>();
     for (const r of wins) for (const h of r.hits) {
       if (!h.profited) continue;
-      const e = per.get(h.wallet) ?? { k: 0, calls: [], profit: 0, leads: [], funded: false, name: null, roles: new Set<string>() };
+      const e = per.get(h.wallet) ?? { k: 0, calls: [], profit: 0, leads: [], funded: false, name: null, roles: new Set<string>(), hs: [] as Hit[] };
+      e.hs.push({ ...h, _call: r.mint } as Hit);
       if (!e.calls.includes(r.symbol + ":" + r.mint)) { e.k++; e.calls.push(r.symbol + ":" + r.mint); e.leads.push(r.at - (h.first_at ?? r.at)); }
       e.profit += h.profit_usd ?? 0; e.funded ||= h.funder === caller; e.name ||= h.name ?? null; h.role?.forEach((x) => e.roles.add(x));
       per.set(h.wallet, e);
@@ -128,7 +156,7 @@ function tiedToCaller(ok: Read[]) {
       const ctrlHere = mine.filter((r) => r.label !== "WIN" && r.hits.some((h) => h.wallet === wallet)).length;
       const pLuck = Math.max(elsewhere, 1) / Math.max(others.length, 1);
       const pv = binomTail(e.k, wins.length, pLuck);
-      out.push({ caller, handle: mine[0].handle, wallet, name: e.name, wins_read: wins.length, hits: e.k, hit_rate: +(e.k / wins.length).toFixed(2), ctrl_hits: ctrlHere, ctrl_read: mine.length - wins.length, elsewhere, others_read: others.length, p_luck: +pv.toPrecision(2), funded_by_caller: e.funded, median_lead_min: median(e.leads) == null ? null : +(median(e.leads)! / 60).toFixed(1), profit_usd: Math.round(e.profit), roles: [...e.roles], calls: e.calls });
+      out.push({ caller, handle: mine[0].handle, wallet, name: e.name, wins_read: wins.length, hits: e.k, hit_rate: +(e.k / wins.length).toFixed(2), ctrl_hits: ctrlHere, ctrl_read: mine.length - wins.length, elsewhere, others_read: others.length, p_luck: +pv.toPrecision(2), funded_by_caller: e.funded, median_lead_min: median(e.leads) == null ? null : +(median(e.leads)! / 60).toFixed(1), profit_usd: Math.round(e.profit), roles: [...e.roles], post: postOf(e.hs), calls: e.calls });
     }
   }
   // with hundreds of (caller, wallet) pairs, keep only what survives the number of pairs tested (Bonferroni-style)
@@ -148,9 +176,9 @@ function analyse(reads: Read[]) {
   }).sort((a, b) => Math.abs((b.auc ?? 0.5) - 0.5) - Math.abs((a.auc ?? 0.5) - 0.5));
 
   // wallets: profitable pre-buys on WIN calls vs any pre-buy on the control
-  type W = { wallet: string; win: Set<string>; ctrl: Set<string>; callers: Set<string>; profit_usd: number; sol_net: number; roles: Set<string>; platforms: Set<string>; name: string | null; funders: Set<string>; leads_s: number[] };
+  type W = { wallet: string; win: Set<string>; ctrl: Set<string>; callers: Set<string>; profit_usd: number; sol_net: number; roles: Set<string>; platforms: Set<string>; name: string | null; funders: Set<string>; leads_s: number[]; hs: Hit[] };
   const W = new Map<string, W>();
-  const get = (w: string) => W.get(w) ?? (W.set(w, { wallet: w, win: new Set(), ctrl: new Set(), callers: new Set(), profit_usd: 0, sol_net: 0, roles: new Set(), platforms: new Set(), name: null, funders: new Set(), leads_s: [] }), W.get(w)!);
+  const get = (w: string) => W.get(w) ?? (W.set(w, { wallet: w, win: new Set(), ctrl: new Set(), callers: new Set(), profit_usd: 0, sol_net: 0, roles: new Set(), platforms: new Set(), name: null, funders: new Set(), leads_s: [], hs: [] }), W.get(w)!);
   for (const r of ok) {
     const id = `${r.handle}:${r.mint}`;
     for (const h of r.hits) {
@@ -159,6 +187,7 @@ function analyse(reads: Read[]) {
         if (!h.profited) continue;
         if (!w.win.has(id)) w.leads_s.push(r.at - (h.first_at ?? r.at));
         w.win.add(id); w.callers.add(r.handle);
+        w.hs.push({ ...h, _call: r.mint } as Hit);
         w.profit_usd += h.profit_usd ?? 0; w.sol_net += (h.sol_out ?? 0) - (h.sol_in ?? 0);
       } else w.ctrl.add(id);
       h.role?.forEach((x) => w.roles.add(x)); h.platform?.forEach((x) => w.platforms.add(x));
@@ -173,6 +202,7 @@ function analyse(reads: Read[]) {
     median_lead_min: median(w.leads_s) == null ? null : +(median(w.leads_s)! / 60).toFixed(1), roles: [...w.roles], platforms: [...w.platforms], funders: [...w.funders],
     // a hand before a third of everything, winners and losers alike, is a sniper or an aggregator, not an edge
     bot_like: (w.win.size + w.ctrl.size) / (nW + nC) > 0.3 || w.roles.has("dex_bot") || w.ctrl.size >= w.win.size,
+    post: postOf(w.hs),
     calls: [...w.win],
   })).sort((a, b) => b.distinct_callers - a.distinct_callers || b.win_hits - a.win_hits || b.enrichment - a.enrichment);
 
@@ -225,14 +255,14 @@ export function precallReport(file?: string) {
 
 function print(A: ReturnType<typeof analyse>, f: string) {
   console.log(`\nPRE-CALL STUDY · ${A.calls_read} calls read (${A.win} WIN, ${A.ctrl} control) · ${f}`);
-  console.log(`\nconditions in the 15 min before the call (AUC: 0.5 = no difference, >0.5 higher before winners):`);
+  console.log(`\nconditions around the call: 15 min before, and post_* = 15 min after (AUC: 0.5 = no difference, >0.5 higher on winners):`);
   for (const k of A.conditions) console.log(`  ${k.feature.padEnd(26)} WIN ${String(k.win_median).padEnd(8)} control ${String(k.ctrl_median).padEnd(8)} AUC ${k.auc}  (n ${k.n.join("/")})`);
   const T = A.tied as H[];
   console.log(`\nwallets TIED to a caller: in profit before 2+ of that caller's WIN calls, rare elsewhere (${T.filter((t) => t.tied).length} pass the bar of ${T.length} pairs):`);
-  for (const t of T.slice(0, 30)) console.log(`  ${t.tied ? "TIED " : "     "}${t.handle.padEnd(16)} ${t.wallet}${t.name ? ` (${t.name})` : ""} · ${t.hits}/${t.wins_read} WIN calls · control ${t.ctrl_hits}/${t.ctrl_read} · elsewhere ${t.elsewhere}/${t.others_read} · luck p ${t.p_luck}${t.funded_by_caller ? " · FUNDED BY CALLER" : ""} · lead ${t.median_lead_min} min · $${t.profit_usd}${t.roles.length ? ` · ${t.roles.join("/")}` : ""}\n         ${t.calls.join(", ")}`);
+  for (const t of T.slice(0, 30)) console.log(`  ${t.tied ? "TIED " : "     "}${t.handle.padEnd(16)} ${t.wallet}${t.name ? ` (${t.name})` : ""} · ${t.hits}/${t.wins_read} WIN calls · control ${t.ctrl_hits}/${t.ctrl_read} · elsewhere ${t.elsewhere}/${t.others_read} · luck p ${t.p_luck}${t.funded_by_caller ? " · FUNDED BY CALLER" : ""} · after: ${t.post.style} (dump ${t.post.dump} / swing ${t.post.swing} / ride ${t.post.ride}, exit ${t.post.median_exit_min} min after the call) · lead ${t.median_lead_min} min · $${t.profit_usd}${t.roles.length ? ` · ${t.roles.join("/")}` : ""}\n         ${t.calls.join(", ")}`);
   console.log(`\nwallets in profit before WIN calls of 2+ callers (not bot-like first):`);
   for (const w of [...A.wallets.filter((w) => !w.bot_like), ...A.wallets.filter((w) => w.bot_like)].slice(0, 25))
-    console.log(`  ${w.wallet} ${w.name ? `(${w.name}) ` : ""}· WIN ${w.win_hits} · control ${w.ctrl_hits} · callers ${w.distinct_callers} (${w.callers.slice(0, 4).join(", ")}) · enrich ${w.enrichment}x · lead ${w.median_lead_min} min · $${w.profit_usd} · ${w.sol_net} SOL${w.roles.length ? ` · ${w.roles.join("/")}` : ""}${w.bot_like ? " · BOT-LIKE" : ""}`);
+    console.log(`  ${w.wallet} ${w.name ? `(${w.name}) ` : ""}· WIN ${w.win_hits} · control ${w.ctrl_hits} · callers ${w.distinct_callers} (${w.callers.slice(0, 4).join(", ")}) · enrich ${w.enrichment}x · lead ${w.median_lead_min} min · after: ${w.post.style}, exit ${w.post.median_exit_min} min · $${w.profit_usd} · ${w.sol_net} SOL${w.roles.length ? ` · ${w.roles.join("/")}` : ""}${w.bot_like ? " · BOT-LIKE" : ""}`);
   console.log(`\ncrews (3+ shared WIN calls or a shared funder): ${A.crews.length}`);
   for (const c of A.crews.slice(0, 15)) console.log(`  ${c.size} wallets · ${c.shared_calls.length} shared calls · callers ${c.callers.join(", ")} · $${c.profit_usd}\n    ${c.wallets.join("\n    ")}`);
 }
