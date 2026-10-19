@@ -20,7 +20,7 @@ if [ "$JOB" != monitor ] && [ -z "${DEXTER_PULLED:-}" ]; then
   [ "$(git rev-parse HEAD:scripts/runner-job.sh 2>/dev/null)" != "$self" ] && { echo "--- runner script changed: restarting"; DEXTER_PULLED=1 exec "$RUNNER/scripts/runner-job.sh" "$JOB"; }
 fi
 q() { npm run -s quant -- "$@"; }
-nightly() { q outcomes; q model; q calib; }
+nightly() { q outcomes; q model; }
 weekly() { q combo 200000; cp data/quant/combo-backtest.json "data/quant/combo-backtest-$(date +%Y-%m-%d)-200k.json"; q combo; }
 # 19 Oct: the Mac sleeps every night with Pedro, so a 03:30 nightly or a Sunday 05:00 weekly never fires. The day's first
 # sweep runs the nightly scoring first, and the weekly combo runs after a sweep once the last one is 6+ days old.
@@ -29,7 +29,7 @@ case "$JOB" in
     if [ ! -e logs/nightly-done-$(date +%Y-%m-%d) ]; then
       echo "--- nightly (catch-up)"; nightly && touch logs/nightly-done-$(date +%Y-%m-%d)
     fi
-    q sweep; q rank; q rank more; q winners; q lookout
+    q sweep; q rank; q rank more; q winners; q lookout; q calib # grades the cards that turned 24h old since the last sweep (cheap: settled grades are kept)
     if [ -z "$(find logs -name 'weekly-done' -mtime -6 2>/dev/null)" ]; then
       echo "--- weekly (catch-up)"; weekly && touch logs/weekly-done
     fi ;;
