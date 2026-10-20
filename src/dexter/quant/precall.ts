@@ -109,6 +109,32 @@ async function readCall(c: Call, anchor: { slot: number; at: number }, cache: Fi
   return { ...c, ok: !!pre || !!tr, feat, hits };
 }
 
+/**
+ * The wallets come from Karma, not GMGN (Pedro, 20 Oct: "GMGN was a tool to see what the wallet distribution was in the
+ * minutes before and after the call, Karma was where you pick the wallets, as in the colors"). GMGN's top 100 by profit
+ * is every profitable sniper and bundle bot, so the first read (19 Oct) was a sniper census. The universe is Karma's
+ * graded wallets, coloured by the board's bands (grade-ui karmaColor): green S/A 56+, lime B 46+, amber C 36+, orange D
+ * 24+, red under 24, grey = in Karma but no grade yet. GMGN and the full pump tape stay as the distribution around the call.
+ */
+type KW = { handle: string | null; karma: number | null; grade: string | null; colour: string };
+const colour = (k: number | null) => (k == null ? "grey" : k >= 56 ? "green" : k >= 46 ? "lime" : k >= 36 ? "amber" : k >= 24 ? "orange" : "red");
+let KARMA: Map<string, KW> | null = null;
+function karmaWallets() {
+  if (KARMA) return KARMA;
+  KARMA = new Map();
+  for (const f of readdirSync(path.join(KARMA_DIR, "validation"))) {
+    if (!f.endsWith(".json")) continue;
+    try { const j = JSON.parse(readFileSync(path.join(KARMA_DIR, "validation", f), "utf8")) as H; const k = j.trust?.karma ?? null; KARMA.set(j.wallet, { handle: j.handle ?? null, karma: k, grade: j.trust?.grade ?? null, colour: colour(k) }); } catch { /* unreadable file: skip */ }
+  }
+  return KARMA;
+}
+/** A read with only the Karma wallets that bought in the 15 min before (one hit per wallet: pump's tape, GMGN's if pump missed it). */
+function karmaOnly(r: Read): Read {
+  const K = karmaWallets(), best = new Map<string, Hit>();
+  for (const h of r.hits) if (h.wallet !== r.caller && K.has(h.wallet) && (!best.has(h.wallet) || h.src === "gmgn")) best.set(h.wallet, { ...h, name: h.name || K.get(h.wallet)!.handle });
+  return { ...r, hits: [...best.values()] };
+}
+
 /** P(X >= k) for X ~ Binomial(n, p): how often luck alone puts a wallet in front of k of n calls. */
 function binomTail(k: number, n: number, p: number) {
   let s = 0, c = 1;
@@ -129,7 +155,8 @@ function postOf(hs: Hit[]) {
 
 /**
  * Wallets TIED to one caller (Pedro, 19 Oct: "it's not just wallet repeating, it's wallet repeating tied to a caller").
- * For caller C and wallet w: in profit before k of C's n WIN calls. The luck rate is w's pre-buy rate on every OTHER
+ * For caller C and Karma wallet w: bought in the 15 min before k of C's n WIN calls (in profit or not: pump's "profited"
+ * means sold within 15 min of the call, which only picks dumpers; what it did after is the post read). The luck rate is w's pre-buy rate on every OTHER
  * caller's calls (floored at one call in that pool): a sniper that is in front of everyone gets a high rate and no tie;
  * a hand that is in front of C and nobody else gets a tiny one, and k of n by luck becomes very unlikely.
  *   funded_by_caller: GMGN's first funder of w is C's wallet (the hard link)
@@ -143,7 +170,6 @@ function tiedToCaller(ok: Read[]) {
     if (wins.length < 2) continue;
     const per = new Map<string, { k: number; calls: string[]; profit: number; leads: number[]; funded: boolean; name: string | null; roles: Set<string>; hs: Hit[] }>();
     for (const r of wins) for (const h of r.hits) {
-      if (!h.profited) continue;
       const e = per.get(h.wallet) ?? { k: 0, calls: [], profit: 0, leads: [], funded: false, name: null, roles: new Set<string>(), hs: [] as Hit[] };
       e.hs.push({ ...h, _call: r.mint } as Hit);
       if (!e.calls.includes(r.symbol + ":" + r.mint)) { e.k++; e.calls.push(r.symbol + ":" + r.mint); e.leads.push(r.at - (h.first_at ?? r.at)); }
@@ -156,7 +182,8 @@ function tiedToCaller(ok: Read[]) {
       const ctrlHere = mine.filter((r) => r.label !== "WIN" && r.hits.some((h) => h.wallet === wallet)).length;
       const pLuck = Math.max(elsewhere, 1) / Math.max(others.length, 1);
       const pv = binomTail(e.k, wins.length, pLuck);
-      out.push({ caller, handle: mine[0].handle, wallet, name: e.name, wins_read: wins.length, hits: e.k, hit_rate: +(e.k / wins.length).toFixed(2), ctrl_hits: ctrlHere, ctrl_read: mine.length - wins.length, elsewhere, others_read: others.length, p_luck: +pv.toPrecision(2), funded_by_caller: e.funded, median_lead_min: median(e.leads) == null ? null : +(median(e.leads)! / 60).toFixed(1), profit_usd: Math.round(e.profit), roles: [...e.roles], post: postOf(e.hs), calls: e.calls });
+      const kw = karmaWallets().get(wallet);
+      out.push({ caller, handle: mine[0].handle, wallet, name: e.name, karma: kw?.karma ?? null, colour: kw?.colour ?? "grey", wins_read: wins.length, hits: e.k, hit_rate: +(e.k / wins.length).toFixed(2), ctrl_hits: ctrlHere, ctrl_read: mine.length - wins.length, elsewhere, others_read: others.length, p_luck: +pv.toPrecision(2), funded_by_caller: e.funded, median_lead_min: median(e.leads) == null ? null : +(median(e.leads)! / 60).toFixed(1), profit_usd: Math.round(e.profit), roles: [...e.roles], post: postOf(e.hs), calls: e.calls });
     }
   }
   // with hundreds of (caller, wallet) pairs, keep only what survives the number of pairs tested (Bonferroni-style)
@@ -166,7 +193,13 @@ function tiedToCaller(ok: Read[]) {
 }
 
 function analyse(reads: Read[]) {
-  const ok = reads.filter((r) => r.ok), win = ok.filter((r) => r.label === "WIN"), ctl = ok.filter((r) => r.label !== "WIN");
+  const all = reads.filter((r) => r.ok);
+  // the Karma wallets in the pre-window, by colour, are conditions too
+  for (const r of all) {
+    const kh = karmaOnly(r).hits, by = (c: string) => kh.filter((h) => karmaWallets().get(h.wallet)!.colour === c).length;
+    Object.assign(r.feat, { karma_prebuyers: kh.length, karma_green_lime: by("green") + by("lime"), karma_orange_red: by("orange") + by("red") });
+  }
+  const ok = all.map(karmaOnly), win = ok.filter((r) => r.label === "WIN"), ctl = ok.filter((r) => r.label !== "WIN");
   const tied = tiedToCaller(ok);
   // conditions: the pre-window of WIN calls against the control
   const keys = [...new Set(ok.flatMap((r) => Object.keys(r.feat)))];
@@ -184,7 +217,6 @@ function analyse(reads: Read[]) {
     for (const h of r.hits) {
       const w = get(h.wallet);
       if (r.label === "WIN") {
-        if (!h.profited) continue;
         if (!w.win.has(id)) w.leads_s.push(r.at - (h.first_at ?? r.at));
         w.win.add(id); w.callers.add(r.handle);
         w.hs.push({ ...h, _call: r.mint } as Hit);
@@ -197,7 +229,7 @@ function analyse(reads: Read[]) {
   }
   const nW = Math.max(win.length, 1), nC = Math.max(ctl.length, 1);
   const wallets = [...W.values()].filter((w) => w.win.size >= 2).map((w) => ({
-    wallet: w.wallet, name: w.name, win_hits: w.win.size, ctrl_hits: w.ctrl.size, callers: [...w.callers], distinct_callers: w.callers.size,
+    wallet: w.wallet, name: w.name, karma: karmaWallets().get(w.wallet)?.karma ?? null, colour: karmaWallets().get(w.wallet)?.colour ?? "grey", win_hits: w.win.size, ctrl_hits: w.ctrl.size, callers: [...w.callers], distinct_callers: w.callers.size,
     enrichment: +((w.win.size / nW) / ((w.ctrl.size + 0.5) / nC)).toFixed(1), profit_usd: Math.round(w.profit_usd), sol_net: +w.sol_net.toFixed(2),
     median_lead_min: median(w.leads_s) == null ? null : +(median(w.leads_s)! / 60).toFixed(1), roles: [...w.roles], platforms: [...w.platforms], funders: [...w.funders],
     // a hand before a third of everything, winners and losers alike, is a sniper or an aggregator, not an edge
@@ -206,14 +238,14 @@ function analyse(reads: Read[]) {
     calls: [...w.win],
   })).sort((a, b) => b.distinct_callers - a.distinct_callers || b.win_hits - a.win_hits || b.enrichment - a.enrichment);
 
-  // crews: candidates that were in together on 3+ of the same WIN calls (union-find), or share a plain funder
-  const cand = wallets.filter((w) => !w.bot_like && w.win_hits >= 3);
+  // crews: Karma wallets in together on 2+ of the same WIN calls (union-find), or share a plain funder
+  const cand = wallets.filter((w) => !w.bot_like && w.win_hits >= 2);
   const parent = new Map(cand.map((w) => [w.wallet, w.wallet]));
   const find = (x: string): string => (parent.get(x) === x ? x : (parent.set(x, find(parent.get(x)!)), parent.get(x)!));
   for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
     const a = cand[i], b = cand[j], shared = a.calls.filter((x) => b.calls.includes(x)).length;
     const sameFunder = a.funders.some((f) => f.length > 30 && b.funders.includes(f));
-    if (shared >= 3 || sameFunder) parent.set(find(a.wallet), find(b.wallet));
+    if (shared >= 2 || sameFunder) parent.set(find(a.wallet), find(b.wallet));
   }
   const groups = new Map<string, typeof cand>();
   for (const w of cand) groups.set(find(w.wallet), [...(groups.get(find(w.wallet)) ?? []), w]);
@@ -254,15 +286,15 @@ export function precallReport(file?: string) {
 }
 
 function print(A: ReturnType<typeof analyse>, f: string) {
-  console.log(`\nPRE-CALL STUDY · ${A.calls_read} calls read (${A.win} WIN, ${A.ctrl} control) · ${f}`);
+  console.log(`\nPRE-CALL STUDY · ${A.calls_read} calls read (${A.win} WIN, ${A.ctrl} control) · wallets = Karma's ${karmaWallets().size} graded wallets (colour = karma band) · ${f}`);
   console.log(`\nconditions around the call: 15 min before, and post_* = 15 min after (AUC: 0.5 = no difference, >0.5 higher on winners):`);
   for (const k of A.conditions) console.log(`  ${k.feature.padEnd(26)} WIN ${String(k.win_median).padEnd(8)} control ${String(k.ctrl_median).padEnd(8)} AUC ${k.auc}  (n ${k.n.join("/")})`);
   const T = A.tied as H[];
-  console.log(`\nwallets TIED to a caller: in profit before 2+ of that caller's WIN calls, rare elsewhere (${T.filter((t) => t.tied).length} pass the bar of ${T.length} pairs):`);
-  for (const t of T.slice(0, 30)) console.log(`  ${t.tied ? "TIED " : "     "}${t.handle.padEnd(16)} ${t.wallet}${t.name ? ` (${t.name})` : ""} · ${t.hits}/${t.wins_read} WIN calls · control ${t.ctrl_hits}/${t.ctrl_read} · elsewhere ${t.elsewhere}/${t.others_read} · luck p ${t.p_luck}${t.funded_by_caller ? " · FUNDED BY CALLER" : ""} · after: ${t.post.style} (dump ${t.post.dump} / swing ${t.post.swing} / ride ${t.post.ride}, exit ${t.post.median_exit_min} min after the call) · lead ${t.median_lead_min} min · $${t.profit_usd}${t.roles.length ? ` · ${t.roles.join("/")}` : ""}\n         ${t.calls.join(", ")}`);
-  console.log(`\nwallets in profit before WIN calls of 2+ callers (not bot-like first):`);
+  console.log(`\nKarma wallets TIED to a caller: bought before 2+ of that caller's WIN calls, rare elsewhere (${T.filter((t) => t.tied).length} pass the bar of ${T.length} pairs):`);
+  for (const t of T.slice(0, 30)) console.log(`  ${t.tied ? "TIED " : "     "}${t.handle.padEnd(16)} ← ${String(t.name ?? "?").padEnd(16)} ${t.colour.padEnd(6)} karma ${t.karma ?? "-"} ${t.wallet} · ${t.hits}/${t.wins_read} WIN calls · control ${t.ctrl_hits}/${t.ctrl_read} · elsewhere ${t.elsewhere}/${t.others_read} · luck p ${t.p_luck}${t.funded_by_caller ? " · FUNDED BY CALLER" : ""} · after: ${t.post.style} (dump ${t.post.dump} / swing ${t.post.swing} / ride ${t.post.ride}, exit ${t.post.median_exit_min} min after the call) · lead ${t.median_lead_min} min · $${t.profit_usd}${t.roles.length ? ` · ${t.roles.join("/")}` : ""}\n         ${t.calls.join(", ")}`);
+  console.log(`\nKarma wallets before WIN calls of 2+ callers (not bot-like first):`);
   for (const w of [...A.wallets.filter((w) => !w.bot_like), ...A.wallets.filter((w) => w.bot_like)].slice(0, 25))
-    console.log(`  ${w.wallet} ${w.name ? `(${w.name}) ` : ""}· WIN ${w.win_hits} · control ${w.ctrl_hits} · callers ${w.distinct_callers} (${w.callers.slice(0, 4).join(", ")}) · enrich ${w.enrichment}x · lead ${w.median_lead_min} min · after: ${w.post.style}, exit ${w.post.median_exit_min} min · $${w.profit_usd} · ${w.sol_net} SOL${w.roles.length ? ` · ${w.roles.join("/")}` : ""}${w.bot_like ? " · BOT-LIKE" : ""}`);
-  console.log(`\ncrews (3+ shared WIN calls or a shared funder): ${A.crews.length}`);
+    console.log(`  ${String(w.name ?? "?").padEnd(16)} ${w.colour.padEnd(6)} karma ${w.karma ?? "-"} ${w.wallet} · WIN ${w.win_hits} · control ${w.ctrl_hits} · callers ${w.distinct_callers} (${w.callers.slice(0, 4).join(", ")}) · enrich ${w.enrichment}x · lead ${w.median_lead_min} min · after: ${w.post.style}, exit ${w.post.median_exit_min} min · $${w.profit_usd} · ${w.sol_net} SOL${w.roles.length ? ` · ${w.roles.join("/")}` : ""}${w.bot_like ? " · BOT-LIKE" : ""}`);
+  console.log(`\ncrews (Karma wallets in together on 2+ WIN calls, or a shared funder): ${A.crews.length}`);
   for (const c of A.crews.slice(0, 15)) console.log(`  ${c.size} wallets · ${c.shared_calls.length} shared calls · callers ${c.callers.join(", ")} · $${c.profit_usd}\n    ${c.wallets.join("\n    ")}`);
 }
