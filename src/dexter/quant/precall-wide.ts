@@ -39,7 +39,7 @@ type Call = { caller: string; handle: string; mint: string; symbol: string; at: 
 /** One pre-buyer: [wallet, sol bought before, seconds before the call of its first buy, sol sold before the call,
  *  sol sold in the 15 min after, seconds after the call of its first sell (-1 none), bought again after (0/1)] */
 type Pre = [string, number, number, number, number, number, number];
-type Read = Call & { ok: boolean; from_at?: number; trades?: number; buyers15?: number; follower_sol?: number; pre: Pre[] };
+type Read = Call & { ok: boolean; /** the caller's own first buy on the tape (Karma's entry_time can sit off it) */ caller_first?: number | null; from_at?: number; trades?: number; buyers15?: number; follower_sol?: number; pre: Pre[] };
 
 const karmaHunting = () => { try { execSync(`pgrep -f "scripts/side-wallets.ts"`, { stdio: "ignore" }); return true; } catch { return false; } };
 const keyOf = (c: Call) => `${c.caller}:${c.mint}:${c.at}`;
@@ -79,8 +79,9 @@ async function readOne(c: Call, anchor: { slot: number; at: number }, cache: Fil
     if (t.buy) w.added = 1; else { w.out += t.sol; if (w.sell < 0 || t.at - c.at < w.sell) w.sell = t.at - c.at; }
   }
   const r2 = (x: number) => +x.toFixed(3);
+  const own = [...before, ...((after ?? []) as CoinTrade[])].filter((t) => t.wallet === c.caller && t.buy).map((t) => t.at);
   return {
-    ...c, ok: true, from_at: before.length ? Math.min(...before.map((t) => t.at)) : undefined, trades: before.length,
+    ...c, ok: true, caller_first: own.length ? Math.min(...own) : null, from_at: before.length ? Math.min(...before.map((t) => t.at)) : undefined, trades: before.length,
     buyers15: [...by.values()].filter((w) => w.first >= c.at - 15 * 60).length, follower_sol: r2(followerSol),
     pre: [...by].map(([wallet, w]) => [wallet, r2(w.in), c.at - w.first, r2(w.soldBefore), r2(w.out), w.sell, w.added]),
   };
@@ -197,12 +198,17 @@ export function precallWideReport(quiet = false) {
   const tied = passed.map((t) => {
     const ps = t.idx.map((i) => ({ r: R[i], p: R[i].pre.find((x) => x[0] === t.wallet)! }));
     const dump = ps.filter(({ p }) => p[5] >= 0 && p[4] >= p[1] * 0.8).length, soldBefore = ps.filter(({ p }) => p[3] >= p[1] * 0.8).length;
-    const ride = ps.length - dump - soldBefore;
+    const ride = ps.filter(({ p }) => !(p[5] >= 0 && p[4] >= p[1] * 0.8) && !(p[3] >= p[1] * 0.8)).length;
     const g = graded.get(t.wallet);
     return {
       caller: t.caller, handle: handle.get(t.caller), wallet: t.wallet, karma_handle: g?.handle ?? null, karma: g?.karma ?? null, colour: g ? colour(g.karma ?? null) : null,
       coins: t.k, of: t.n, win: ps.filter(({ r }) => r.label === "WIN").length, bad: ps.filter(({ r }) => bad(r.label)).length, elsewhere: t.elsewhere, base: t.base, p: +t.p.toPrecision(2),
-      lead_min: +((median(ps.map(({ p }) => p[2])) ?? 0) / 60).toFixed(1), sol_in: +ps.reduce((a, { p }) => a + p[1], 0).toFixed(2), sol_out_after: +ps.reduce((a, { p }) => a + p[4], 0).toFixed(2),
+      lead_min: +((median(ps.map(({ p }) => p[2])) ?? 0) / 60).toFixed(1),
+      // seconds the wallet's first buy came before the caller's own first buy on the tape (negative = after him)
+      lag_vs_caller_s: median(ps.filter(({ r }) => r.caller_first != null).map(({ r, p }) => r.caller_first! - (r.at - p[2]))),
+      // timing against his own buy splits three kinds the tie alone can't: AHEAD (2s+ before him: knew first),
+      // WITH (the same second: his own side wallet, or a copier landing in his block; proof decides), COPIER (after him)
+      timing: ((l) => (l == null ? "?" : l >= 2 ? "AHEAD" : l > -1 ? "WITH" : "COPIER"))(median(ps.filter(({ r }) => r.caller_first != null).map(({ r, p }) => r.caller_first! - (r.at - p[2])))), sol_in: +ps.reduce((a, { p }) => a + p[1], 0).toFixed(2), sol_out_after: +ps.reduce((a, { p }) => a + p[4], 0).toFixed(2),
       style: dump > ps.length / 2 ? "DUMPER" : soldBefore > ps.length / 2 ? "EXITS-BEFORE" : ride > ps.length / 2 ? "RIDER" : "MIXED", dump, sold_before: soldBefore, ride,
       span_days: +((Math.max(...ps.map(({ r }) => r.at)) - Math.min(...ps.map(({ r }) => r.at))) / 86400).toFixed(1),
       karma_labels: [...(L.get(t.wallet) ?? [])], calls: ps.map(({ r }) => `${r.symbol}:${r.mint}:${r.label}`),
@@ -244,8 +250,11 @@ export function precallWideReport(quiet = false) {
   if (quiet) return;
   console.log(`\nconditions (WIN vs bad calls, AUC 0.5 = no difference):`);
   for (const c of conditions) console.log(`  ${c.feature.padEnd(28)} WIN ${String(c.win).padEnd(8)} bad ${String(c.bad).padEnd(8)} AUC ${c.auc}`);
-  console.log(`\ntied side wallets (most certain first):`);
-  for (const t of tied.slice(0, 40)) console.log(`  ${String(t.handle).slice(0, 16).padEnd(16)} ← ${t.wallet}${t.karma_handle ? ` (${t.karma_handle}, ${t.colour} ${t.karma ?? "-"})` : ""} · ${t.coins}/${t.of} calls (${t.win} WIN, ${t.bad} bad) over ${t.span_days}d · elsewhere ${t.elsewhere}/${t.base} · p ${t.p} · ${t.style} (dump ${t.dump}, out before ${t.sold_before}, held ${t.ride}) · lead ${t.lead_min} min · ${t.sol_in} SOL in, ${t.sol_out_after} out after${t.karma_labels.length ? ` · KARMA: ${t.karma_labels.join(", ")}` : ""}`);
+  const kinds = ["AHEAD", "WITH", "COPIER", "?"].map((k) => `${k} ${tied.filter((t) => t.timing === k).length}`).join(" · ");
+  console.log(`\ntied wallets by timing against the caller's own first buy: ${kinds}`);
+  console.log(`\ntied side wallets, AHEAD and WITH first (copiers last):`);
+  const rank = (t: (typeof tied)[number]) => (t.timing === "AHEAD" ? 0 : t.timing === "WITH" ? 1 : t.timing === "?" ? 2 : 3);
+  for (const t of [...tied].sort((a, b) => rank(a) - rank(b) || a.p - b.p).slice(0, 40)) console.log(`  ${t.timing.padEnd(6)} ${String(t.handle).slice(0, 16).padEnd(16)} ← ${t.wallet}${t.karma_handle ? ` (${t.karma_handle}, ${t.colour} ${t.karma ?? "-"})` : ""} · ${t.coins}/${t.of} calls (${t.win} WIN, ${t.bad} bad) over ${t.span_days}d · elsewhere ${t.elsewhere}/${t.base} · p ${t.p} · ${t.style} (dump ${t.dump}, out before ${t.sold_before}, held ${t.ride}) · lead ${t.lead_min} min (vs his own first buy ${t.lag_vs_caller_s ?? "?"}s) · ${t.sol_in} SOL in, ${t.sol_out_after} out after${t.karma_labels.length ? ` · KARMA: ${t.karma_labels.join(", ")}` : ""}`);
   console.log(`\ncrews (tied wallets of one caller in together on 3+ coins): ${crews.length}`);
   for (const c of crews.slice(0, 20)) console.log(`  ${c.handle} · ${c.wallets.length} wallets · ${c.shared} shared coins\n    ${c.wallets.join("\n    ")}`);
   console.log(`\nbridges (one wallet tied to 2+ callers): ${bridges.length}`);
