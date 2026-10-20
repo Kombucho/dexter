@@ -108,12 +108,12 @@ export async function precallWide(max = Infinity) {
   console.log(`precall wide: ${cached.length} of them already on tape in Karma's cache`);
   console.log(`precall wide: ${done.size} calls on file, ${todo.length} to read · tape ${PRE / 60} min before, ${POST / 60} after · ${READS()}`);
   const t0 = Date.now();
-  let failed = 0, hunting = false;
+  let failed = 0;
   for (const [i, c] of todo.entries()) {
     // Karma's daily side-wallet hunt (weekdays 10:00) reads the same pump.fun feed from this IP: step aside while it runs
-    // (a full pause lost the day: the hunt reads 25 callers in ~7h) so run beside it at a third of the pace
-    if (i >= cached.length && i % 10 === 0) hunting = karmaHunting();
-    if (hunting && i >= cached.length) await new Promise((r) => setTimeout(r, 15_000));
+    // 20 Oct: running beside it, even at a third of the pace, got this IP 429'd for both (176 calls in 4h, 24 failed).
+    // So step aside: exit 3, and the runner script waits for the hunt to end and resumes from the file
+    if (i >= cached.length && i % 10 === 0 && karmaHunting()) { console.log(`  ${new Date().toTimeString().slice(0, 5)} Karma's side-wallet hunt is reading pump.fun: stepping aside`); process.exit(3); }
     const s = Date.now();
     const rd = await readOne(c, anchor, cache);
     appendFileSync(READS(), JSON.stringify(rd) + "\n");
