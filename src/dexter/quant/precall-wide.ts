@@ -42,6 +42,11 @@ type Pre = [string, number, number, number, number, number, number];
 type Read = Call & { ok: boolean; /** the caller's own first buy on the tape (Karma's entry_time can sit off it) */ caller_first?: number | null; from_at?: number; trades?: number; buyers15?: number; follower_sol?: number; pre: Pre[] };
 
 const karmaHunting = () => { try { execSync(`pgrep -f "scripts/side-wallets.ts"`, { stdio: "ignore" }); return true; } catch { return false; } };
+/** Read the Desktop Karma cache, then the daily hunt's runner cache (~/karma-memory); write to the first. */
+const layered = (a: FileCache, b: FileCache) => ({
+  async get<T>(k: string) { return (await a.get<T>(k)) ?? (await b.get<T>(k)); },
+  async set<T>(k: string, v: T, ttl?: number) { await a.set(k, v, ttl); },
+}) as unknown as FileCache;
 const keyOf = (c: Call) => `${c.caller}:${c.mint}:${c.at}`;
 
 function allCalls(): Call[] {
@@ -93,7 +98,7 @@ export async function precallWide(max = Infinity) {
   if (existsSync(READS())) for (const line of readFileSync(READS(), "utf8").split("\n")) if (line) try { const r = JSON.parse(line) as Read; if (r.ok) done.add(keyOf(r)); } catch {}
   const todo = allCalls().filter((c) => !done.has(keyOf(c))).slice(0, max);
   // Karma's cache holds the same windows from its side-wallet hunt (and gets these back)
-  const cache = new FileCache(path.join(KARMA_DIR, ".cache"));
+  const cache = layered(new FileCache(path.join(KARMA_DIR, ".cache")), new FileCache(path.join(process.env.HOME ?? "", "karma-memory", ".cache")));
   const r = await fetch("https://api.mainnet-beta.solana.com", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot", params: [{ commitment: "confirmed" }] }) });
   const anchor = { slot: ((await r.json()) as { result: number }).result, at: Math.floor(Date.now() / 1000) };
   // the calls Karma's hunt already has on tape go first: a first report in minutes, then the slow reads
@@ -103,10 +108,12 @@ export async function precallWide(max = Infinity) {
   console.log(`precall wide: ${cached.length} of them already on tape in Karma's cache`);
   console.log(`precall wide: ${done.size} calls on file, ${todo.length} to read · tape ${PRE / 60} min before, ${POST / 60} after · ${READS()}`);
   const t0 = Date.now();
-  let failed = 0;
+  let failed = 0, hunting = false;
   for (const [i, c] of todo.entries()) {
     // Karma's daily side-wallet hunt (weekdays 10:00) reads the same pump.fun feed from this IP: step aside while it runs
-    while (i >= cached.length && i % 10 === 0 && karmaHunting()) { console.log(`  ${new Date().toTimeString().slice(0, 5)} Karma's side-wallet hunt is reading pump.fun: pausing`); await new Promise((r) => setTimeout(r, 120_000)); }
+    // (a full pause lost the day: the hunt reads 25 callers in ~7h) so run beside it at a third of the pace
+    if (i >= cached.length && i % 10 === 0) hunting = karmaHunting();
+    if (hunting && i >= cached.length) await new Promise((r) => setTimeout(r, 15_000));
     const s = Date.now();
     const rd = await readOne(c, anchor, cache);
     appendFileSync(READS(), JSON.stringify(rd) + "\n");
