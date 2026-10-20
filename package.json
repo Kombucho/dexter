@@ -49,7 +49,8 @@
     "lp:toplps": "tsx --no-warnings src/dexter/lp/smartlp.ts rank",
     "lp:loading": "tsx --no-warnings --env-file=.env.local src/dexter/lp/loading.ts",
     "lab:export-loading": "uv run -q --with scikit-learn --with pandas python src/dexter/lab/export_loading.py",
-    "full-sweep": "npm run -s quant -- outcomes && npm run -s quant -- model && npm run -s quant -- sweep && npm run -s quant -- rank && npm run -s quant -- rank more && npm run -s quant -- lookout"
+    "full-sweep": "npm run -s quant -- callsweep",
+    "market-sweep": "npm run -s quant -- outcomes && npm run -s quant -- model && npm run -s quant -- sweep && npm run -s quant -- rank && npm run -s quant -- rank more && npm run -s quant -- lookout"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0",

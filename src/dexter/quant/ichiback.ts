@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ichimoku, plan, type Bar } from "./ichimoku";
-import { MIN_TRADE_MCAP } from "./floor";
+import { LEARN, MIN_TRADE_MCAP } from "./floor";
+import { gmgnBars } from "../feeds/gmgn";
 import { savedReads } from "./read";
 import { get as gecko } from "../feeds/gecko";
 
@@ -23,7 +24,9 @@ const DIR = () => path.join(process.cwd(), "data", "quant");
 const COST = 0.02;
 // bars per 72h fill window, 7-day hold and one decision a day, per timeframe; 1h covers the young coins (18 Oct: only 45
 // of 183 coins had 17+ days of 4h bars, the median coin 6 days)
-const TF = { "4h": { agg: 4, FILL: 18, HOLD: 42, STEP: 6, dir: "candles4h" }, "1h": { agg: 1, FILL: 72, HOLD: 168, STEP: 24, dir: "candles1h" } } as const;
+// 15m (20 Oct): GMGN candles, the young-coin horizons a 15m read is for: 12h to fill, 48h to resolve, a decision every 6h;
+// on the LEARN population ($200k+), where the coins too young for 1h live
+const TF = { "4h": { agg: 4, FILL: 18, HOLD: 42, STEP: 6, dir: "candles4h" }, "1h": { agg: 1, FILL: 72, HOLD: 168, STEP: 24, dir: "candles1h" }, "15m": { agg: 0, FILL: 48, HOLD: 192, STEP: 24, dir: "candles15m" } } as const;
 let FILL = 18, HOLD = 42, STEP = 6;
 
 function pivots(b: Bar[], end: number) {
@@ -52,21 +55,26 @@ function trade(b: Bar[], t: number, entry: number, sl: number, tp: number, kind:
   return (b[end].c - entry) / risk - cost;
 }
 
-export async function ichiBacktest(tf: "4h" | "1h" = "4h") {
+export async function ichiBacktest(tf: "4h" | "1h" | "15m" = "4h") {
   ({ FILL, HOLD, STEP } = TF[tf]);
   const reads = savedReads(DIR());
-  const floorReads = [...reads.values()].filter((x) => x.mcap >= MIN_TRADE_MCAP);
+  const floorReads = [...reads.values()].filter((x) => x.mcap >= (tf === "15m" ? LEARN.minMcap : MIN_TRADE_MCAP));
   const mints = [...new Set(floorReads.map((x) => x.mint))];
   const pairOf = new Map(floorReads.filter((x) => x.pair).map((x) => [x.mint, x.pair as string]));
   const cdir = path.join(DIR(), TF[tf].dir);
   mkdirSync(cdir, { recursive: true });
   const [{ fetchChartCandles }, { serverCache }] = await Promise.all([import("../../karma/quant/chart-read-engine"), import("../../karma/registry")]);
-  console.log(`ichi-backtest ${tf}: ${mints.length} coins read at $${MIN_TRADE_MCAP / 1e6}M+; ${tf} candles (cached in data/quant/${TF[tf].dir})`);
+  console.log(`ichi-backtest ${tf}: ${mints.length} coins read at $${(tf === "15m" ? LEARN.minMcap : MIN_TRADE_MCAP) / 1e6}M+; ${tf} candles (cached in data/quant/${TF[tf].dir})`);
   const rows: H[] = [];
   let got = 0;
   for (const [n, mint] of mints.entries()) {
     const f = path.join(cdir, `${mint}.json`);
     let bars: Bar[] | null = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+    if (!bars && tf === "15m") {
+      // GMGN from the launch, up to ~10 days of 15m bars (10 calls a coin)
+      bars = await gmgnBars(mint, "15m", 1000).catch(() => []);
+      if (bars.length) writeFileSync(f, JSON.stringify(bars));
+    }
     if (!bars) {
       // one GeckoTerminal call on the read's own pool: 4h bars, up to 1000 (18 Oct: Karma's fetch pulls four timeframes,
       // ~1 coin a minute); Karma's fetch only when the read has no pool
@@ -120,7 +128,7 @@ export async function ichiBacktest(tf: "4h" | "1h" = "4h") {
   const report = { at: new Date().toISOString(), coins: got, decisions: done.length, all: stat(done.filter((r) => r.style !== "stand aside")), by_style: by("style"), by_score: by("bucket"), by_position: by("position") };
   writeFileSync(path.join(DIR(), `ichi-backtest-${tf}.json`), JSON.stringify({ report, rows: done }, null, 1));
   const line = (k: string, s: H) => console.log(`  ${k.padEnd(22)} ${String(s.decisions).padStart(5)} decisions · filled ${s.filled} (${s.fill_rate ?? "-"}) · TP1 first ${s.tp1_first ?? "-"} · avg ${s.avg_r ?? "-"}R per trade · blind same-bracket entry ${s.blind_avg_r ?? "-"}R`);
-  console.log(`\nICHIMOKU BACKTEST ${tf} · ${got} coins · ${done.length} decisions · one a day per coin, 72h to fill, 7d to resolve, 2% costs`);
+  console.log(`\nICHIMOKU BACKTEST ${tf} · ${got} coins · ${done.length} decisions · ${tf === "15m" ? "one every 6h per coin, 12h to fill, 48h to resolve" : "one a day per coin, 72h to fill, 7d to resolve"}, 2% costs`);
   line("all plans", report.all);
   console.log(" by style:"); for (const [k, s] of Object.entries(report.by_style)) line(k, s as H);
   console.log(" by 4h score:"); for (const [k, s] of Object.entries(report.by_score)) line(k, s as H);

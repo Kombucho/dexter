@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { chartHealth, ichimoku } from "../quant/ichimoku";
+import { gmgnBars } from "./gmgn";
 
 /**
  * Karma's coin-page lenses for coins past their first hour (vendored Karma @ src/karma, 16 Oct sync):
@@ -143,9 +144,17 @@ export function karmaChart(mint: string, symbol: string | null, network = "solan
     const fetchC = () => within(import("../../karma/quant/chart-read-engine").then((E) => E.fetchChartCandles(network, mint, serverCache)), 90_000);
     let cs = await fetchC();
     if ((cs?.candles4h?.length ?? 0) < 60 && (cs?.candles1h?.length ?? 0) < 60) { await new Promise((r) => setTimeout(r, 20_000)); cs = (await fetchC()) ?? cs; }
-    const ichi = { h4: ichimoku(cs?.candles4h ?? null, "4h"), h1: ichimoku(cs?.candles1h ?? null, "1h") };
+    // GMGN's candles reach back to the launch where Gecko's start at the pool: the longer history wins per timeframe (20 Oct)
+    const g = network === "solana" ? await Promise.all([gmgnBars(mint, "4h").catch(() => []), gmgnBars(mint, "1h").catch(() => [])]) : [[], []];
+    // and 15m for a coin too young for both (Pedro, 20 Oct: "can't we do ichimoku on younger coins on 15 min?"): base line
+    // after 15h, full cloud after ~37h; GMGN only. Weighted by its own backtest (quant -- ichi-backtest 15m), like 1h and 4h
+    const young = (b: unknown[] | null | undefined, n: number) => (b?.length ?? 0) < n;
+    const g15 = network === "solana" && young(cs?.candles4h, 60) && young(cs?.candles1h, 60) && young(g[0], 60) && young(g[1], 60) ? await gmgnBars(mint, "15m").catch(() => []) : [];
+    const longer = <T,>(a: T[] | null | undefined, b: T[]) => (b.length > (a?.length ?? 0) ? b : a ?? null);
+    const b4 = longer(cs?.candles4h as never[], g[0] as never[]), b1 = longer(cs?.candles1h as never[], g[1] as never[]);
+    const ichi = { h4: { ...ichimoku(b4, "4h"), source: b4 === g[0] ? "gmgn" : "gecko" }, h1: { ...ichimoku(b1, "1h"), source: b1 === g[1] ? "gmgn" : "gecko" }, m15: g15.length ? { ...ichimoku(g15, "15m"), source: "gmgn" } : null };
     // is the trend a market or a staircase (ichimoku.ts chartHealth; mcap from the pool's price × the read's supply later)
-    const h1 = cs?.candles1h ?? null;
+    const h1 = b1 as { t: number; o: number; h: number; l: number; c: number; v?: number }[] | null;
     const near = (side: string) => c.levels.filter((l) => l.side === side).slice(0, 3).map((l) => ({ price: l.price, dist: r2(l.dist), p_touch_24h: r2(l.p_touch_24h), p_touch_7d: r2(l.p_touch_7d), from: l.sources }));
     return {
       headline: c.headline, timeframe: c.timeframe, young: !!c.young, week: c.week ?? null,

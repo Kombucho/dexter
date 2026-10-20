@@ -27,8 +27,9 @@ export async function thesisFile(file: string, farm?: string) {
   // under the ACT floor at the file's own market cap: listed, not read (a thesis on a coin Pedro won't trade is waste)
   for (const c of all.filter((c) => avoided(c.ca))) console.log(`avoided ${c.coin} ${c.ca}: ${avoided(c.ca)}`);
   // a watchlist Pedro hands over (O.watchlist) is analysed in full, under-floor coins flagged on the card, not skipped
-  const coins = all.filter((c) => (O.watchlist || !belowFloor(Number(c.mcap_usd ?? 0))) && !avoided(c.ca));
-  const under = all.filter((c) => belowFloor(Number(c.mcap_usd ?? 0)));
+  // and a coin an S/A caller called (callsweep marks it floor_exempt) is read under the floor too
+  const coins = all.filter((c) => (O.watchlist || c.floor_exempt || !belowFloor(Number(c.mcap_usd ?? 0))) && !avoided(c.ca));
+  const under = all.filter((c) => !c.floor_exempt && belowFloor(Number(c.mcap_usd ?? 0)));
   if (under.length && !O.watchlist) console.log(`skipped ${under.length} under the ${FLOOR} floor: ${under.map((c) => `${c.coin} ${c.ca} $${(Number(c.mcap_usd ?? 0) / 1e6).toFixed(1)}M`).join(" · ")}`);
   const tide = await karmaMarket().catch(() => null), s = await sol();
   const base_rates = regime();

@@ -123,8 +123,9 @@ export async function thesisLoop(facts: H, market: H, prior?: Thesis): Promise<T
   const sp = priorFor(facts.karma_chart?.week?.sigma_daily);
   // the trade plan in levels (ichimoku.ts plan): entry, stop, two targets, from the 4h Ichimoku and Karma's levels
   const px = Number(facts.karma_chart?.price ?? facts.price_now?.price_usd ?? facts.price_usd) || 0;
-  // the 4h frame when it has the history, else the 1h (a young coin or a short fetch), and the card says which
-  const i4 = facts.karma_chart?.ichimoku?.h4?.usable ? facts.karma_chart.ichimoku.h4 : facts.karma_chart?.ichimoku?.h1?.usable ? facts.karma_chart.ichimoku.h1 : facts.karma_chart?.ichimoku?.h4;
+  // the 4h frame when it has the history, else the 1h, else the 15m (a young coin or a short fetch), and the card says which
+  const I = facts.karma_chart?.ichimoku;
+  const i4 = I?.h4?.usable ? I.h4 : I?.h1?.usable ? I.h1 : I?.m15?.usable ? I.m15 : I?.h4;
   const health = facts.chart_health as ReturnType<typeof chartHealth>;
   const pl0 = i4 ? plan(px, i4, (facts.karma_chart?.support ?? []).map((l: H) => l.price), (facts.karma_chart?.resistance ?? []).map((l: H) => l.price)) : null;
   // a staircase chart gets no plan, whatever the trend signals say (ATFS, 18 Oct)

@@ -111,6 +111,30 @@ export const kline = (mint: string, resolution: string, from: number, to: number
     return j.list ?? [];
   });
 
+/** Pedro, 20 Oct: "can't you use GMGN for Ichimoku history?" GMGN's candles start at the launch (the bonding curve
+ *  included), where GeckoTerminal's start at the pool: WEFT had 10 4h bars on Gecko, 19 on GMGN; 74 1h bars vs too few.
+ *  Pages back 100 bars at a time (GMGN keeps the latest 100 of a window) up to `want` bars, gaps forward-filled, as the
+ *  {t (s), o, h, l, c, v} bars Ichimoku reads. */
+export async function gmgnBars(mint: string, resolution: "15m" | "1h" | "4h", want = 240, chainId = "sol") {
+  const step = { "15m": 900, "1h": 3600, "4h": 4 * 3600 }[resolution];
+  const now = Math.floor(Date.now() / 1000), byT = new Map<number, Candle>();
+  for (let to = now, i = 0; i < Math.ceil(want / 100) + 1 && byT.size < want; i++) {
+    const page = await kline(mint, resolution, to - step * 100, to, chainId).catch(() => [] as Candle[]);
+    const fresh = page.filter((c) => !byT.has(Math.floor(c.time / 1000)));
+    for (const c of page) byT.set(Math.floor(c.time / 1000), c);
+    if (!fresh.length) break; // past the launch
+    to = Math.min(...page.map((c) => Math.floor(c.time / 1000))) - 1;
+  }
+  const raw = [...byT.entries()].sort((a, b) => a[0] - b[0]).map(([t, c]) => ({ t, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume }));
+  const out: typeof raw = [];
+  for (const b of raw) {
+    // an hour with no trade has no candle: carry the close flat so the windows count time, not trades
+    for (let prev = out[out.length - 1]; prev && b.t - prev.t > step; prev = out[out.length - 1]) out.push({ t: prev.t + step, o: prev.c, h: prev.c, l: prev.c, c: prev.c, v: 0 });
+    out.push(b);
+  }
+  return out.slice(-want);
+}
+
 /** GMGN trending (95 fields per token: price changes 1m/5m/1h, volume, liquidity, mcap, holders, top-10 share,
  *  renounce flags, smart-money / KOL / sniper / bundler / bot counts, rug ratio, hot level, socials). Degen scanner. */
 export type Trending = Record<string, string | number | boolean | null> & { address: string; symbol: string; price: number };

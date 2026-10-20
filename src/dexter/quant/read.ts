@@ -1324,11 +1324,15 @@ export function topCallers(n = 10): Caller[] {
   }
   return out.sort((a, b) => b.karma_low - a.karma_low || b.karma - a.karma).slice(0, n);
 }
-type Callout = { coinMint: string; marketCap: number; createdAt: number; multiple: number; maxMultiplier: number; thesis?: string };
-async function calloutsOf(wallet: string): Promise<Callout[]> {
-  await sleep(2000); // pump.fun's Cloudflare bans past ~1,000 requests an hour
-  const r = await fetch(`https://frontend-api-v3.pump.fun/callout/list/${wallet}?limit=20&offset=0&sortBy=TIMESTAMP&sortOrder=DESC`, { headers: PUMP_HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
-  if (!r?.ok) return [];
+export type Callout = { coinMint: string; marketCap: number; createdAt: number; multiple: number; maxMultiplier: number; thesis?: string };
+export async function calloutsOf(wallet: string): Promise<Callout[]> {
+  // 20 Oct: a refusal read as "0 calls" once (Karma's daily hunt shares the IP): retry, and say so when it never answers
+  let r: Response | null = null;
+  for (let i = 0; i < 4 && !r?.ok; i++) {
+    await sleep(i ? 30_000 * i : 2000); // pump.fun's Cloudflare bans past ~1,000 requests an hour
+    r = await fetch(`https://frontend-api-v3.pump.fun/callout/list/${wallet}?limit=20&offset=0&sortBy=TIMESTAMP&sortOrder=DESC`, { headers: PUMP_HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  }
+  if (!r?.ok) { console.warn(`pump.fun callouts for ${wallet}: ${r?.status ?? "no answer"} after 4 tries`); return []; }
   return (((await r.json().catch(() => ({}))) as { callouts?: Callout[] }).callouts ?? []);
 }
 async function callers(n = 10, hours = 72) {
@@ -1388,7 +1392,7 @@ async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
   // one heavy run at a time (lock.ts): a second sweep / rank / thesis waits instead of doubling GeckoTerminal's load
-  if (["sweep", "rank", "thesis", "ichi-backtest", "combo"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
+  if (["sweep", "rank", "thesis", "callsweep", "ichi-backtest", "combo"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
@@ -1406,10 +1410,11 @@ async function main() {
   else if (cmd === "training") { const { buildTraining } = await import("./training"); return buildTraining(); }
   else if (cmd === "call" && arg) { const [, , , , action, grade = "weak", ...note] = process.argv; await logCall(arg, action, grade, "claude", note.join(" ")); return; }
   else if (cmd === "thesis") { const T = await import("./thesisfile"); await (arg === "gaps" ? T.thesisGaps(process.argv[4]) : T.thesisFile(arg, process.argv[4])); process.exit(0); } // Karma's cache timers keep the loop alive: a finished run must not block the next (18 Oct)
-  else if (cmd === "ichi-backtest") { const B = await import("./ichiback"); await B.ichiBacktest(arg === "1h" ? "1h" : "4h"); process.exit(0); }
+  else if (cmd === "ichi-backtest") { const B = await import("./ichiback"); await B.ichiBacktest(arg === "1h" || arg === "15m" ? arg : "4h"); process.exit(0); }
   else if (cmd === "combo") { const C = await import("./combo"); await C.combo(Number(arg) || undefined); process.exit(0); }
   else if (cmd === "calib") { const C = await import("./calib"); await C.calib(); process.exit(0); }
   else if (cmd === "precall") { const P = await import("./precall"); if (arg === "wide") { const Wd = await import("./precall-wide"); if (process.argv[4] === "report") Wd.precallWideReport(); else await Wd.precallWide(Number(process.argv[4]) || Infinity); process.exit(0); } if (arg === "report") P.precallReport(process.argv[4]); else await P.precall(Number(arg) || 50); process.exit(0); }
+  else if (cmd === "callsweep") { const C = await import("./callsweep"); await C.callSweep(Number(arg) || 20, Number(process.argv[4]) || 72); process.exit(0); }
   else if (cmd === "winners") { const W = await import("./winners"); await W.winners(); process.exit(0); }
   else if (cmd === "monitor") { const W = await import("./winners"); await W.monitor(); process.exit(0); }
   else if (cmd === "grok-in") { const R = await import("./rank"); return await R.grokIn(arg, process.argv[4]); }
