@@ -159,6 +159,14 @@ export const SCORING = {
     // Linked wallets (one funder, bundled) must hold at least this % of supply together to call a coin COORDINATED;
     // below it they're a caution flag. Was any size, which made nearly every coin "coordinated" (2026-10-15).
     coordinatedMinPct: 5,
+    // A dev with this many launches is a launch factory, a bot shipping coins, not a builder: graduating a few doesn't
+    // clear it (Kimchi's dev, 21 Oct 2026: 3 of 333+ migrated, under 1% vs a typical dev's ~1 in 13). Launchpads
+    // that migrate nearly everything are excluded (isPlatformDeployer).
+    devFactoryLaunches: 50,
+    // One holder (not a pool, the curve, the dev or a documented project wallet) on this % of supply can sell into every
+    // buyer alone: COORDINATED whatever its label. Kimchi (21 Oct 2026): a 9-hour-old wallet on 75.3%, and the top-10
+    // line only ever said "caution". 6 of 514 recent scans have a holder over 20%, 2 over 50%.
+    whalePct: 50,
     // The live exchange gate (sources/wallet-history.ts funderGate): an exchange must spray farm-scale
     // AND hold at least this much. Binance's hot wallet ~1.23M SOL; the $Brim insider purse ~4.7k SOL
     // while spraying 47 wallets. Fan-out without this balance is a faucet, not an exchange.
@@ -338,19 +346,46 @@ export const TRUST_TRADER = {
  * Graduation is displayed, never scored. Set by `npm run dev-calibrate`.
  */
 export const DEV_PRIORS = {
-  // Measured 2026-10-13 (`npm run dev-calibrate` + `dev-calibrate-bundles`, seed/dev_sample.json). Dump axis:
-  // 93 devs with ≥3 held settled launches, 10,886 launches, 1,176 dumps. Bundle axis: 127 devs, their 3 latest
-  // settled launches each, 364 checked, 16 bundled: rare, and concentrated in a few devs (hence tau ≫ p).
-  // Changing `version` re-scores every stored dev report.
-  version: "dev-v1-2026-10-13",
-  sample: { devs: 93, launches: 10886, as_of: "2026-10-13" },
-  // Dump reliability measured 2026-10-15 on dev_sample.json: split-half Spearman-Brown 0.95 (63 devs with ≥12 launches),
-  // inflated by a few bot-like devs with near-constant rates. The honest number is the held-out one: devs in the
-  // lowest third of early dump rate dump on 1.3% of later launches, the highest third on 22.7%. Not a score input.
-  dump: { p: 0.108, tau: 0.134, reliability: 0.95 },
+  // v2, 2026-10-22. v1 counted a dump over every launch the dev held a bag in, and almost all of those never drew a
+  // buyer: there was nobody to sell into, so a dev with 1,295 dead launches read 0 of 250 "sold into" and graded S.
+  // Across the 1,322 stored dev reports, v1's S devs had a 0.5% graduation rate and a median launch ATH of $3.3k (the
+  // launch price), its F devs 46% and $15k: the letter ran backwards against what buyers got. Dumps happen where buyers
+  // are: 34 in 5,446 held launches that stayed under $8k ATH, 558 in 1,243 that passed $10k.
+  // Both axes below are measured on the stored reports' latest 12 launches (looked-up devs, so skewed to devs people
+  // check), method of moments across devs. Changing `version` re-scores every stored dev report.
+  version: "dev-v4-2026-10-22",
+  sample: { devs: 1322, launches: 7625, as_of: "2026-10-22" },
+  /** A settled launch DREW BUYERS when its all-time high reached this (USD): about 3× pump.fun's launch price… */
+  drewBuyersAth: 10_000,
+  /**
+   * …or when the dev sold out (≥80%) at this profit or more (USD): the money came from buyers. dev-v4: DxwD sold 100%
+   * of launch after launch at $550-1,000 profit on coins peaking at $7-10k, under the ATH bar, and graded S on 1 of 44.
+   * 571 of the 1,326 profitable sell-outs in the stored launches peaked under $10k (median dev profit $205).
+   */
+  drewBuyersDevProfit: 100,
+  // Dump axis, over held launches that drew buyers (dev-v4: a profitable sell-out on a coin now 80% off its high or back
+  // under drewBuyersAth): 332 devs with ≥2, 1,632 launches, 1,339 dumps. Of 113 devs with ≥5, the median did it every time.
+  dump: { p: 0.82, tau: 0.212, reliability: 0 },
+  /** Shrunk dump rate at each letter's floor. Absolute: the norm is ~82%, so multiples of it can't reach D or F. */
+  dumpAnchors: { S: 0.2, A: 0.4, B: 0.6, C: 0.8, D: 0.93 },
   // Bundles stay unmeasured: 509 launches checked, almost no dev has 3+, so no split-half is possible yet.
   bundle: { p: 0.044, tau: 0.153, reliability: 0 },
-  /** Displayed only: pump.fun's `complete` flag, across 11,784 settled launches from the sample. */
+  // Ship axis: settled launches that drew buyers (dev-v4 definition). 945 devs with ≥3, 8,616 launches, 1,845 drew buyers.
+  ship: { p: 0.214, tau: 0.262, reliability: 0 },
+  /**
+   * Who isn't graded as a dev, and why (dev-v3, 2026-10-22). A grade is one person's record, read off enough launches
+   * that had buyers to sell into:
+   *   launchpad: ≥20 launches and ≥85% migrated (the card's isPlatformDeployer).
+   *   factory:   ≥20 settled launches, shrunk drew-buyers rate under 0.25× the norm: their coins die unbought.
+   *   service:   ≥1,000 launches: a deploy service or a bot. 99 of 1,359 stored devs, and all 3 v2 S devs and 12 of
+   *              its 17 A devs (7qS9: 3,697 launches, rarely buys its own; 9RrK: 5,037, buys and sells 100% each time).
+   *   too few:   under 5 held launches that drew buyers: not enough to judge. 310 of 1,359 stored devs clear it.
+   */
+  minJudged: 5,
+  serviceLaunches: 1000,
+  launchpad: { minLaunches: 20, migrated: 0.85 },
+  factory: { minSettled: 20, belowNorm: 0.25 },
+  /** Displayed only: pump.fun's `complete` flag, across 11,784 settled launches from the v1 sample. */
   graduation: { p: 0.075 },
   weights: { dumpExp: 2, bundleExp: 1.5 },
   /** A launch counts once it's this old: outcomes are still moving before that. */

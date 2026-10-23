@@ -38,18 +38,28 @@ export interface PumpCoin {
 
 /** A pump.fun mint's core facts. Immutable-ish, short-cached (mcap/complete drift). Null off pump.fun or on error. */
 export async function pumpFunCoin(mint: string, cache: KV): Promise<PumpCoin | null> {
-  if (!mint.endsWith("pump")) return null;
+  // Any Solana mint, not only the "…pump" vanity ones: pump.fun also launches plain mints ($b, Cr8kuN…, 21 Oct: a
+  // TTWO-quoted PumpSwap pool, so the SOL-only DEX read saw no pool and the scan refused a live coin).
+  if (mint.startsWith("0x")) return null;
   const key = `pump_coin:${mint}`;
-  const hit = await cache.get<PumpCoin>(key);
-  if (hit) return hit;
+  const hit = await cache.get<PumpCoin | null>(key);
+  if (hit !== undefined && (hit !== null || !mint.endsWith("pump"))) return hit;
   try {
     const res = await pumpFrontFetch(`https://frontend-api-v3.pump.fun/coins-v2/${mint}`, 8000);
+    // Not a pump.fun coin: remembered a day, so plain mints don't pay a pump.fun round trip on every scan.
+    if (res?.status === 404 && !mint.endsWith("pump")) await cache.set(key, null, 86400);
     if (!res?.ok) return null; // transient — don't cache the miss
     const c = (await res.json()) as {
       creator?: string; created_timestamp?: number; complete?: boolean; usd_market_cap?: number;
       pool_address?: string; bonding_curve?: string; quote_mint?: string; canonical_pool_liquidity_usd?: number;
-      ath_market_cap?: number; total_supply?: number; base_decimals?: number;
+      ath_market_cap?: number; total_supply?: number; base_decimals?: number; program?: string;
     };
+    // pump.fun keeps a record for coins it never launched too (BONK: program "non_launchpad", its "bonding_curve" a
+    // Raydium pool): a plain mint counts only when pump.fun launched it.
+    if (!mint.endsWith("pump") && c.program !== "pump") {
+      await cache.set(key, null, 86400);
+      return null;
+    }
     const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
     const coin: PumpCoin = {
       creator: c.creator ?? null,
@@ -95,7 +105,8 @@ const WICK_MAX: Record<PumpInterval, number> = { "1m": 3, "5m": 3, "15m": 3, "1h
  * candles from launch: 1m reaches ~16h, 5m ~3.5 days, 1h ~41 days. `t` in unix seconds. Empty on error.
  */
 export async function pumpFunCandles(mint: string, createdMs: number, interval: PumpInterval, cache: KV): Promise<PumpCandle[]> {
-  if (!mint.endsWith("pump") && !mint.startsWith("0x")) return [];
+  // A plain mint has candles only if pump.fun launched it (pumpFunCoin's record, a miss cached a day).
+  if (!mint.endsWith("pump") && !mint.startsWith("0x") && !(await pumpFunCoin(mint, cache).catch(() => null))) return [];
   const key = `pump_candles:${mint}:${interval}`;
   const hit = await cache.get<PumpCandle[]>(key);
   if (hit) return hit;
@@ -121,9 +132,12 @@ export async function pumpFunCandles(mint: string, createdMs: number, interval: 
   }
 }
 
-/** The coin's whole holder count from pump.fun (what its page shows). Null off pump.fun or on error. */
-export async function pumpFunHolderCount(mint: string): Promise<number | null> {
-  if (!mint.endsWith("pump")) return null;
+/**
+ * The coin's whole holder count from pump.fun (what its page shows). Null off pump.fun or on error. `launched`: the
+ * caller already knows pump.fun launched it (a plain mint with a pumpFunCoin record); a "…pump" mint always is.
+ */
+export async function pumpFunHolderCount(mint: string, launched = mint.endsWith("pump")): Promise<number | null> {
+  if (!launched) return null;
   const res = await pumpFrontFetch(`https://frontend-api-v3.pump.fun/token-holders/${mint}/count`, 6000).catch(() => null);
   if (!res?.ok) return null;
   const j = (await res.json().catch(() => null)) as { holderCount?: number } | null;
@@ -227,10 +241,12 @@ export interface PumpDevStats {
   launches: number;
   /** True when the count hit our fetch cap — the real number is at least this. */
   capped: boolean;
-  /** How many graduated the bonding curve (pump's `complete`). */
+  /** How many graduated the bonding curve (pump's `complete`), among the `read` coins. */
   graduated: number;
-  /** How many still carry a non-trivial market cap right now. */
+  /** How many still carry a non-trivial market cap right now, among the `read` coins. */
   alive: number;
+  /** Coins actually read: the base of `graduated` and `alive` (pump.fun serves a sample of a big dev's launches). */
+  read: number;
 }
 
 /**
@@ -293,6 +309,7 @@ export async function pumpFunDevStats(dev: string, cache: KV, aliveMcapUsd = 500
       capped: got.total > coins.length,
       graduated: coins.filter((c) => c.complete).length,
       alive: coins.filter((c) => (c.usd_market_cap ?? 0) >= aliveMcapUsd).length,
+      read: coins.length,
     };
     await cache.set(key, stats, 3600);
     return stats;
@@ -364,4 +381,29 @@ export async function pumpFunCoinRecord(mint: string, cache: KV): Promise<{ name
   const rec = c && (c.mint || c.name) ? { name: str(c.name), symbol: str(c.symbol), image: str(c.image_uri) } : null;
   await cache.set(key, rec, rec ? 3600 : 300);
   return rec;
+}
+
+/** pump.fun's boards: what its own site lists. `new` is about the last 5 minutes of launches; none page past 150. */
+export type PumpBoard = "new" | "graduating" | "graduated" | "movers";
+const SOLANA_CHAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+
+/**
+ * A board's Solana coins. Replaces `/coins?sort=…` (behind a Cloudflare challenge since ~Oct 2026) and `/coins/latest`
+ * (removed). The boards mix chains, so the chain filter matters.
+ */
+export async function pumpFunBoard(
+  board: PumpBoard,
+  fetcher: (url: string) => Promise<Response | null> = (u) => pumpFrontFetch(u, 10_000),
+): Promise<Array<{ mint: string; symbol: string | null; creator: string | null; usd_market_cap: number; complete: boolean; created_timestamp: number }>> {
+  const res = await fetcher(`https://frontend-api-v3.pump.fun/coins/boards/${board}?limit=150&offset=0&chains=${SOLANA_CHAIN}`).catch(() => null);
+  if (!res?.ok) return [];
+  const j = (await res.json().catch(() => null)) as { coins?: Array<Record<string, unknown>> } | null;
+  return (j?.coins ?? []).map((c) => ({
+    mint: String(c.mint),
+    symbol: (c.symbol as string) ?? null,
+    creator: (c.creator as string) ?? null,
+    usd_market_cap: Number(c.usd_market_cap ?? 0),
+    complete: !!c.complete,
+    created_timestamp: Number(c.created_timestamp ?? 0),
+  }));
 }

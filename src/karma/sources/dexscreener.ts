@@ -2,7 +2,7 @@ import type { KV } from "../cache";
 import { WSOL_MINT } from "../constants";
 import { RateLimiter, fetchJson } from "../http";
 import type { PoolRef, TokenMeta } from "../types";
-import { pumpFunCurveAddress } from "./pumpfun";
+import { pumpFunCoin, pumpFunCurveAddress } from "./pumpfun";
 
 // Dexscreener allows 300 requests/min
 const limiter = new RateLimiter(250);
@@ -36,7 +36,9 @@ export async function getTokenMeta(mint: string, cache: KV): Promise<TokenMeta> 
   const pairs = await fetchJson<DexPair[]>(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`, {}, { limiter });
   const meta = metaFromPairs(mint, pairs ?? []);
   // Graduated pump.fun tokens drop their bonding curve from Dexscreener, but that's where early buys happened
-  if (mint.endsWith("pump") && !meta.pools.some((p) => p.dexId === "pumpfun"))
+  // A plain mint pump.fun launched ($b, Cr8kuN…) had its curve too, so it gets the same pool.
+  const launched = mint.endsWith("pump") || (!mint.startsWith("0x") && !!(await pumpFunCoin(mint, cache).catch(() => null)));
+  if (launched && !meta.pools.some((p) => p.dexId === "pumpfun"))
     meta.pools.push({ address: await pumpFunCurveAddress(mint), dexId: "pumpfun", createdAt: null, liquidityUsd: 0 });
 
   await cache.set(key, meta, META_TTL);

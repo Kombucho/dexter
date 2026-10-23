@@ -1,5 +1,5 @@
 import { shortWallet } from "../grade-ui";
-import { hadTwoXShot, isBadForFollower, isCallerLoss, isDumped, isQuiet, isRugged, isTraderRecord, scoredTrust } from "../engine/rules";
+import { hadTwoXShot, isBadForFollower, launchBase, launchPattern, isCallerLoss, isDumped, isQuiet, isRugged, isTraderRecord, scoredTrust } from "../engine/rules";
 import { DEV_PRIORS, TRUST_PRIORS, TRUST_TRADER, TRUST_V5 } from "../scoring.config";
 import type { Grade } from "../types";
 import type { TokenReceipt, Trust } from "../data";
@@ -104,6 +104,8 @@ export const CALLER_TIER: Record<Grade, string> = {
 export const DEV_TIERS = {
   platform: "PLATFORM",
   repeat: "REPEAT LAUNCHES",
+  factory: "LAUNCH FACTORY",
+  service: "LAUNCH SERVICE",
   first: "FIRST LAUNCH",
   ships: "SHIPS",
   mixed: "MIXED SHIPPER",
@@ -200,6 +202,8 @@ export function aboutShare(p: number): string {
 
 export function aboutOneIn(p: number): string {
   if (!Number.isFinite(p) || p <= 0) return "uncommon";
+  // Above half, "1 in N" stops reading: 82% is "about 4 in 5", not "about 1 in 2".
+  if (p > 0.55) return `about ${Math.round(p * 5)} in 5`;
   return `about 1 in ${Math.max(2, Math.round(1 / p))}`;
 }
 
@@ -491,13 +495,20 @@ export function missingWithoutPending(card: CardView, tokens: TokenReceipt[]): s
  * 70 launches / 69 migrated is the shape. A short perfect record is not: twenty launches is the floor.
  * The rate is not a personal shipping grade.
  */
-export function isPlatformDeployer(launches: number, migrated: number): boolean {
+export function isPlatformDeployer(launches: number, migrated: number, base: number | null = launches): boolean {
   if (launches < 20) return false;
-  return migrated / launches >= 0.85;
+  return migrated / (base ?? launches) >= 0.85;
 }
 
-export function migratedLead(migrated: number, launches: number, capped = false): string {
-  return `${migrated} of ${launches}${capped ? "+" : ""} migrated`;
+/** "5 of 8", "23 of 100 checked" (a sample of a big dev's launches, rules.launchBase), or "at least 23 of 624". */
+export function migratedCount(migrated: number, launches: number, capped = false, read?: number | null): string {
+  const base = launchBase(launches, capped, read);
+  if (base === launches) return `${migrated} of ${launches}`;
+  return base ? `${migrated} of ${base} checked` : `at least ${migrated} of ${launches}`;
+}
+
+export function migratedLead(migrated: number, launches: number, capped = false, read?: number | null): string {
+  return `${migratedCount(migrated, launches, capped, read)} migrated`;
 }
 
 export interface DevBundleCell {
@@ -511,6 +522,8 @@ export interface DevCardInput {
   wallet: string;
   launches: number | null;
   capped: boolean;
+  /** Launches actually read: the base of graduated and alive (rules.launchBase). Absent on older records. */
+  read?: number | null;
   graduated: number | null;
   alive: number | null;
   /** This coin only. Null on a wallet page. */
@@ -525,8 +538,14 @@ export interface DevCardInput {
     floored?: boolean;
     dump_vs_market: number;
   } | null;
+  /** Why the dev has no letter (launchpad, factory, service, too few), from devStanding. */
+  standing?: { kind: string; label: string; text: string } | null;
   dumps?: number | null;
+  /** Held launches that drew buyers (the "sold into" base). On v1 reports, every held launch. */
   bought?: number | null;
+  /** Settled launches, and those whose ATH reached DEV_PRIORS.drewBuyersAth. */
+  settled?: number | null;
+  drew?: number | null;
   history: DevBundleCell[];
   historyNote: string;
 }
@@ -545,13 +564,17 @@ const DEV_TONE_WORD: Record<string, string> = {
   unknown: "not scanned",
 };
 
-function launchSentence(migrated: number, launches: number, capped: boolean): string {
+function launchSentence(migrated: number, launches: number, capped: boolean, read?: number | null): string {
   if (launches === 1 && !capped) {
     return migrated === 1
       ? "Launched 1 coin, and it reached a public market."
       : "Launched 1 coin. It has not reached a public market.";
   }
-  return `${migrated} of ${launches}${capped ? "+" : ""} launches reached a public market.`;
+  const base = launchBase(launches, capped, read);
+  if (base === launches) return `${migrated} of ${launches} launches reached a public market.`;
+  return base
+    ? `${launches} launches. Of the ${base} Karma could check, ${migrated} reached a public market.`
+    : `${launches} launches. At least ${migrated} reached a public market.`;
 }
 
 /**
@@ -567,9 +590,15 @@ function launchSentence(migrated: number, launches: number, capped: boolean): st
 export function devCard(input: DevCardInput): CardView {
   const launches = input.launches;
   const migrated = input.graduated ?? 0;
-  const platform = launches != null && launches > 0 && isPlatformDeployer(launches, migrated);
-  const serial = launches != null && launches >= 3 && migrated === 0 && !platform;
-  const rate = launches ? migrated / launches : 0;
+  const base = launches != null && launches > 0 ? launchBase(launches, input.capped, input.read) : null;
+  const platform = launches != null && launches > 0 && isPlatformDeployer(launches, migrated, base);
+  // The grade's standing (dev-karma devStanding) names a factory or a service when the report has one; the launch-count
+  // pattern is the fallback for older reports. It called any 50+ launch dev a factory, an F dev who sold into 36 of 44 included.
+  const graded = input.standing !== undefined || !!input.trust;
+  const counted = launchPattern({ launches, graduated: migrated, launches_capped: input.capped, launches_read: input.read });
+  const pattern = !graded ? counted : input.standing?.kind === "factory" ? "factory" : counted ? "serial" : null;
+  const serial = pattern !== null && !platform;
+  const rate = launches ? migrated / (base ?? launches) : 0;
 
   const cells: CardCell[] = input.history.map((row) => ({
     tone: bundleTone(row.pct_bundled),
@@ -582,7 +611,7 @@ export function devCard(input: DevCardInput): CardView {
   if (launches != null && launches > 0) {
     bars.push({
       label: "Reached a public market?",
-      countLabel: migratedLead(migrated, launches, input.capped),
+      countLabel: migratedLead(migrated, launches, input.capped, input.read),
       fill: clamp01(rate),
       tick: DEV_PRIORS.graduation.p,
       tickLabel: `most devs: ${aboutOneIn(DEV_PRIORS.graduation.p)}`,
@@ -591,10 +620,19 @@ export function devCard(input: DevCardInput): CardView {
   if (input.alive != null && launches) {
     bars.push({
       label: "Still trading?",
-      countLabel: `${input.alive} of ${launches}${input.capped ? "+" : ""}`,
-      fill: clamp01(input.alive / launches),
+      countLabel: migratedCount(input.alive, launches, input.capped, input.read),
+      fill: clamp01(input.alive / (base ?? launches)),
       tick: null,
       tickLabel: "",
+    });
+  }
+  if (input.drew != null && input.settled) {
+    bars.push({
+      label: "Did anyone buy?",
+      countLabel: `${input.drew} of ${input.settled} drew buyers`,
+      fill: clamp01(input.drew / input.settled),
+      tick: DEV_PRIORS.ship.p,
+      tickLabel: `most devs: ${aboutOneIn(DEV_PRIORS.ship.p)}`,
     });
   }
   if (input.dumps != null && input.bought != null && input.bought > 0 && input.trust) {
@@ -621,6 +659,8 @@ export function devCard(input: DevCardInput): CardView {
     lines.push("This wallet migrates almost everything it deploys. That fits a launchpad, so this is not one person's shipping record.");
   } else if (input.trust?.floored) {
     lines.push("The letter is capped: they sold into buyers more often than most devs.");
+  } else if (input.standing && input.standing.kind !== "launchpad") {
+    lines.push(input.standing.text);
   }
   if (cells.length && input.historyNote) lines.push(input.historyNote);
 
@@ -630,7 +670,7 @@ export function devCard(input: DevCardInput): CardView {
       : platform
         ? DEV_TIERS.platform
         : serial
-          ? DEV_TIERS.repeat
+          ? pattern === "factory" ? DEV_TIERS.factory : input.standing?.kind === "service" ? DEV_TIERS.service : DEV_TIERS.repeat
           : launches <= 1
             ? DEV_TIERS.first
             : rate >= 0.5
@@ -642,11 +682,11 @@ export function devCard(input: DevCardInput): CardView {
       ? input.holdsPct != null
         ? `${input.holdsPct.toFixed(1)}%`
         : "—"
-      : `${migrated} of ${launches}${input.capped ? "+" : ""}`;
+      : migratedCount(migrated, launches, input.capped, input.read);
   const accent: CardAccent = !platform && !serial && rate >= 0.5 ? "good" : "warn";
   const score =
     launches != null && launches > 0
-      ? launchSentence(migrated, launches, input.capped)
+      ? launchSentence(migrated, launches, input.capped, input.read)
       : input.holdsPct != null
         ? `They hold ${input.holdsPct.toFixed(1)}% of this coin.`
         : "";

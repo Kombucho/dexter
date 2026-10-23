@@ -1,5 +1,7 @@
 import type { KV } from "../cache";
 import { RateLimiter } from "../http";
+import { fetchSolPrice } from "../callouts";
+import { onchainTrades } from "../sources/onchain-trades";
 
 /**
  * Live behaviour read for wallets with NO public callouts — the answer to "most pastes
@@ -8,7 +10,7 @@ import { RateLimiter } from "../http";
  * name: a behavioural fingerprint, never a Karma grade. The card labels it as such.
  *
  * Lifted from scripts/trade-fingerprint.ts (same thresholds — retune there first, then
- * mirror): one keyless pump.fun request per wallet returns the last 200 trades, and hold
+ * mirror): the wallet's last ~200 trades, read from the chain (sources/onchain-trades.ts), and hold
  * time is the discriminator between a human position trader and a bot. On top of that,
  * a sniper sample: for a handful of the wallet's mints, was their first buy within a
  * minute of the coin's creation? Buying at t=0 repeatedly is coordination, not luck.
@@ -55,8 +57,6 @@ async function pumpFetch(url: string): Promise<Response | null> {
   }
   return null;
 }
-
-interface Trade { isBuy: boolean; timestamp: string; mint: string; amountUsd: number; baseAmount?: number }
 
 /**
  * Trading styles. "bag-whale" keeps its key (stored reads and the boards use it) and shows as DIAMOND HANDS.
@@ -127,16 +127,15 @@ function verdictFor(k: BehaviorClass, f: { trades_per_day: number; median_hold_m
     case "bag-whale": return `Diamond hands: buys and basically never sells (${Math.round(f.sell_ratio * 100)}% of trades). Either conviction or a bagholder who hasn't capitulated. No exit to read yet.`;
     case "patient-trader": return `Human pace: ${hold}, and they actually take profit. The style is copyable. Whether it pays is not something we measured.`;
     case "mixed": return `No clean pattern. ${hold}, ${Math.round(f.trades_per_day)} trades a day. Read the raw trades before you trust anything.`;
-    case "no-data": return "No pump.fun trades on record. Cold wallet, or it trades somewhere we can't see.";
+    case "no-data": return "No trades on record. Cold wallet, or it trades through multi-hop routes we don't read.";
   }
 }
 
 /** ≤ 1 + sniperSampleMints keyless requests per uncached wallet. Cache upstream, always. */
 export async function fingerprintWallet(wallet: string, cache: KV, now: number): Promise<BehaviorRead> {
-  const res = await pumpFetch(`https://frontend-api-v3.pump.fun/user-trades/${wallet}?limit=${TH.page}`);
-  if (!res || !res.ok) throw new Error(`pump.fun user-trades unavailable (${res?.status ?? "network"})`);
-  const j = (await res.json()) as { trades?: Trade[] } | Trade[];
-  const trades = (Array.isArray(j) ? j : j.trades ?? []).filter((t) => t.timestamp && t.mint);
+  // The last ~200 trades from the chain (pump.fun's user-trades feed went behind a Cloudflare challenge on 22 Oct 2026).
+  // A cold busy wallet gets 25 s of walking; the log keeps it, so the next read (an hour on) starts further along.
+  const { trades } = await onchainTrades(wallet, 0, cache, { deadline: Date.now() + 25_000, solUsd: await fetchSolPrice(), maxTrades: TH.page });
 
   const ts = trades.map((t) => new Date(t.timestamp).getTime() / 1000).filter((x) => Number.isFinite(x));
   const windowHours = ts.length >= 2 ? (Math.max(...ts) - Math.min(...ts)) / 3600 : 0;

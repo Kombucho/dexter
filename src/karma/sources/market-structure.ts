@@ -820,12 +820,16 @@ function signalsOf(ms: Omit<MarketStructure, "signals" | "severity" | "calls">):
       out.push({ severity: "caution", text: `24h volume is ${Math.round(volume.turnover_h24)}× the liquidity — far past organic turnover` });
   }
 
+  // Either alone is a caution; together they are one story, a manufactured book and the volume churned through a
+  // pool too small to carry it (UHI, 20 Oct 2026: spread 0.29 and 82× through a $74k pool read "nothing screams").
+  const washed = !!volume?.wash_pools.length;
+  const also = washed ? ", and its volume churns through a pool that can't carry it" : "";
   if (even && even.cv !== null && even.cv < T.evenCvAmber)
-    out.push({ severity: even.cv < T.evenCvRed ? "danger" : "caution", text: `the top ${even.n} holders' bags are near-identical in size (spread ${even.cv.toFixed(2)}) — a manufactured book, not a power-law crowd` });
+    out.push({ severity: even.cv < T.evenCvRed || washed ? "danger" : "caution", text: `the top ${even.n} holders' bags are near-identical in size (spread ${even.cv.toFixed(2)}) — a manufactured book, not a power-law crowd${also}` });
   else if (even && even.group_size > 0 && even.group_band)
     out.push({
-      severity: even.group_size >= EVEN_DANGER_GROUP ? "danger" : "caution",
-      text: `${even.group_size} of the top ${even.n} holders hold the same bag to within ${Math.round((even.group_band - 1) * 100)}% (${even.group_pct.toFixed(1)}% of supply together) — real crowds don't buy in identical sizes`,
+      severity: even.group_size >= EVEN_DANGER_GROUP || washed ? "danger" : "caution",
+      text: `${even.group_size} of the top ${even.n} holders hold the same bag to within ${Math.round((even.group_band - 1) * 100)}% (${even.group_pct.toFixed(1)}% of supply together) — real crowds don't buy in identical sizes${also}`,
     });
   return out;
 }

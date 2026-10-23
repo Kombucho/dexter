@@ -1,5 +1,6 @@
 import type { KV } from "../cache";
 import type { RpcTransaction, SolanaRpc } from "./solana";
+import { JITO_TIP_ACCOUNTS, TIP_SERVICES } from "./terminals";
 
 /**
  * The shared reads a coin scan makes about a wallet, fetched ONCE per wallet no matter how many lenses
@@ -67,7 +68,20 @@ export interface TxBalances {
   pre: number[];
   post: number[];
   t: number | null;
+  /** Only SOL-moving programs at the top level (System, Compute Budget, Stake, Memo): a transfer, not a trade, a
+   *  launch or a lock. Absent on old cache entries. */
+  plain?: boolean;
 }
+
+// Stake is here on purpose: farms route seed SOL through a throwaway stake account (Initialize, then Withdraw to the
+// target) so no System transfer links purse and wallet. PUMPCAT's deployer paid 25 wallets that way in 13 txns.
+const PLAIN_PROGRAMS = new Set([
+  "11111111111111111111111111111111",
+  "ComputeBudget111111111111111111111111111111",
+  "Stake11111111111111111111111111111111111111",
+  "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+  "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+]);
 
 export function txBalances(rpc: SolanaRpc, sig: string, cache: KV): Promise<TxBalances | null> {
   return once(cache, `txbal:${sig}`, undefined, async () => {
@@ -76,19 +90,27 @@ export function txBalances(rpc: SolanaRpc, sig: string, cache: KV): Promise<TxBa
       const tx = await rpc
         .call<RpcTransaction | null>("getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "finalized" }])
         .catch(() => null);
-      if (tx?.meta)
+      if (tx?.meta) {
+        const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === "string" ? k : k.pubkey));
+        const ixs = tx.transaction.message.instructions;
         return {
-          keys: tx.transaction.message.accountKeys.map((k) => (typeof k === "string" ? k : k.pubkey)),
+          keys,
           pre: tx.meta.preBalances,
           post: tx.meta.postBalances,
           t: tx.blockTime,
+          plain: ixs ? ixs.every((ix) => PLAIN_PROGRAMS.has(keys[ix.programIdIndex])) : undefined,
         };
+      }
     }
     return null;
   });
 }
 
-/** Program accounts SOL touches in passing — never a funder, never a "wallet it funded". */
+/**
+ * Accounts SOL touches in passing — never a funder, never a "wallet it funded". Tip accounts too: a tip is a plain
+ * System transfer, so a deployer's Jito or Sender tips were read as wallets it seeded (21 Oct 2026: 77 of 726 stored
+ * fan-outs listed one, PUMPCAT's 28-wallet farm held 5; none crossed the 20-wallet bar on its own).
+ */
 export const NON_WALLET_ACCOUNTS = new Set([
   "11111111111111111111111111111111", // System
   "ComputeBudget111111111111111111111111111111",
@@ -96,12 +118,18 @@ export const NON_WALLET_ACCOUNTS = new Set([
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", // SPL Token
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", // Token-2022
   "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", // Associated Token
+  ...JITO_TIP_ACCOUNTS,
+  ...Object.keys(TIP_SERVICES),
 ]);
 
 /** Where SOL went out of `from` in one transaction: distinct recipients and SOL sent. */
 export function outboundOf(tx: TxBalances, from: string): { recipients: string[]; out_sol: number } {
   const fIdx = tx.keys.indexOf(from);
   if (fIdx < 0 || tx.post[fIdx] - tx.pre[fIdx] >= 0) return { recipients: [], out_sol: 0 };
+  // Transfers only, as on the Helius path: a program call pays escrows, fee vaults and fee-share parties,
+  // not wallets anyone funded (EVOLVE, 20 Oct 2026: a launchpad's fee wallet read as "seeded 28+ wallets" off its
+  // Streamflow locks and creator-fee splits; 1 of the 28 held the coin, at 0.001%).
+  if (tx.plain === false) return { recipients: [], out_sol: 0 };
   const recipients: string[] = [];
   for (let i = 0; i < tx.keys.length; i++) {
     if (i === fIdx || NON_WALLET_ACCOUNTS.has(tx.keys[i])) continue;
@@ -123,8 +151,11 @@ export interface Spray {
   window_min: number | null;
 }
 
-export function sprayOf(rpc: SolanaRpc, wallet: string, cache: KV, page: SigPage, sampleTx: number, deep: boolean): Promise<Spray> {
-  return once(cache, `spray:${deep ? "deep" : "recent"}:${wallet}`, 300, async () => {
+/** Extra transactions the plain-RPC path reads when a sample lands between half the farm bar and the bar. */
+const ESCALATE_TX = 200;
+
+export function sprayOf(rpc: SolanaRpc, wallet: string, cache: KV, page: SigPage, sampleTx: number, deep: boolean, farmBar = Infinity): Promise<Spray> {
+  return once(cache, `spray2:${deep ? "deep" : "recent"}:${wallet}`, 300, async () => {
     const recipients = new Set<string>();
     let out = 0;
     let sampled = 0;
@@ -161,6 +192,27 @@ export function sprayOf(rpc: SolanaRpc, wallet: string, cache: KV, page: SigPage
         const o = outboundOf(tx, wallet);
         o.recipients.forEach((r) => recipients.add(r));
         out += o.out_sol;
+      }
+      // 40 strided transactions see a fifth of a 200-transaction purse: TURF's deployer showed 12 of the 28+ wallets it
+      // seeded. A sample already halfway to the bar earns a read of the rest of the page before it is called short.
+      if (recipients.size >= farmBar / 2 && recipients.size < farmBar && page.count > sampled) {
+        const seen = new Set(page.strided);
+        const rest = (await rpc.getSignatures(wallet, undefined, 1000).catch(() => []))
+          .map((x) => x.signature)
+          .filter((x) => !seen.has(x))
+          .slice(0, ESCALATE_TX);
+        for (let i = 0; i < rest.length; i += 20) {
+          const more = await Promise.all(rest.slice(i, i + 20).map((x) => txBalances(rpc, x, cache).catch(() => null)));
+          for (const tx of more) {
+            if (!tx) continue;
+            sampled++;
+            if (tx.t) times.push(tx.t);
+            const o = outboundOf(tx, wallet);
+            o.recipients.forEach((r) => recipients.add(r));
+            out += o.out_sol;
+          }
+          if (recipients.size >= farmBar) break;
+        }
       }
     }
     return {
@@ -201,6 +253,9 @@ export interface FunderGate {
   page: SigPage | null;
 }
 
+/** Reserves past which a wallet that busy is an on-ramp, not a purse (SCORING.coin.exchangeFunderMinBalanceSol). */
+const BUSY_SERVICE_MIN_SOL = 500;
+
 export function funderGate(
   rpc: SolanaRpc,
   funder: string,
@@ -210,19 +265,23 @@ export function funderGate(
    * an exchange or live faucet shows in its newest 100 txns — and the deep read is the slowest call. */
   deep = false,
 ): Promise<FunderGate> {
-  return once(cache, `gate3:${deep ? "deep" : "recent"}:${funder}`, 300, async () => {
+  return once(cache, `gate5:${deep ? "deep" : "recent"}:${funder}`, 300, async () => {
     const [balance, page] = await Promise.all([
       rpc.getBalance(funder).catch(() => null),
       sigPage(rpc, funder, cache).catch(() => null),
     ]);
     // Below the farm floor in lifetime txns it can't have sprayed a farm — skip the transaction read.
-    const spray = page && page.count >= cfg.farmRecipients ? await sprayOf(rpc, funder, cache, page, cfg.fanoutSampleTx, deep).catch(() => null) : null;
+    const spray = page && page.count >= cfg.farmRecipients ? await sprayOf(rpc, funder, cache, page, cfg.fanoutSampleTx, deep, cfg.farmRecipients).catch(() => null) : null;
     const recipients = spray?.recipients.length ?? 0;
     const sprays = recipients >= cfg.farmRecipients;
     const rich = balance !== null && balance >= cfg.exchangeBalanceSol;
     const spanHours = page && page.count >= 1000 && page.newest_t && page.oldest_t ? (page.newest_t - page.oldest_t) / 3600 : null;
     const busy = spanHours !== null && spanHours <= cfg.serviceSpanHours;
-    const service = sprays && (busy || rich);
+    // A 40-transaction sample caps what "sprays" can see: an on-ramp paying one wallet per send shows ~17 distinct
+    // recipients in 17 sends and misses the bar of 20 (BmFdpr, 20 Oct 2026: 1,000 txns in 3.3h, 23.5k SOL). So a wallet
+    // that busy, holding purse-scale SOL and paying half the farm bar in its sample is a service too.
+    const onRamp = busy && recipients >= cfg.farmRecipients / 2 && balance !== null && balance >= BUSY_SERVICE_MIN_SOL;
+    const service = (sprays && (busy || rich)) || onRamp;
     return { exchange: service, balance_sol: balance, recipients, faucet: sprays && !service, spray, page, page_span_hours: spanHours };
   }) as Promise<FunderGate>;
 }

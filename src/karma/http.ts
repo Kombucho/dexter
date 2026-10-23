@@ -47,6 +47,11 @@ export async function withBudget<T>(ms: number, fn: () => Promise<T>): Promise<{
   return { value, hit: b.hit };
 }
 
+/** When the current budget runs out (epoch ms), or Infinity outside one. */
+export function budgetUntil(): number {
+  return budget.getStore()?.until ?? Infinity;
+}
+
 /** Ms left in the current budget, or Infinity outside one. */
 function budgetLeft(): number {
   const b = budget.getStore();

@@ -1,0 +1,128 @@
+{
+ "generated_at": "2026-10-21T19:56:39.362Z",
+ "source": {
+  "calls": 601,
+  "file": "reads.jsonl"
+ },
+ "bar": {
+  "min_sol": 0.04,
+  "wallet_calls": 8,
+  "together": 8,
+  "callers": 5,
+  "entry_s": 1,
+  "entry_share": 0.7,
+  "ratio_tol": 0.03,
+  "ratio_share": 0.7,
+  "same_sell": 3
+ },
+ "pairs": [
+  {
+   "a": "47du2vFgZhzXR2nk4xXtuKqE8dAWXXSWsNTHNx54jjWK",
+   "b": "Bck5r87KG8Ak9WhyGQpHn5SqvyuB6tTHQAMCzoxjsBU2",
+   "together": 46,
+   "callers": 26,
+   "ratio": 0.676,
+   "entry_same": 0.96,
+   "both_sold": 21,
+   "same_sell": 16,
+   "first": "2026-10-05",
+   "last": "2026-10-12"
+  },
+  {
+   "a": "5LPxsJWFjJ6iCCCBA2JQEt3RnGzf2MVkhtSmnfJLB7Z9",
+   "b": "FekmpZpUf5MZZxeYEwnTt53BPzKiw9pkH9UKUrN1YyYz",
+   "together": 35,
+   "callers": 17,
+   "ratio": 1,
+   "entry_same": 0.97,
+   "both_sold": 6,
+   "same_sell": 6,
+   "first": "2026-10-04",
+   "last": "2026-10-12"
+  },
+  {
+   "a": "3JZyEirKCesVY6q9ouH8zaP11Xb6eHNDkSsQUebjQo5M",
+   "b": "6isWGQL4i1tXfXVNvrrJn9TQXJSNPiKt7ZiU28tAK762",
+   "together": 21,
+   "callers": 15,
+   "ratio": 1,
+   "entry_same": 1,
+   "both_sold": 7,
+   "same_sell": 7,
+   "first": "2026-09-21",
+   "last": "2026-10-12"
+  },
+  {
+   "a": "8gwikSccM8k6brFKAStmguBYhNpLJC5hD2eAEzSBNrvv",
+   "b": "9nW35gpmz2rScihpSbP4NbTzazWuuFXfqExkLQH19LG2",
+   "together": 15,
+   "callers": 10,
+   "ratio": 0.2,
+   "entry_same": 1,
+   "both_sold": 3,
+   "same_sell": 3,
+   "first": "2026-10-10",
+   "last": "2026-10-12"
+  },
+  {
+   "a": "2fg5QD1eD7rzNNCsvnhmXFm5hqNgwTTG8p7kQ6f3rx6f",
+   "b": "FxN3VZ4BosL5urG2yoeQ156JSdmavm9K5fdLxjkPmaMR",
+   "together": 13,
+   "callers": 8,
+   "ratio": 0.97,
+   "entry_same": 1,
+   "both_sold": 3,
+   "same_sell": 3,
+   "first": "2026-08-21",
+   "last": "2026-10-11"
+  },
+  {
+   "a": "4StWrPhUubAs6s1US1VqkPF8KG5rBniKJ53encBrbUio",
+   "b": "GpkMfGJdiP49e1r5uRPy6W7QxDF57ckghmLj6iiqZ9od",
+   "together": 10,
+   "callers": 9,
+   "ratio": 1,
+   "entry_same": 0.9,
+   "both_sold": 3,
+   "same_sell": 3,
+   "first": "2026-09-09",
+   "last": "2026-10-11"
+  },
+  {
+   "a": "Bts7MrtSFE7buY5LZJDX6wZkp2XNpv3LLsPjjCeCLvbh",
+   "b": "HQoHgRdpvWLHGMY7bX24s5cziX7D3Dezu99uR3PcqKaX",
+   "together": 9,
+   "callers": 6,
+   "ratio": 0.494,
+   "entry_same": 0.89,
+   "both_sold": 4,
+   "same_sell": 4,
+   "first": "2026-10-10",
+   "last": "2026-10-12"
+  },
+  {
+   "a": "BBQ6yYPAad3wTN5e8jUshryB9eWorKUYftk6pftQZ4J9",
+   "b": "CWryqL8F79bCUPfRMnFHxXpJEyW5TixWe59hEuFXWYnD",
+   "together": 8,
+   "callers": 7,
+   "ratio": 0.962,
+   "entry_same": 1,
+   "both_sold": 4,
+   "same_sell": 3,
+   "first": "2026-09-10",
+   "last": "2026-10-11"
+  },
+  {
+   "a": "CWryqL8F79bCUPfRMnFHxXpJEyW5TixWe59hEuFXWYnD",
+   "b": "E8B7Edi7khrojzqFgW4iJJ2Lii2jvv9B9kivkwpPfHeq",
+   "together": 8,
+   "callers": 7,
+   "ratio": 0.966,
+   "entry_same": 1,
+   "both_sold": 4,
+   "same_sell": 3,
+   "first": "2026-09-10",
+   "last": "2026-10-11"
+  }
+ ]
+}

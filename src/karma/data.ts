@@ -22,6 +22,8 @@ export const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 export interface BoardRow {
   handle: string | null;
   wallet: string;
+  /** pump.fun profile picture, when the wallet has one. */
+  avatar?: string | null;
   /** Trust score (v5), 0–100. Null = no public record to score. */
   karma: number | null;
   karma_low: number | null;

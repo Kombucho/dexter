@@ -1,4 +1,4 @@
-import type { KV } from "./cache";
+import { MemoryCache, type KV } from "./cache";
 import { DeadlineError, RateLimiter, HttpError } from "./http";
 import { MINUTE_15, getCandles, gtJson } from "./sources/geckoterminal";
 import { getTokenMeta } from "./sources/dexscreener";
@@ -14,6 +14,7 @@ import { terminalOf } from "./sources/terminals";
 import { trackPlatforms } from "./platform-memory";
 import { fetchPumpProfile, type PumpIdentity } from "./sources/pump-profile";
 import { creatorCoins } from "./sources/pumpfun";
+import { onchainTrades } from "./sources/onchain-trades";
 
 /**
  * Callout-first scoring core, shared by the offline sweep (scripts/score-from-callouts.ts) and the live
@@ -108,7 +109,18 @@ export async function fetchPositions(wallet: string, mints: string[]): Promise<M
   return map;
 }
 
+const WSOL = "So11111111111111111111111111111111111111112";
+
+/**
+ * SOL in USD, from GeckoTerminal. pump.fun's /sol-price went behind a Cloudflare challenge (found 20 Oct 2026); it
+ * answered null quietly, so every score in between saved its realized PnL in USD as null. pump.fun stays the fallback.
+ */
 export async function fetchSolPrice(): Promise<number | null> {
+  try {
+    const j = await gtJson<{ data?: { attributes?: { token_prices?: Record<string, string> } } }>(`/simple/networks/solana/token_price/${WSOL}`, { retries: 2, timeoutMs: 6000 });
+    const px = Number(j.data?.attributes?.token_prices?.[WSOL]);
+    if (px > 0) return px;
+  } catch {}
   try {
     const res = await pumpFetch("https://frontend-api-v3.pump.fun/sol-price");
     if (!res || !res.ok) return null;
@@ -368,7 +380,7 @@ function overlayCallerBook(r: Scored, pos: PumpPosition | undefined, solPrice: n
  * pump.fun callouts its own buys ARE its calls. Each coin's first buy becomes one call at that moment, priced and
  * labelled exactly like a callout (the wallet's own position still tells a dump from a shared loss).
  *
- * Source: pump.fun's user-trades feed (pump coins only), paged back by cursor until the lookback or the page cap.
+ * Source: the wallet's swaps on chain (fetchWalletTrades), paged back until the lookback or the page cap.
  * A coin whose earliest trade in view is a sell was entered before the window: its entry is unknown, so it's skipped.
  */
 const APE_PAGES = 8;
@@ -384,25 +396,15 @@ const PATHS_PER_LOOK = 12;
 
 type PumpTrade = WalletTrade & { tx?: string };
 
-/** The wallet's pump.fun trades, newest first, paged back until `since` or the page cap. */
-export async function fetchWalletTrades(wallet: string, since: number, pages = APE_PAGES): Promise<PumpTrade[]> {
-  const trades: PumpTrade[] = [];
-  let cursor: string | null = null;
-  for (let page = 0; page < pages; page++) {
-    const url = `https://frontend-api-v3.pump.fun/user-trades/${wallet}?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-    const res = await pumpFetch(url);
-    if (!res || !res.ok) {
-      if (page === 0) throw new Error(`pump.fun user-trades unavailable (${res?.status ?? "network"})`);
-      break;
-    }
-    const j = (await res.json()) as { trades?: PumpTrade[]; nextCursor?: string | null };
-    const batch = (j.trades ?? []).filter((t) => t.mint && t.timestamp);
-    trades.push(...batch);
-    cursor = j.nextCursor ?? null;
-    const oldest = batch.length ? new Date(batch[batch.length - 1].timestamp).getTime() / 1000 : 0;
-    if (!cursor || !batch.length || oldest < since) break;
-  }
-  return trades;
+/**
+ * The wallet's trades, newest first, read from the chain (sources/onchain-trades.ts): pump.fun's user-trades feed went
+ * behind a Cloudflare challenge on 22 Oct 2026, and only ever saw pump coins. `pages` keeps its old meaning, ~200
+ * trades each. Inside a live round the walk stops before the budget ends and the next round resumes it; `reach` is
+ * the time the trades are complete from (`since` once the walk got there).
+ */
+export async function fetchWalletTrades(wallet: string, since: number, pages = APE_PAGES, cache: KV = new MemoryCache(), maxMints?: number): Promise<PumpTrade[] & { reach: number }> {
+  const got = await onchainTrades(wallet, since, cache, { solUsd: await fetchSolPrice(), maxTrades: pages * 200, maxMints });
+  return Object.assign(got.trades, { reach: got.reach });
 }
 
 /** Trades grouped by coin, for timing each call's exit. */
@@ -477,8 +479,9 @@ export async function ownLaunches(wallet: string): Promise<Set<string>> {
   return new Set((got?.coins ?? []).map((c) => c.mint));
 }
 
-export async function fetchApeCalls(wallet: string, since: number, now: number, cache: KV): Promise<{ calls: PumpCallout[]; positions: Map<string, PumpPosition>; venues: Map<string, "fomo" | "other">; trades: PumpTrade[] }> {
-  const trades = await fetchWalletTrades(wallet, since);
+export async function fetchApeCalls(wallet: string, since: number, now: number, cache: KV): Promise<{ calls: PumpCallout[]; positions: Map<string, PumpPosition>; venues: Map<string, "fomo" | "other">; trades: PumpTrade[] & { reach: number } }> {
+  // Enough coins for the grade's 30 settled + 8 open, with room for own launches and coins first seen on a sell.
+  const trades = await fetchWalletTrades(wallet, since, APE_PAGES, cache, APE_MAX_SETTLED + APE_MAX_OPEN + 12);
 
   // A dev buying its own launch isn't calling it to anyone: that's Dev Karma's to grade, not an ape.
   const launched = await ownLaunches(wallet);
@@ -662,6 +665,9 @@ export interface ScoreOptions {
   priorIdentity?: PumpIdentity | null;
 }
 
+/** pump.fun's callout list couldn't be read for a wallet whose stored report is callouts: keep that report as it is. */
+export class CalloutsUnavailable extends Error {}
+
 /**
  * Score one wallet from its callouts. Throws when the callout list itself can't be fetched: a transient
  * failure must never be recorded as "not a caller".
@@ -672,7 +678,15 @@ export async function scoreCallouts(wallet: string, opts: ScoreOptions): Promise
   const log = opts.log ?? (() => {});
   const handle = opts.handle ?? null;
 
-  const pumpCallouts = await fetchCallouts(wallet, since);
+  // pump.fun's callout API refusing us (403 from 23 Oct 2026) can't say "not a caller". A wallet with callouts on
+  // file throws, so its stored report stays as it is; any other wallet is graded on its own buys from the chain.
+  let calloutsUnread = false;
+  const pumpCallouts = await fetchCallouts(wallet, since).catch((e: Error) => {
+    if (opts.callsOnly || ((opts.priorKind ?? "callouts") === "callouts" && opts.prior?.length)) throw new CalloutsUnavailable(e.message);
+    log(`  callout list unavailable (${e.message}): grading own buys on chain`);
+    calloutsUnread = true;
+    return [] as PumpCallout[];
+  });
   log(`  ${pumpCallouts.length} callouts in last ${LOOKBACK_DAYS}d`);
   // No public callouts: grade the wallet's own buys instead (see fetchApeCalls). A wallet that ever posts a
   // callout is graded on those alone, so the two kinds never mix in one report.
@@ -693,10 +707,10 @@ export async function scoreCallouts(wallet: string, opts: ScoreOptions): Promise
     // The caller's trades time each exit against its call. Best effort: without them the untimed rule labels.
     const trades = apes
       ? apes.trades
-      : await fetchWalletTrades(wallet, since - DAY, CALLER_TRADE_PAGES).catch(() => null);
+      : await fetchWalletTrades(wallet, since - DAY, CALLER_TRADE_PAGES, opts.cache).catch(() => null);
     const byMint = trades ? tradesByMint(trades) : null;
     // A call older than the oldest trade we reached can't be timed: unknown, never "didn't buy".
-    const reach = trades?.length ? Math.min(...trades.map((t) => new Date(t.timestamp).getTime() / 1000)) : Infinity;
+    const reach = trades ? trades.reach : Infinity;
     const tradesFor = (c: PumpCallout) =>
       byMint && c.createdAt / 1000 - 3600 >= reach ? byMint.get(c.coinMint) ?? [] : byMint?.get(c.coinMint);
     log(`  caller trades ${trades ? trades.length : "unavailable"}`);
@@ -767,9 +781,10 @@ export async function scoreCallouts(wallet: string, opts: ScoreOptions): Promise
     kind,
     ...(apes && onFomo ? { venue: "fomo" } : {}),
     scan: {
-      source: kind === "apes" ? "pump.fun trades (first buy of each coin as a call) + GeckoTerminal enrichment" : "pump.fun callouts + GeckoTerminal enrichment",
+      source: kind === "apes" ? "on-chain trades (first buy of each coin as a call) + GeckoTerminal enrichment" : "pump.fun callouts + GeckoTerminal enrichment",
       kind,
       ...(apes ? { on_fomo: onFomo } : {}),
+      ...(calloutsUnread ? { callouts_unread: 1 } : {}),
       callouts: callouts.length,
       scored: tokens.filter((t) => t.status === "scored").length,
       from_pumpfun: tokens.filter((t) => t.price_source === "pumpfun" && t.status === "scored").length,

@@ -4,6 +4,7 @@ import { getLeaderboard, identityFor, type BoardRow } from "./data";
 import { getStoredBoardReportsFor } from "./caller-store";
 import { rowFromReport } from "./board";
 import { PUMP_HEADERS } from "./sources/pumpfun";
+import { db } from "./db";
 
 /**
  * Who called this coin on pump.fun, and what their record says. The question people paste a CA to answer is
@@ -76,13 +77,45 @@ async function fetchCoinCallouts(mint: string): Promise<PumpCoinCallout[] | null
   return all;
 }
 
-export async function coinCallers(mint: string, cache: KV): Promise<{ total: number; callers: CoinCaller[]; capped: boolean } | null> {
-  const key = `coincallers:v2:${mint}`;
-  const hit = await cache.get<{ total: number; callers: CoinCaller[]; capped: boolean }>(key);
+const MAX_REMEMBERED = 5000;
+
+/**
+ * Merge this look's callouts into the coin's remembered ones (wallet_facts `coincalls:<mint>`), newest numbers winning
+ * for a callout seen before. Returns the union. Best effort: a store failure returns just this look.
+ */
+async function rememberCallouts(mint: string, fresh: PumpCoinCallout[]): Promise<PumpCoinCallout[]> {
+  const c = db();
+  if (!c) return fresh;
+  try {
+    const key = `coincalls:${mint}`;
+    const { data } = await c.from("wallet_facts").select("v").eq("key", key).maybeSingle();
+    const byId = new Map<string, PumpCoinCallout>();
+    const id = (x: PumpCoinCallout) => `${x.userId}:${x.createdAt}`;
+    for (const x of ((data?.v as { callouts?: PumpCoinCallout[] } | null)?.callouts ?? [])) byId.set(id(x), x);
+    let added = 0;
+    for (const x of fresh) {
+      if (!x.userId) continue;
+      if (!byId.has(id(x))) added++;
+      byId.set(id(x), { userId: x.userId, createdAt: x.createdAt, marketCap: x.marketCap ?? null, multiple: x.multiple ?? null, maxMultiplier: x.maxMultiplier ?? null, thesis: x.thesis ?? null });
+    }
+    const all = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_REMEMBERED);
+    if (added || !data) await c.from("wallet_facts").upsert({ key, v: { callouts: all }, exp: null, updated_at: new Date().toISOString() }, { onConflict: "key" });
+    return all;
+  } catch {
+    return fresh;
+  }
+}
+
+export async function coinCallers(mint: string, cache: KV): Promise<{ total: number; callers: CoinCaller[]; capped: boolean; remembered?: number } | null> {
+  const key = `coincallers:v3:${mint}`;
+  const hit = await cache.get<{ total: number; callers: CoinCaller[]; capped: boolean; remembered?: number }>(key);
   if (hit) return hit;
 
-  const raw = await fetchCoinCallouts(mint);
-  if (!raw) return null;
+  const fresh = await fetchCoinCallouts(mint);
+  if (!fresh) return null;
+  // pump.fun answers with a coin's top 100 callouts and no paging (its own API: "List top callouts on a coin", max
+  // 100). Karma keeps every callout it has ever been shown for the coin, so the history grows past 100 with each look.
+  const raw = await rememberCallouts(mint, fresh);
 
   // One entry per caller: their first call on this coin is the one that matters.
   const first = new Map<string, PumpCoinCallout>();
@@ -123,7 +156,7 @@ export async function coinCallers(mint: string, cache: KV): Promise<{ total: num
   });
   callers.sort((a, b) => b.at - a.at);
 
-  const result = { total: callers.length, callers, capped: raw.length >= PAGE };
+  const result = { total: callers.length, callers, capped: fresh.length >= PAGE, remembered: Math.max(0, raw.length - fresh.length) };
   await cache.set(key, result, 60);
   return result;
 }

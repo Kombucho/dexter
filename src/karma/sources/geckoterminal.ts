@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { KV } from "../cache";
 import { HttpError, QuotaError, RateLimiter, fetchJson } from "../http";
 import type { Candle } from "../types";
@@ -16,14 +17,23 @@ const FREE = "https://api.geckoterminal.com/api/v2";
 const proLimiter = new RateLimiter(60_000 / 250); // under the plan's 300/min, shared with the rest of the process
 const freeLimiter = new RateLimiter(60_000 / 28);
 /** Leave the paid API once less than this share of the month's credits is left: never run into overage. */
-const CREDIT_FLOOR = 0.05;
+const CREDIT_FLOOR = 0.01;
+
+/**
+ * The paid credits are for paying users (Pedro, 20 Oct 2026: the month's 100k went to free visitors and background
+ * jobs). A request runs inside withPaidGecko only when the person pays for it (credits, a $KARMA holder, an API key,
+ * the owner); everything else, every script and cron included, takes the keyless API.
+ */
+const paidScope = new AsyncLocalStorage<boolean>();
+export const withPaidGecko = <T,>(fn: () => Promise<T>): Promise<T> => paidScope.run(true, fn);
+const paidRequest = () => paidScope.getStore() === true || process.env.GECKO_PAID_EVERYWHERE === "1";
 const CHECK_EVERY_MS = 10 * 60_000;
 
 let proOff = false;
 let checkedAt = 0;
 
 async function proUsable(): Promise<boolean> {
-  if (proOff || !apiKey()) return false;
+  if (proOff || !apiKey() || !paidRequest()) return false;
   if (Date.now() - checkedAt > CHECK_EVERY_MS) {
     checkedAt = Date.now();
     try {

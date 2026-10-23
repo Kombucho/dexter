@@ -1,6 +1,8 @@
+import { graduatedPhrase, launchPattern } from "./rules";
 import { entryCohort } from "../sources/holder-entry";
 import { SCORING } from "../scoring.config";
 import { projectBagText, teamBag as teamBagOf } from "../sources/project-wallets";
+import { sameDevBag, siblingCabal } from "../sources/sibling-overlap";
 import { isFarmFanout, type CoinHolder, type CoinScan, type EvmMarket } from "./coin";
 
 /**
@@ -23,7 +25,8 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
   // A deployer farm hides in the long tail (pct_bundled stays 0), so it must drive the alarm on its own.
   const farm = isFarmFanout(scan.creator_fanout);
   const dev = scan.dev;
-  const serialLauncher = !!dev && dev.launches !== null && dev.launches >= 3 && (dev.graduated ?? 0) === 0;
+  const pattern = launchPattern(dev);
+  const serialLauncher = pattern !== null;
   const devBag = !!dev && dev.holds_pct >= 5;
   const clusters = scan.holder_clusters ?? [];
   const ts = scan.token_safety;
@@ -48,11 +51,19 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
   const lpPull = !!ms?.lp && ms.lp.pullable_share !== null && ms.lp.pullable_share >= 0.5;
   const ff = scan.fresh_flow ?? null;
   const sib = scan.sibling_overlap ?? null;
-  const lensRed = ecoRed || rewardRed || ms?.severity === "danger" || ff?.severity === "alert" || sib?.verdict === "cabal";
+  const sibRed = siblingCabal(sib);
+  const lensRed = ecoRed || rewardRed || ms?.severity === "danger" || ff?.severity === "alert" || sibRed;
   // The project's own bag (documented treasury/team/vesting, or a Safe multisig): an overhang the team can sell, a
   // caution of its own, never a cabal.
   const projectBag = teamBagOf(scan.project_wallets ?? []).reduce((a, p) => a + p.pct_supply, 0);
   const teamBag = projectBag >= 5;
+  // One wallet on most of the supply. The dev's own bag has its line (devBag), a documented project wallet the team-bag one.
+  const project = new Set((scan.project_wallets ?? []).map((p) => p.wallet));
+  const whale =
+    scan.holders
+      .filter((h) => h.kind !== "lp_or_infra" && h.kind !== "bonding_curve" && h.wallet !== scan.creator && !project.has(h.wallet))
+      .sort((a, b) => b.pct_supply - a.pct_supply)
+      .find((h) => h.pct_supply >= SCORING.coin.whalePct) ?? null;
   const lensAmber = ecoAmber || ms?.severity === "caution" || ff?.severity === "warn" || sib?.verdict === "linked";
 
   // Proportional: linked wallets make a coin COORDINATED only when they hold a material share of it. A small linked
@@ -64,16 +75,16 @@ export function solanaVerdict(scan: CoinScan, s: Summary) {
   const verdict: Verdict =
     ts?.severity === "danger" || lpPull
       ? "danger"
-      : (linked && material) || farm || (serialLauncher && !old) || insiders || lensRed
+      : (linked && material) || farm || (serialLauncher && !old) || insiders || lensRed || whale
         ? "coordinated"
         : linked || (serialLauncher && old) || lensAmber || teamBag || freshWave || ts?.severity === "caution" || badKols.length || devBag || crowdFake || s.top10_pct > 60 || s.pct_fresh > 10
           ? "caution"
           : "clean";
 
   return {
-    verdict, kols, badKols, bundles, farm, dev, serialLauncher, devBag, clusters, ts, hs, clusterPct, connectedPct,
+    verdict, kols, badKols, bundles, farm, dev, pattern, serialLauncher, devBag, clusters, ts, hs, clusterPct, connectedPct,
     crowdFake, en, cohort, snipersHold, insiders, freshWave, hb, ecoRed, rewardRed, ecoAmber, ms, lpPull, ff, sib, lensRed, lensAmber,
-    projectBag, teamBag,
+    projectBag, teamBag, sibRed, whale,
   };
 }
 
@@ -95,7 +106,19 @@ export function solanaChips(scan: CoinScan, s: Summary, v: ReturnType<typeof sol
   if (ff && ff.severity !== "none") chips.push({ text: `last hour: ${ff.fresh_count} fresh wallets buying`, bad: ff.severity === "alert" });
   if (ecoRed || ecoAmber)
     chips.push({ text: `${hb!.ecosystem_only.length} top holders are launchpad insiders · ${hb!.ecosystem_only_pct.toFixed(1)}%`, bad: ecoRed });
-  if (sib && sib.verdict !== "none") chips.push({ text: `${sib.core_wallets} wallets shared with other coins`, bad: sib.verdict === "cabal" });
+  const devSib = sib?.siblings.filter(sameDevBag).sort((a, b) => b.core_pct_here - a.core_pct_here)[0];
+  const devTag = devSib ? (devSib.symbol ? `$${devSib.symbol}` : "other coin") : "";
+  // One line when the whale is the same-dev wallet (Kimchi): two would read as two findings.
+  const whaleIsDevSib = !!v.whale && !!devSib && devSib.wallets.some((w) => w.wallet === v.whale!.wallet);
+  if (v.whale)
+    chips.push({ text: `one wallet holds ${v.whale.pct_supply.toFixed(1)}% of supply${whaleIsDevSib ? `, and the same dev's ${devTag} too` : ""}`, bad: true });
+  if (devSib && !(whaleIsDevSib && devSib.core === 1))
+    chips.push({
+      text: `${devSib.core === 1 ? "1 wallet" : `${devSib.core} wallets`} on ${devSib.core_pct_here.toFixed(1)}% here also hold${devSib.core === 1 ? "s" : ""} the same dev's ${devTag}`,
+      bad: true,
+    });
+  else if (!devSib && sib && sib.verdict !== "none")
+    chips.push({ text: `${sib.core_wallets} wallets shared with other coins · ${(sib.core_pct_here ?? 0).toFixed(1)}%`, bad: v.sibRed });
   if (ms?.severity === "danger" && !lpPull) chips.push({ text: ms.signals.find((x) => x.severity === "danger")?.text ?? "market structure", bad: true });
   if (insiders)
     chips.push({
@@ -105,7 +128,13 @@ export function solanaChips(scan: CoinScan, s: Summary, v: ReturnType<typeof sol
   if (freshWave) chips.push({ text: `fresh-wallet wave · ${cohort!.wave_count} wallets born to buy hold ${cohort!.wave_pct.toFixed(1)}%`, bad: true });
   if (bundles.size) chips.push({ text: `${bundles.size} sybil bundle${bundles.size > 1 ? "s" : ""} · ${s.pct_bundled.toFixed(1)}%`, bad: true });
   if (farm) chips.push({ text: "deployer farms its own holders", bad: true });
-  if (serialLauncher) chips.push({ text: `dev: ${dev!.launches}${dev!.launches_capped ? "+" : ""} launched, 0 graduated`, bad: true });
+  if (serialLauncher)
+    chips.push({
+      text: v.pattern === "factory"
+        ? `launch-factory dev: ${dev!.launches} coins launched, ${graduatedPhrase({ ...dev!, launches: dev!.launches! })}`
+        : `dev: ${dev!.launches} launched, ${graduatedPhrase({ ...dev!, launches: dev!.launches! })}`,
+      bad: true,
+    });
   if (devBag) chips.push({ text: `dev holds ${dev!.holds_pct.toFixed(1)}%`, bad: true });
   if (badKols.length) chips.push({ text: `${badKols.length} graded larper${badKols.length > 1 ? "s" : ""} · ${s.pct_bad_kol.toFixed(1)}%`, bad: true });
   if (crowdFake) chips.push({ text: `crowd ~${Math.round(hs!.manufactured_pct * 100)}% manufactured`, bad: true });
@@ -118,7 +147,9 @@ export function solanaChips(scan: CoinScan, s: Summary, v: ReturnType<typeof sol
     if (s.pct_kol > 0) chips.push({ text: `known callers hold ${s.pct_kol.toFixed(1)}%`, bad: false });
     chips.push({ text: `${s.holder_count.toLocaleString()} holders · top 10 hold ${s.top10_pct.toFixed(0)}%`, bad: false });
   }
-  return chips;
+  // The flags that set the verdict lead: the card's lead sentence is the first line, and a minor caution listed first
+  // read as the reason (Kimchi, 21 Oct: "2 wallets shared with other coins" on 0.5% led a verdict set by snipers on 76.5%).
+  return [...chips.filter((c) => c.bad), ...chips.filter((c) => !c.bad)];
 }
 
 /**

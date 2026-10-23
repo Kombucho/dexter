@@ -4,7 +4,7 @@ import type { SolanaRpc } from "./sources/solana";
 import { sybilFor, tradesOnFomo } from "./data";
 import type { CoinHolder } from "./engine/coin";
 import { xFromBio } from "./sources/pump-profile";
-import type { Sighting } from "./wallet-memory";
+import { getSightings, type Sighting } from "./wallet-memory";
 import { dominantPlatform, platformLabel, type PlatformTally } from "./platform-memory";
 import { nearestPerRung } from "./coin-ladder";
 
@@ -75,7 +75,7 @@ async function factsFor(wallets: string[]): Promise<Map<string, Facts>> {
   const out = new Map<string, Facts>();
   const c = db();
   if (!c || !wallets.length) return out;
-  const keys = wallets.flatMap((w) => [`callrep:${w}`, `devrep:${w}`, `seen:${w}`, `style:${w}`, `plat:${w}`]);
+  const keys = wallets.flatMap((w) => [`callrep:${w}`, `devrep:${w}`, `style:${w}`, `plat:${w}`]);
   try {
     for (let i = 0; i < keys.length; i += 150) {
       const { data } = await c.from("wallet_facts").select("key, v").in("key", keys.slice(i, i + 150));
@@ -87,6 +87,7 @@ async function factsFor(wallets: string[]): Promise<Map<string, Facts>> {
       }
     }
   } catch {}
+  for (const [wallet, sightings] of await getSightings(wallets)) out.set(wallet, { ...out.get(wallet), seen: { sightings } });
   return out;
 }
 

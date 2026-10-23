@@ -1,4 +1,6 @@
+import { graduatedPhrase, launchPattern } from "./rules";
 import type { KV } from "../cache";
+import type { GmgnCoinRead } from "../sources/gmgn";
 import { lowPriority } from "../http";
 import { INFRA_OWNERS } from "../constants";
 import { SCORING, type ScoringConfig } from "../scoring.config";
@@ -15,7 +17,7 @@ import { readHolderBehavior, type HolderBehavior } from "../sources/holder-behav
 import { chartShape } from "../sources/chart-shape";
 import { evenOnlyStructure, readMarketStructure, type MarketStructure } from "../sources/market-structure";
 import { readFreshFlow, type FreshFlow } from "../sources/fresh-flow";
-import { readSiblingOverlap, type SiblingOverlap } from "../sources/sibling-overlap";
+import { readSiblingOverlap, siblingCabal, type SiblingOverlap } from "../sources/sibling-overlap";
 import type { SolanaRpc } from "../sources/solana";
 import { funderGate, sigPage, txBalances, type FunderGate } from "../sources/wallet-history";
 import type { Grade } from "../types";
@@ -115,9 +117,11 @@ export interface DevProfile {
   age_days: number | null;
   /** Coins this dev has ever launched on pump.fun (null off pump.fun / on error). */
   launches: number | null;
-  /** True when the launch count hit the fetch cap — the real number is at least `launches`. */
+  /** True when Karma read only a sample of the launches (`launches` itself is pump.fun's full count). */
   launches_capped: boolean;
-  /** How many of those graduated the bonding curve. Zero across many launches is the serial-rugger tell. */
+  /** How many launches Karma read: the base of `graduated` and `alive` (rules.launchBase). Absent on older scans. */
+  launches_read?: number | null;
+  /** How many of the read launches graduated the bonding curve. Zero across many launches is the serial-rugger tell. */
   graduated: number | null;
   /** How many of those still carry a non-trivial market cap right now. */
   alive: number | null;
@@ -256,6 +260,8 @@ export interface CoinScan {
   project_wallets?: ProjectWallet[];
   /** What the project's linked site and docs were read for: the pages, and what they say about buybacks, burns and locks. */
   project_docs?: Pick<ProjectDocs, "site" | "pages" | "mentions"> | null;
+  /** GMGN's read of the coin (live scans only): smart money and fresh wallets, holder tags, the dev's funder. */
+  gmgn?: Omit<GmgnCoinRead, "origins"> & { seeded: number } | null;
   summary: {
     top_n: number;
     /** Supply percentages over the analyzed top holders. */
@@ -401,16 +407,55 @@ export async function walletFunder(rpc: SolanaRpc, wallet: string, cache: KV): P
     await cache.set(key, none); // resolved: old/unknowable, don't probe again
     return none;
   }
+  const out = await funderOfFirstTx(rpc, wallet, sig, cache);
+  if (out) await cache.set(key, out);
+  return out ?? none;
+}
 
+/**
+ * The same funder for a busy wallet: pages its signatures back to the very first one (walletFunder stops at one
+ * page, which is right for spotting fresh Sybils and blind for traders). Older pages never change, so each is
+ * cached for good; `maxPages` × 1,000 signatures bounds the walk. Null funder when the history runs deeper.
+ */
+export async function walletFunderDeep(
+  rpc: SolanaRpc,
+  wallet: string,
+  cache: KV,
+  maxPages = 40,
+): Promise<{ funder: string | null; funded_sol: number; pages: number; first_sig: string | null }> {
+  const key = `funder_deep:${wallet}`;
+  const hit = await cache.get<{ funder: string | null; funded_sol: number; pages: number; first_sig: string | null }>(key);
+  if (hit) return hit;
+  let before: string | undefined;
+  let oldest: string | null = null;
+  let pages = 0;
+  for (; pages < maxPages; pages++) {
+    const pageKey = before ? `sigs_before:${wallet}:${before}` : null;
+    const page = (pageKey ? await cache.get<Array<{ signature: string }>>(pageKey) : undefined) ?? (await rpc.getSignatures(wallet, before, 1000));
+    if (pageKey && page.length) await cache.set(pageKey, page.map((s) => ({ signature: s.signature })));
+    if (!page.length) break;
+    oldest = page[page.length - 1].signature;
+    if (page.length < 1000) { pages++; before = undefined; break; }
+    before = oldest;
+  }
+  // Still a full page at the cap: the first transaction is deeper than we walked.
+  if (before) return { funder: null, funded_sol: 0, pages, first_sig: null };
+  const f = oldest ? await funderOfFirstTx(rpc, wallet, oldest, cache) : null;
+  if (oldest && !f) return { funder: null, funded_sol: 0, pages, first_sig: oldest }; // transient: retry next time
+  const out = { funder: f?.funder ?? null, funded_sol: f?.funded_sol ?? 0, pages, first_sig: oldest };
+  await cache.set(key, out);
+  return out;
+}
+
+/** Who paid into `wallet` in its first transaction `sig`. Null on a transient read miss. */
+async function funderOfFirstTx(rpc: SolanaRpc, wallet: string, sig: string, cache: KV): Promise<{ funder: string | null; funded_sol: number } | null> {
+  const none = { funder: null, funded_sol: 0 };
   const tx = await txBalances(rpc, sig, cache).catch(() => null);
-  if (!tx) return none; // transient miss — leave uncached so it retries
+  if (!tx) return null;
 
   const keys = tx.keys;
   const wIdx = keys.indexOf(wallet);
-  if (wIdx < 0) {
-    await cache.set(key, none);
-    return none;
-  }
+  if (wIdx < 0) return none;
   const received = (tx.post[wIdx] - tx.pre[wIdx]) / 1e9;
 
   // Fee payer funds the account in the normal case; if the wallet paid its own fee, fall back to
@@ -427,9 +472,7 @@ export async function walletFunder(rpc: SolanaRpc, wallet: string, cache: KV): P
     funder = idx >= 0 ? keys[idx] : null;
   }
 
-  const out = { funder, funded_sol: received };
-  await cache.set(key, out);
-  return out;
+  return { funder, funded_sol: received };
 }
 
 /** The shared exchange/faucet gate, with this scan's thresholds. */
@@ -929,7 +972,7 @@ export async function scanCoin(
   holdersP.catch(() => null); // observed here so a refused coin's abandoned read never surfaces as unhandled
   const [meta, pump] = await Promise.all([
     getTokenMeta(mint, cache),
-    mint.endsWith("pump") ? pumpFunCoin(mint, cache).catch(() => null) : Promise.resolve(null),
+    pumpFunCoin(mint, cache).catch(() => null),
   ]);
   const scan: CoinScan = {
     mint,
@@ -998,7 +1041,7 @@ export async function scanCoin(
 
   const [{ holders: raw, supplyRaw }, curve] = await Promise.all([
     holdersP,
-    mint.endsWith("pump") ? pumpFunCurveAddress(mint) : Promise.resolve(null),
+    pump ? pumpFunCurveAddress(mint) : Promise.resolve(null),
   ]);
   const poolAddrs = new Set(meta.pools.map((p) => p.address));
   const pct = (amt: bigint) => (supplyRaw > 0n ? Number((amt * 1_000_000n) / supplyRaw) / 10_000 : 0);
@@ -1109,6 +1152,7 @@ export async function scanCoin(
           age_days: devAge,
           launches: devStats?.launches ?? null,
           launches_capped: devStats?.capped ?? false,
+          launches_read: devStats?.read ?? null,
           graduated: devStats?.graduated ?? null,
           alive: devStats?.alive ?? null,
           fanout: fo,
@@ -1324,7 +1368,7 @@ export async function scanCoin(
   const freshAlert = ff?.severity === "alert";
   if (ff?.signal && ff.severity !== "none") bits.push(`last hour: ${ff.signal}`);
   const sib = scan.sibling_overlap;
-  const cabal = sib?.verdict === "cabal";
+  const cabal = siblingCabal(sib);
   if (sib && sib.verdict !== "none") bits.push(...sib.signals.slice(0, 1));
   const badKols = holders.filter((h) => (h.grade === "D" || h.grade === "F") && h.pct_supply >= 0.05);
   if (badKols.length)
@@ -1362,13 +1406,16 @@ export async function scanCoin(
   }
   // The dev's own record — the strongest single tell on a coin too fresh to have any other history.
   const dev = scan.dev;
-  const serialLauncher = !!dev && dev.launches !== null && dev.launches >= 3 && (dev.graduated ?? 0) === 0;
+  const pattern = launchPattern(dev, cfg);
+  const serialLauncher = pattern !== null;
   if (dev && dev.launches !== null && dev.launches > 1) {
-    const cap = dev.launches_capped ? "+" : "";
+    const grad = graduatedPhrase({ ...dev, launches: dev.launches });
     bits.push(
-      serialLauncher
-        ? `the dev has launched ${dev.launches}${cap} coins and graduated none — a serial launcher, not a builder`
-        : `the dev has launched ${dev.launches}${cap} coins, ${dev.graduated ?? 0} graduated`,
+      pattern === "factory"
+        ? `the dev has launched ${dev.launches} coins, ${grad} — a launch factory, not a builder`
+        : pattern === "serial"
+          ? `the dev has launched ${dev.launches} coins, ${grad} — a serial launcher, not a builder`
+          : `the dev has launched ${dev.launches} coins, ${grad}`,
     );
   }
   if (dev && dev.holds_pct >= 5)
@@ -1392,7 +1439,10 @@ export async function scanCoin(
   // A connected-wallet cluster among the holders (the $Brim case) is manufactured demand, whatever the
   // wallets' age — this is what turns "12 real traders" into "4 faces, one actor".
   const connected = clusters.length > 0;
-  const manufactured = farmScale || funderBundles > 0 || serialLauncher || connected || cohortHit || ecoRed || rewardRed || marketRed || freshAlert || cabal;
+  // Past its first day a coin's launch history is a caution, not the call (solanaVerdict's `old`): the readout must not
+  // open "Manufactured" on a CAUTION card ($b, 21 Oct: 13 days old, a factory dev and nothing else red).
+  const launchRed = serialLauncher && (scan.age_seconds ?? 0) <= 86400;
+  const manufactured = farmScale || funderBundles > 0 || launchRed || connected || cohortHit || ecoRed || rewardRed || marketRed || freshAlert || cabal;
   const readout: string[] = [];
 
   if (manufactured) {
@@ -1408,7 +1458,10 @@ export async function scanCoin(
         (snipersHold
           ? `snipers who bought in the first ${cfg.coin.entrySniperSeconds / 60} minutes still hold ${en!.sniper_pct.toFixed(1)}%`
           : `${en!.cohort_pct.toFixed(1)}% of the top book is insider-shaped (snipers, wallets born to buy, bags routed in)`),
-      serialLauncher && `the dev has launched ${dev!.launches}${dev!.launches_capped ? "+" : ""} coins with none graduating`,
+      launchRed &&
+        (pattern === "factory"
+          ? `the dev is a launch factory (${dev!.launches} coins launched, ${graduatedPhrase({ ...dev!, launches: dev!.launches! })})`
+          : `the dev has launched ${dev!.launches} coins, ${graduatedPhrase({ ...dev!, launches: dev!.launches! })}`),
       farmScale && "the deployer farmed its own holders",
       funderBundles > 0 && `${funderBundles} funder-linked bundle${funderBundles > 1 ? "s" : ""} sit at the top of the book`,
     ].filter(Boolean).join(", and ");

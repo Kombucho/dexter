@@ -207,7 +207,7 @@ export function cardSvg(card: CardView): string {
   }
 
   parts.push(`<line x1="${BODY_X}" y1="644" x2="${BODY_RIGHT}" y2="644" stroke="${CARD.rule}" stroke-width="1"/>`);
-  parts.push(text(BODY_X, 664, "KARMA · KARMAWTF.VERCEL.APP", { size: 11, fill: CARD.dim }));
+  parts.push(text(BODY_X, 664, "KARMA · KARMAWTF.APP", { size: 11, fill: CARD.dim }));
   parts.push(text((BODY_X + BODY_RIGHT) / 2, 664, "SIGNALS FROM ON-CHAIN RECEIPTS · NOT FINANCIAL ADVICE", { size: 11, fill: CARD.dim, anchor: "middle" }));
   parts.push(text(BODY_RIGHT, 664, "RECEIPTS, NOT VIBES", { size: 11, fill: CARD.dim, anchor: "end" }));
 

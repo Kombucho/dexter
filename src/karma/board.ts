@@ -13,7 +13,7 @@ export const PASS_LINE = SCORING.trustGrades.C;
 
 // Loose on purpose: validation files, stored live reports and the light board projection all fit.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyReport = { wallet: string; handle?: string | null; computed_at?: number | null; trust?: any; score?: any; behavior?: any; tokens?: any[] };
+type AnyReport = { wallet: string; handle?: string | null; computed_at?: number | null; trust?: any; score?: any; behavior?: any; tokens?: any[]; identity?: { avatar_url?: string | null } | null; avatar?: string | null };
 
 export function rowFromReport(d: AnyReport): BoardRow {
   // A record graded before v5 (live store, older files) is re-graded from its own calls, so every row speaks v5.
@@ -22,6 +22,8 @@ export function rowFromReport(d: AnyReport): BoardRow {
   return {
     handle: d.handle ?? null,
     wallet: d.wallet,
+    // Their pump.fun profile picture: hosted by pump.fun, so it never hits a third-party avatar quota.
+    avatar: d.identity?.avatar_url ?? d.avatar ?? null,
     karma: t?.karma ?? null,
     karma_low: t?.karma_low ?? null,
     karma_high: t?.karma_high ?? null,

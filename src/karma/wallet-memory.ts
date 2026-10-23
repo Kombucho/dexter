@@ -5,9 +5,11 @@ import { db } from "./db";
  * coin, launch or caller it turns up in can say "seen before". One coin scan sees a cluster; memory sees the
  * same wallets coming back.
  *
- * Rows live in wallet_facts under `seen:<wallet>` (no expiry), one array of sightings per wallet, deduped by
- * kind + coin. Every sighting carries the transaction or account that proves it, so anything shown from here
- * links straight to Solscan. Defensive like db.ts: no store → no-op, never a broken page.
+ * One row per sighting in memory_sightings (db/schema.sql, never trimmed), unique on wallet + kind + coin + the other
+ * party, so a write is one insert and two scans writing the same wallet can't lose each other's sightings (the old
+ * `seen:<wallet>` blob in wallet_facts was read-merge-write). Every sighting carries the transaction or account
+ * that proves it, so anything shown from here links straight to Solscan. Defensive like db.ts: no store → no-op,
+ * never a broken page.
  */
 
 export type SightingKind =
@@ -47,69 +49,88 @@ export interface Sighting {
   slot?: number | null;
 }
 
-const KEY = (wallet: string) => `seen:${wallet}`;
-const MAX_PER_WALLET = 200;
-const same = (a: Sighting, b: Sighting) => a.kind === b.kind && a.mint === b.mint && (a.with ?? null) === (b.with ?? null);
+type Row = { wallet: string; kind: SightingKind; mint: string; with_wallet: string; at: number | string; symbol: string | null; pct: number | null; sol: number | null; exited_s: number | null; sig: string | null; slot: number | string | null };
+const COLS = "wallet, kind, mint, with_wallet, at, symbol, pct, sol, exited_s, sig, slot";
 
-/** What memory holds for each wallet (absent = never seen). One query for up to a few hundred wallets. */
+function toSighting(r: Row): Sighting {
+  const s: Sighting = { kind: r.kind, mint: r.mint, at: Number(r.at) };
+  if (r.with_wallet) s.with = r.with_wallet;
+  if (r.symbol != null) s.symbol = r.symbol;
+  if (r.pct != null) s.pct = r.pct;
+  if (r.sol != null) s.sol = r.sol;
+  if (r.exited_s != null) s.exited_s = r.exited_s;
+  if (r.sig != null) s.sig = r.sig;
+  if (r.slot != null) s.slot = Number(r.slot);
+  return s;
+}
+
+function group(rows: Row[], out: Map<string, Sighting[]>): void {
+  for (const r of rows) out.set(r.wallet, [...(out.get(r.wallet) ?? []), toSighting(r)]);
+}
+
+const newestFirst = (m: Map<string, Sighting[]>) => { for (const l of m.values()) l.sort((a, b) => b.at - a.at); return m; };
+
+/** What memory holds for each wallet (absent = never seen), newest first. Up to a few hundred wallets. */
 export async function getSightings(wallets: string[]): Promise<Map<string, Sighting[]>> {
   const out = new Map<string, Sighting[]>();
   const c = db();
   if (!c || !wallets.length) return out;
   try {
     for (let i = 0; i < wallets.length; i += 150) {
-      const chunk = wallets.slice(i, i + 150);
-      const { data, error } = await c.from("wallet_facts").select("key, v").in("key", chunk.map(KEY));
-      if (error) return out;
-      for (const r of data ?? []) out.set(String(r.key).slice(5), (r.v as { sightings: Sighting[] }).sightings ?? []);
+      // Paged: the API returns at most 1,000 rows a request, and 150 busy wallets can hold more.
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await c.from("memory_sightings").select(COLS).in("wallet", wallets.slice(i, i + 150))
+          .order("wallet").order("kind").order("mint").order("with_wallet").range(from, from + 999);
+        if (error) return out;
+        group((data ?? []) as Row[], out);
+        if (!data || data.length < 1000) break;
+      }
     }
   } catch {}
-  return out;
+  return newestFirst(out);
 }
 
-/** Add sightings (merged into what's on file, deduped). Best effort: a failed write never breaks a scan. */
+/**
+ * Add sightings. New ones are inserted; a known one only changes when it gains the signature that proves it
+ * (record_sightings in db/schema.sql). Returns rows written. Best effort: a failed write never breaks a scan.
+ */
 export async function recordSightings(items: Array<{ wallet: string; s: Sighting }>): Promise<number> {
   const c = db();
   if (!c || !items.length) return 0;
-  const byWallet = new Map<string, Sighting[]>();
-  for (const { wallet, s } of items) byWallet.set(wallet, [...(byWallet.get(wallet) ?? []), s]);
-  try {
-    const existing = await getSightings([...byWallet.keys()]);
-    const rows = [];
-    for (const [wallet, fresh] of byWallet) {
-      const list = [...(existing.get(wallet) ?? [])];
-      let changed = false;
-      for (const s of fresh) {
-        const i = list.findIndex((x) => same(x, s));
-        if (i < 0) { list.push(s); changed = true; }
-        else if (!list[i].sig && s.sig) { list[i] = { ...list[i], ...s }; changed = true; }
-      }
-      if (!changed) continue;
-      list.sort((a, b) => b.at - a.at);
-      rows.push({ key: KEY(wallet), v: { wallet, sightings: list.slice(0, MAX_PER_WALLET) }, exp: null, updated_at: new Date().toISOString() });
-    }
-    for (let i = 0; i < rows.length; i += 200) {
-      const { error } = await c.from("wallet_facts").upsert(rows.slice(i, i + 200), { onConflict: "key" });
-      if (error) return 0;
-    }
-    return rows.length;
-  } catch {
-    return 0;
+  // One row per key per call: Postgres refuses an upsert that hits the same row twice. A signed copy wins.
+  const byKey = new Map<string, { wallet: string; s: Sighting }>();
+  for (const x of items) {
+    const k = `${x.wallet}|${x.s.kind}|${x.s.mint}|${x.s.with ?? ""}`;
+    const prev = byKey.get(k);
+    if (!prev || (!prev.s.sig && x.s.sig)) byKey.set(k, x);
   }
+  let written = 0;
+  try {
+    const rows = [...byKey.values()].map(({ wallet, s }) => ({ wallet, ...s }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const { data, error } = await c.rpc("record_sightings", { p: rows.slice(i, i + 500) });
+      if (error) return written;
+      written += Number(data) || 0;
+    }
+  } catch {}
+  return written;
 }
 
-/** Every wallet in memory with at least `min` sightings of a kind, for the proof page and the backfill. */
+/**
+ * All of memory, for the scripts that rebuild /proof and the crews. Unlike the page readers this one throws: a
+ * failed or partial read must stop the rebuild, not publish "0 crews" (18 Oct: a network blip wiped /proof).
+ */
 export async function listSightings(): Promise<Map<string, Sighting[]>> {
   const out = new Map<string, Sighting[]>();
   const c = db();
-  if (!c) return out;
+  if (!c) throw new Error("wallet memory: no store configured");
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await c.from("wallet_facts").select("key, v").like("key", "seen:%").order("key").range(from, from + 999);
-    if (error) break;
-    for (const r of data ?? []) out.set(String(r.key).slice(5), (r.v as { sightings: Sighting[] }).sightings ?? []);
+    const { data, error } = await c.from("memory_sightings").select(COLS).order("wallet").order("kind").order("mint").order("with_wallet").range(from, from + 999);
+    if (error) throw new Error(`wallet memory read failed at row ${from}: ${error.message}`);
+    group((data ?? []) as Row[], out);
     if (!data || data.length < 1000) break;
   }
-  return out;
+  return newestFirst(out);
 }
 
 /** Distinct launches a wallet bundled, excluding one (the launch being looked at). */

@@ -5,6 +5,7 @@ import { pumpFunLaunch } from "./pumpfun";
 import { recordSightings, type Sighting } from "../wallet-memory";
 import { fetchJson } from "../http";
 import { getSolPriceUsd } from "./dexscreener";
+import { twinVoices } from "../twins";
 
 /**
  * Dissecting a coin's last day from its own trades (pump.fun's per-coin swap feed, which carries every trade's
@@ -57,7 +58,8 @@ export interface Dissection {
   change_24h: number | null;
   moves: Move[];
   clusters: Cluster[];
-  flow: { buyers: number; sellers: number; buy_sol: number; sell_sol: number; top5_buy_share: number; new_holders: number };
+  /** voices: the buyers once twin wallets (lib/karma/twins.ts) count as one; set only when a twin pair bought. */
+  flow: { buyers: number; sellers: number; buy_sol: number; sell_sol: number; top5_buy_share: number; new_holders: number; voices?: number; twin_pairs?: number };
   /** What the `sol` amounts are in: SOL on Solana, the chain's native coin (ETH, HYPE…) on EVM. Absent = SOL. */
   unit?: string;
   /** Per wallet over the window read (wallets that moved 0.3+ SOL): SOL in and out, net tokens. */
@@ -101,6 +103,12 @@ async function readDay(mint: string): Promise<{ trades: CoinTrade[]; complete: b
 }
 
 /** Last USD price in each 5-minute bucket, carried forward. */
+/** Buyers once twin wallets count as one; nothing when no twin pair bought (older stored reads lack it too). */
+function twinFlow(buyers: Iterable<string>): { voices?: number; twin_pairs?: number } {
+  const t = twinVoices(buyers);
+  return t.pairs.length ? { voices: t.voices, twin_pairs: t.pairs.length } : {};
+}
+
 function series(trades: CoinTrade[], from: number, to: number): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   let i = 0;
@@ -256,7 +264,7 @@ export async function dissect(mint: string, cache: KV, native: string | null = n
     price_now: priceNow, mcap_now: priceNow && supply ? priceNow * supply : null,
     change_24h: first && priceNow ? priceNow / first - 1 : null,
     moves, clusters: clusters.slice(0, 5),
-    flow: { buyers: buyers.size, sellers: sellers.size, buy_sol: buySol, sell_sol: sellSol, top5_buy_share: buySol ? top5 / buySol : 0, new_holders: newHolders },
+    flow: { buyers: buyers.size, sellers: sellers.size, buy_sol: buySol, sell_sol: sellSol, top5_buy_share: buySol ? top5 / buySol : 0, new_holders: newHolders, ...twinFlow(buyers.keys()) },
     wallets: perWallet,
     ...(evm && native ? { unit: native } : {}),
   };

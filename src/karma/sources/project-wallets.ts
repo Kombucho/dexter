@@ -71,7 +71,7 @@ async function fetchPage(url: URL): Promise<string | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PAGE_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, redirect: "follow", headers: { "user-agent": "Mozilla/5.0 (karma.wtf project reader)", accept: "text/html" } });
+    const res = await fetch(url, { signal: ctrl.signal, redirect: "follow", headers: { "user-agent": "Mozilla/5.0 (karmawtf.app project reader)", accept: "text/html" } });
     if (!res.ok || !safeUrl(res.url)) return null;
     if (!(res.headers.get("content-type") ?? "").includes("html")) return null;
     const body = await res.text();

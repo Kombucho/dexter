@@ -677,3 +677,40 @@ export function aggregate(wallet: string, tokens: TokenResult[], pending: number
     },
   };
 }
+
+/**
+ * The launches a graduated (or alive) count covers. pump.fun hands back only a sample of a big dev's coins, in no fixed
+ * order (100 on a coin scan, 5 pages on a dev page), and the count is taken over that sample: over every launch, a
+ * launchpad migrating 95% of 5,000 coins would read as 2%, and the count drifted as new launches reshuffled the sample
+ * (a 624-launch dev went 25, 24, 23 graduated). `read` is the sample size; a stored record without it and with
+ * `capped` set gives null (the count is then only a floor).
+ */
+export function launchBase(launches: number, capped: boolean | undefined, read?: number | null): number | null {
+  if (read != null && read > 0) return Math.min(read, launches);
+  return capped ? null : launches;
+}
+
+/** "23 graduated", "23 of the 100 Karma checked graduated", or "at least 23 graduated" when the sample size is unknown. */
+export function graduatedPhrase(dev: { launches: number; graduated: number | null; launches_capped?: boolean; launches_read?: number | null }): string {
+  const g = dev.graduated ?? 0;
+  const base = launchBase(dev.launches, dev.launches_capped, dev.launches_read);
+  if (base === dev.launches) return g ? `${g} graduated` : "none graduated";
+  if (base) return g ? `${g} of the ${base} Karma checked graduated` : `none of the ${base} Karma checked graduated`;
+  return g ? `at least ${g} graduated` : "none graduated in the coins Karma checked";
+}
+
+/**
+ * The dev launches coins as a pattern, not a project: 3+ launches with none graduated, or a launch factory
+ * (devFactoryLaunches+ launches, whatever graduated). A launchpad that migrates nearly everything is neither.
+ */
+export function launchPattern(
+  dev: { launches: number | null; graduated: number | null; launches_capped?: boolean; launches_read?: number | null } | null | undefined,
+  cfg: ScoringConfig = SCORING,
+): "factory" | "serial" | null {
+  if (!dev || dev.launches === null) return null;
+  const grad = dev.graduated ?? 0;
+  const base = launchBase(dev.launches, dev.launches_capped, dev.launches_read) ?? dev.launches;
+  if (dev.launches >= 20 && grad / base >= 0.85) return null; // a launchpad (isPlatformDeployer)
+  if (dev.launches >= cfg.coin.devFactoryLaunches) return "factory";
+  return dev.launches >= 3 && grad === 0 ? "serial" : null;
+}

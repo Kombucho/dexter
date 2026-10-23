@@ -92,6 +92,7 @@ export interface RpcTransaction {
     message: {
       accountKeys: (string | { pubkey: string })[];
       header?: { numRequiredSignatures: number };
+      instructions?: { programIdIndex: number }[];
     };
   };
 }

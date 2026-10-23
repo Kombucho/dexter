@@ -39,6 +39,13 @@ export function walletRegistry(): WalletRegistry {
           reg.set(w, { handle: a.x_username, verified: false, source_url: `https://pump.fun/profile/${a.username ?? w}`, grade: null, title: null });
   } catch {}
   try {
+    // Wallets whose owner bound an X account to them on GMGN (scripts/harvest-gmgn-x.ts, GMGN's OpenAPI). Same footing
+    // as pump_x: declared by the owner, never guessed; only names wallets nothing above named.
+    const { links } = JSON.parse(readCorpus("seed", "gmgn_x.json")) as { links: Record<string, { x: string }> };
+    for (const [w, l] of Object.entries(links))
+      if (!reg.has(w)) reg.set(w, { handle: l.x, verified: false, source_url: `https://gmgn.ai/sol/address/${w}`, grade: null, title: null });
+  } catch {}
+  try {
     // KOLlector's pump.fun wallets for our handles (scripts/import-kollector.ts): side wallets of callers we know.
     // Only the pump.fun-stated ones, the same proof as pump_x.json; its Fomo wallets live in fomo_traders.json.
     const { accounts } = JSON.parse(readCorpus("seed", "kollector.json")) as { accounts: Record<string, Array<{ x_handle?: string; platform: string; address: string; x_link: string | null; profile_url: string | null }>> };

@@ -34,7 +34,7 @@ export interface EvmChain {
 const CHAINS: Record<number, EvmChain> = {
   56: { id: 56, key: "bsc", label: "BNB Chain", rpc: "https://bsc-rpc.publicnode.com", native: "BNB", gt: "bsc", explorer: "https://bscscan.com" },
   8453: { id: 8453, key: "base", label: "Base", rpc: "https://base-rpc.publicnode.com", native: "ETH", gt: "base", explorer: "https://basescan.org" },
-  1: { id: 1, key: "eth", label: "Ethereum", rpc: "https://ethereum-rpc.publicnode.com", native: "ETH", gt: "eth", explorer: "https://etherscan.io" },
+  1: { id: 1, key: "eth", label: "Ethereum", rpc: "https://ethereum-rpc.publicnode.com", native: "ETH", gt: "eth", explorer: "https://etherscan.io", blockscout: { url: "https://eth.blockscout.com", chainId: 1 } },
   // Robinhood Chain — where a lot of pump.fun's non-BSC coins actually live (CEREBRO etc). GT slug
   // "robinhood", keyless RPC; its official explorer is Blockscout, which also serves the holder book. Adding a chain is one row, exactly as intended.
   // ~0.1s blocks, so a days-old coin spans millions of blocks; its RPC takes any range for one address
@@ -43,18 +43,20 @@ const CHAINS: Record<number, EvmChain> = {
   // getLogs at 1k blocks, so the sweep fans out in parallel fixed windows under a depth budget.
   999: { id: 999, key: "hyperevm", label: "HyperEVM", rpc: "https://hyperliquid-rpc.publicnode.com", native: "HYPE", gt: "hyperevm", explorer: "https://hyperevmscan.io", logWindow: 1_000, logParallel: 8 },
   4663: { id: 4663, key: "robinhood", label: "Robinhood Chain", rpc: "https://rpc.mainnet.chain.robinhood.com", native: "ETH", gt: "robinhood", explorer: "https://robinhoodchain.blockscout.com", logWindow: 5_000_000, archiveRpc: "https://robinhood-rpc.publicnode.com", blockscout: { url: "https://robinhoodchain.blockscout.com", chainId: 4663 } },
-  // Added 2026-10-14. Log windows are what each keyless RPC accepted for one eth_getLogs (measured that day);
+  // Added 2026-10-14. Blockscout Pro (our free key) also indexes Ethereum, Arbitrum, Optimism, Unichain and Ink (checked
+  // 2026-10-22): their holder books come from it, log replay is the fallback. Base and zkSync need a paid plan; the rest
+  // aren't on Blockscout. Log windows are what each keyless RPC accepted for one eth_getLogs (measured that day);
   // Monad's public RPC refuses log queries, so it reads market-only until a provider is set.
-  42161: { id: 42161, key: "arbitrum", label: "Arbitrum", rpc: "https://arb1.arbitrum.io/rpc", native: "ETH", gt: "arbitrum", explorer: "https://arbiscan.io", logWindow: 1_000_000 },
+  42161: { id: 42161, key: "arbitrum", label: "Arbitrum", rpc: "https://arb1.arbitrum.io/rpc", native: "ETH", gt: "arbitrum", explorer: "https://arbiscan.io", logWindow: 1_000_000, blockscout: { url: "https://arbitrum.blockscout.com", chainId: 42161 } },
   43114: { id: 43114, key: "avalanche", label: "Avalanche", rpc: "https://avalanche-c-chain-rpc.publicnode.com", native: "AVAX", gt: "avax", explorer: "https://snowtrace.io", logWindow: 10_000 },
-  10: { id: 10, key: "optimism", label: "Optimism", rpc: "https://optimism-rpc.publicnode.com", native: "ETH", gt: "optimism", explorer: "https://optimistic.etherscan.io", logWindow: 10_000 },
+  10: { id: 10, key: "optimism", label: "Optimism", rpc: "https://optimism-rpc.publicnode.com", native: "ETH", gt: "optimism", explorer: "https://optimistic.etherscan.io", logWindow: 10_000, blockscout: { url: "https://explorer.optimism.io", chainId: 10 } },
   146: { id: 146, key: "sonic", label: "Sonic", rpc: "https://sonic-rpc.publicnode.com", native: "S", gt: "sonic", explorer: "https://sonicscan.org", logWindow: 10_000, logParallel: 4 },
   81457: { id: 81457, key: "blast", label: "Blast", rpc: "https://blast-rpc.publicnode.com", native: "ETH", gt: "blast", explorer: "https://blastscan.io", logWindow: 10_000 },
   59144: { id: 59144, key: "linea", label: "Linea", rpc: "https://rpc.linea.build", native: "ETH", gt: "linea", explorer: "https://lineascan.build", logWindow: 10_000 },
-  130: { id: 130, key: "unichain", label: "Unichain", rpc: "https://unichain-rpc.publicnode.com", native: "ETH", gt: "unichain", explorer: "https://uniscan.xyz", logWindow: 5_000, logParallel: 4 },
+  130: { id: 130, key: "unichain", label: "Unichain", rpc: "https://unichain-rpc.publicnode.com", native: "ETH", gt: "unichain", explorer: "https://uniscan.xyz", logWindow: 5_000, logParallel: 4, blockscout: { url: "https://unichain.blockscout.com", chainId: 130 } },
   80094: { id: 80094, key: "berachain", label: "Berachain", rpc: "https://berachain-rpc.publicnode.com", native: "BERA", gt: "berachain", explorer: "https://berascan.com", logWindow: 10_000 },
   2741: { id: 2741, key: "abstract", label: "Abstract", rpc: "https://api.mainnet.abs.xyz", native: "ETH", gt: "abstract", explorer: "https://abscan.org", logWindow: 100_000 },
-  57073: { id: 57073, key: "ink", label: "Ink", rpc: "https://rpc-gel.inkonchain.com", native: "ETH", gt: "ink", explorer: "https://explorer.inkonchain.com", logWindow: 1_000, logParallel: 8 },
+  57073: { id: 57073, key: "ink", label: "Ink", rpc: "https://rpc-gel.inkonchain.com", native: "ETH", gt: "ink", explorer: "https://explorer.inkonchain.com", logWindow: 1_000, logParallel: 8, blockscout: { url: "https://explorer.inkonchain.com", chainId: 57073 } },
   33139: { id: 33139, key: "apechain", label: "ApeChain", rpc: "https://rpc.apechain.com", native: "APE", gt: "apechain", explorer: "https://apescan.io", logWindow: 100_000 },
   143: { id: 143, key: "monad", label: "Monad", rpc: "https://rpc.monad.xyz", native: "MON", gt: "monad", explorer: "https://monadscan.com" },
   5000: { id: 5000, key: "mantle", label: "Mantle", rpc: "https://rpc.mantle.xyz", native: "MNT", gt: "mantle", explorer: "https://mantlescan.xyz", logWindow: 5_000, logParallel: 4 },

@@ -67,6 +67,21 @@ const ROTATION_MAX_SPREAD = 2;
  * under 60 days old. An old coin gets no sibling read, and an old sibling is no evidence.
  */
 const CUSTODY_AGE_DAYS = 180;
+/**
+ * The same dev's bag in two coins: any core wallet holding >= CABAL_MIN_PCT here that also sits in a coin the same
+ * deployer launched is red on its own, whatever the wallet count. Kimchi (21 Oct): one 9-hour-old wallet on 75.3%
+ * here and 8.8% of the dev's $KIMCHI read "linked" because the cabal bar wanted 3 wallets. Across devs a single
+ * shared wallet stays amber: one-wallet traders sit at 3-20% in a dozen unrelated coins (Kim, fone, STONK).
+ */
+export function sameDevBag(s: SiblingCoin): boolean {
+  return s.same_creator && s.core > 0 && s.core_pct_here >= CABAL_MIN_PCT;
+}
+
+/** Red for the verdict, also on scans stored before sameDevBag joined the cabal read. */
+export function siblingCabal(sib: SiblingOverlap | null | undefined): boolean {
+  return !!sib && (sib.verdict === "cabal" || sib.siblings.some(sameDevBag));
+}
+
 /** Siblings returned, strongest first. */
 const MAX_SIBLINGS = 12;
 /** Holder kinds that are never people: pools, lockers, the bonding curve. */
@@ -394,7 +409,8 @@ export async function readSiblingOverlap(mint: string, holders: SiblingHolderInp
     const isCabal = (s: SiblingCoin) =>
       s.core >= CABAL_MIN_WALLETS &&
       s.core_pct_here >= CABAL_MIN_PCT &&
-      (s.cohort >= COHORT_MIN || (s.core >= HEAVY_MIN_WALLETS && s.core_pct_here >= HEAVY_MIN_PCT) || s.same_creator);
+      (s.cohort >= COHORT_MIN || (s.core >= HEAVY_MIN_WALLETS && s.core_pct_here >= HEAVY_MIN_PCT) || s.same_creator) ||
+      sameDevBag(s);
     const isLinked = (s: SiblingCoin) => (s.core >= LINK_MIN_WALLETS && s.core_pct_here >= LINK_MIN_PCT) || s.same_creator;
     const isRotation = (s: SiblingCoin) => {
       const bags = s.wallets.filter((w) => w.role === "core").map((w) => w.pct_here);
@@ -410,7 +426,7 @@ export async function readSiblingOverlap(mint: string, holders: SiblingHolderInp
     for (const s of (cabal.length ? cabal : linked).slice(0, 3)) {
       if (s.core > 0)
         signals.push(
-          `${s.core} top holder${s.core === 1 ? "" : "s"} holding ${s.core_pct_here.toFixed(1)}% here also hold ${s.core_pct_there.toFixed(1)}% of ${tag(s)}` +
+          `${s.core} top holder${s.core === 1 ? "" : "s"} holding ${s.core_pct_here.toFixed(1)}% here also hold${s.core === 1 ? "s" : ""} ${s.core_pct_there.toFixed(1)}% of ${s.same_creator ? "the same dev's " : ""}${tag(s)}` +
             (s.cohort >= COHORT_MIN ? `, ${s.cohort} of them born within ${COHORT_WINDOW_DAYS} days of each other` : "") +
             (isRotation(s) ? `, all at one bag size: the same wallet set rotated through both coins` : ""),
         );
