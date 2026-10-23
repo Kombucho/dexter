@@ -11,16 +11,19 @@
  * And a model earns its veto (TRUST): enough events in its out-of-sample test to mean anything, a real ranking skill,
  * else it is saved as a candidate and the last trusted one stays live; with none trusted, its number is not used.
  */
-// 18 Oct: Pedro lowered the floor to $2M ("let's change to 2 million mcap minimum"); was $5M from 17 Oct
-export const ACT = { minAgeH: 1, minMcap: 2_000_000 };
-export const FLOOR = `$${ACT.minMcap / 1e6}M`;
-export const LEARN = { minAgeH: 1, minMcap: 200_000 };
+// 21 Oct: Pedro dropped the $2M floor to $80k for older coins ("market is kinda of shit and real organic coins can't push
+// past 80-50k so, for older coins, still at a decent (80k+) mcap I think it's fine"); "older" = 24h+. Was $2M from 18 Oct, $5M from 17 Oct.
+export const ACT = { minAgeH: 24, minMcap: 80_000 };
+const usd = (n: number) => (n >= 1e6 ? `$${n / 1e6}M` : `$${n / 1e3}k`);
+export const FLOOR = usd(ACT.minMcap);
+// LEARN stays the widest sample: never above ACT
+export const LEARN = { minAgeH: 1, minMcap: 80_000 };
 export const JUDGE = ACT;
 export const TRUST = { minEvents: 10, minEventCoins: 8, minAuc: 0.65 };
 
 export const MIN_TRADE_MCAP = ACT.minMcap;
 export const belowFloor = (mcap: number) => !(mcap >= ACT.minMcap);
-export const floorWhy = (mcap: number) => `mcap $${(mcap / 1e6).toFixed(1)}M < $${ACT.minMcap / 1e6}M floor`;
+export const floorWhy = (mcap: number) => `mcap $${Math.round(mcap / 1e3)}k < ${FLOOR} floor`;
 export const inJudge = (mcap: number) => mcap >= JUDGE.minMcap;
 
 /** Does an out-of-sample test earn a model its veto? Returns the verdict and, when not, why. */
