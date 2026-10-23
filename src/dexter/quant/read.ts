@@ -1,5 +1,5 @@
 import { writeFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { FLOOR, LEARN, MIN_TRADE_MCAP, avoided, belowFloor, floorWhy, inJudge, trustOf } from "./floor";
+import { ACT, FLOOR, LEARN, MIN_TRADE_MCAP, avoided, belowFloor, floorWhy, inJudge, trustOf } from "./floor";
 import path from "node:path";
 import { tokenInfo, gmgnSnapshot, gmgnCohorts, trending, trenches, signals, security, holders, tape, kline, type Candle } from "../feeds/gmgn";
 import { bigMoneyFlow, get as gecko } from "../feeds/gecko";
@@ -42,8 +42,8 @@ import * as I from "../../karma/quant/indicators";
  *   bin step and the phase. Jev picks the setup from the phase playbook or skip.
  * Output: data/quant/<timestamp>.json plus a table on stdout. Jev costs ~$0.0001 a call (OpenRouter), no Claude API.
  */
-const UNIVERSE = { minAgeH: 1, minMcap: MIN_TRADE_MCAP };
-const KARMA_TOP = 20, KARMA_CALLS_H = 2; // Pedro, 4 Oct: pump.fun calls of the last 2 hours only
+const UNIVERSE = { minAgeH: ACT.minAgeH, minMcap: MIN_TRADE_MCAP };
+const KARMA_TOP = 20, KARMA_BUYS_H = 12; // Pedro, 23 Oct: the callers' own on-chain buys of the last 12 hours (was pump.fun calls of the last 2h)
 /** Deep dives per sweep: the top DEEP of the screen by 1h volume, plus every Karma-called coin (GMGN, pump.fun and Jev
  *  are the slow, rate-limited sources: 3-min reads and bans when all 50 coins got them, 4 Oct). */
 const DEEP = 15;
@@ -294,7 +294,7 @@ export async function spotRead(mint: string, symbol = "?", row?: Record<string, 
     gmgn_signals_3h: sigs.length ? { count: sigs.length, types: sigs.reduce((a: Record<string, number>, x) => ((a[x.signal_type] = (a[x.signal_type] ?? 0) + 1), a), {}), first_trigger_mcap: Math.round(Math.min(...sigs.map((x) => num(x.first_trigger_mc) || Infinity))) } : null,
     kol_and_smart_money_trades: await tapeRead(mint),
     pump_social: await pumpSocial(mint).catch(() => null),
-    called_by_karma_top_callers: row?.karma_callers ?? null, // Karma's top-20 callers who called it in the last 48h (sweep only)
+    called_by_karma_top_callers: row?.karma_callers ?? null, // Karma's top-20 callers who called it (sweep only; since 23 Oct: who bought it on chain in 12h)
     chart: { ...fastChart(m1, m5, life), h1_4d: candleRead(h1), hourly_volume_last_12h_usd: h1.slice(-12).map((c) => Math.round(c.v)) }, big_money_500usd: await bigMoneyFlow(mint), cohorts_smart_and_bundlers: cohortsFromHolders(top as H[]),
     // isitbundled.com: launch bundles and tools, the dev's week, and which top-100 holders its wallet DB knows as bundlers
     launch_forensics: forensics, known_bundlers_in_top100: await knownBundlersInTop(mint, top as H[]).catch(() => null),
@@ -566,17 +566,27 @@ async function sweep(n = 50, withLp = true) {
   const tr = await trenches(["--type", "completed", "near_completion", "new_creation", "--min-created", `${UNIVERSE.minAgeH * 60}m`, "--min-marketcap", String(UNIVERSE.minMcap)]).catch((e) => (logged("trenches")(e), {} as Record<string, H[]>));
   for (const [kind, rows] of Object.entries(tr ?? {})) if (Array.isArray(rows)) for (const t of rows) add(String(t.address), { ...t, creation_timestamp: t.created_timestamp }, `trenches_${kind}`);
   for (const x of await recentSignals()) add(String(x.token_address), { ...(x.data ?? {}), market_cap: x.market_cap, creation_timestamp: x.data?.creation_timestamp ?? x.data?.open_timestamp }, "signals");
-  // Karma's top callers (by the lower bound of their karma, n >= 8): every coin they called on pump.fun in the last
-  // KARMA_CALLS_H hours (Pedro, 3 Oct: "including karma's top callers called coins")
-  const karmaCalls = new Map<string, { handle: string; grade: string; karma: number; karma_low: number; called_at_mcap: number; minutes_ago: number; multiple: number }[]>();
-  for (const c of topCallers(KARMA_TOP)) {
-    const cs = (await calloutsOf(c.wallet).catch(() => [] as Callout[])).filter((x) => Date.now() - x.createdAt <= KARMA_CALLS_H * 3600_000);
-    for (const x of cs) {
-      karmaCalls.set(x.coinMint, [...(karmaCalls.get(x.coinMint) ?? []), { handle: c.handle, grade: c.grade, karma: c.karma, karma_low: c.karma_low, called_at_mcap: Math.round(x.marketCap), minutes_ago: Math.round((Date.now() - x.createdAt) / 60_000), multiple: +(+x.multiple).toFixed(2) }]);
-      add(x.coinMint, { address: x.coinMint }, `karma_caller_${c.handle}`);
+  // Karma's top callers (by the lower bound of their karma, n >= 8): every coin their own wallets BOUGHT on chain in the
+  // last KARMA_BUYS_H hours, bots (100+ swaps a day) left out. Was their pump.fun callouts of the last 2h (Pedro, 3 Oct:
+  // "including karma's top callers called coins"); the callout list went behind a Cloudflare challenge on 23 Oct, and
+  // Pedro: "those same wallets latest trades on chain (if they're not bots) and timespan to 12 hours".
+  const karmaCalls = new Map<string, { handle: string; grade: string; karma: number; karma_low: number; bought_usd: number; buys: number; sells: number; minutes_ago: number }[]>();
+  const { humanSwaps } = await import("./callertrades");
+  const callerReads = await humanSwaps(topCallers(KARMA_TOP), KARMA_BUYS_H, false);
+  for (const { caller: c, swaps, human } of callerReads) {
+    if (!human) continue;
+    const byMint = new Map<string, typeof swaps>();
+    for (const t of swaps) if (t.mint) byMint.set(t.mint, [...(byMint.get(t.mint) ?? []), t]);
+    for (const [mint, ts] of byMint) {
+      const buys = ts.filter((t) => t.side === "buy");
+      if (!buys.length) continue; // only sold in the window: an exit, not a pick
+      const first = Math.min(...buys.map((t) => t.at));
+      karmaCalls.set(mint, [...(karmaCalls.get(mint) ?? []), { handle: c.handle, grade: c.grade, karma: c.karma, karma_low: c.karma_low, bought_usd: Math.round(buys.reduce((a, t) => a + t.usd, 0)), buys: buys.length, sells: ts.length - buys.length, minutes_ago: Math.round((Date.now() / 1000 - first) / 60) }]);
+      add(mint, { address: mint }, `karma_caller_${c.handle}`);
     }
   }
-  console.log(`discovery: ${karmaCalls.size} coins called by Karma's top ${KARMA_TOP} callers in ${KARMA_CALLS_H}h`);
+  const humans = callerReads.filter((r) => r.human).length;
+  console.log(`discovery: ${karmaCalls.size} coins bought by ${humans} human callers of Karma's top ${KARMA_TOP} in ${KARMA_BUYS_H}h (bots ${callerReads.filter((r) => !r.human && !r.failed).length}, no answer ${callerReads.filter((r) => r.failed).length})`);
   // the gate is the LAUNCH age from GMGN token info (cached, reused by the read): a trenches row's created_timestamp is
   // the GRADUATION time (3 Oct: equal to complete_timestamp on every row, 0 on some; FILLED launched ~15h before it
   // graduated and slipped in), and a migrated coin's open_timestamp is its pool's
@@ -646,7 +656,7 @@ async function sweep(n = 50, withLp = true) {
       // the smallest group that can rug it alone (top100 dumping together always can: it says nothing)
       const alone = r.dossier.exit_impact?.groups.filter((g) => g.wallets && g.group !== "top100" && g.price_left_pct <= 100 - RUG.drop * 100).sort((a, b) => a.wallets - b.wallets)[0];
       const kc = karmaCalls.get(mint);
-      if (kc?.length) console.log(`  called by Karma: ${kc.map((c) => `@${c.handle} ${c.grade} ${c.karma} at $${Math.round(c.called_at_mcap / 1000)}k`).join(", ")}`);
+      if (kc?.length) console.log(`  bought by Karma callers: ${kc.map((c) => `@${c.handle} ${c.grade} ${c.karma} $${c.bought_usd} ${c.minutes_ago}m ago${c.sells ? `, ${c.sells} sells since` : ""}`).join(", ")}`);
       console.log(`spot ${sym} ${spotLine(r)} · ${alone ? `${alone.group} (${alone.wallets} wallets, ${alone.supply_pct}% of supply) can rug it alone` : "no single group can rug it alone"}`);
     }
   };
@@ -1331,6 +1341,7 @@ export async function calloutsOf(wallet: string): Promise<Callout[]> {
   for (let i = 0; i < 4 && !r?.ok; i++) {
     await sleep(i ? 30_000 * i : 2000); // pump.fun's Cloudflare bans past ~1,000 requests an hour
     r = await fetch(`https://frontend-api-v3.pump.fun/callout/list/${wallet}?limit=20&offset=0&sortBy=TIMESTAMP&sortOrder=DESC`, { headers: PUMP_HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (r?.headers.get("cf-mitigated") === "challenge") break; // 23 Oct: Cloudflare's challenge, not a rate limit: waiting won't pass it
   }
   if (!r?.ok) { console.warn(`pump.fun callouts for ${wallet}: ${r?.status ?? "no answer"} after 4 tries`); return []; }
   return (((await r.json().catch(() => ({}))) as { callouts?: Callout[] }).callouts ?? []);
@@ -1392,7 +1403,7 @@ async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
   // one heavy run at a time (lock.ts): a second sweep / rank / thesis waits instead of doubling GeckoTerminal's load
-  if (["sweep", "rank", "thesis", "callsweep", "ichi-backtest", "combo"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
+  if (["sweep", "rank", "thesis", "callsweep", "callertrades", "ichi-backtest", "combo"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
@@ -1414,6 +1425,7 @@ async function main() {
   else if (cmd === "combo") { const C = await import("./combo"); await C.combo(Number(arg) || undefined); process.exit(0); }
   else if (cmd === "calib") { const C = await import("./calib"); await C.calib(); process.exit(0); }
   else if (cmd === "precall") { const P = await import("./precall"); if (arg === "wide") { const Wd = await import("./precall-wide"); if (process.argv[4] === "report") Wd.precallWideReport(); else await Wd.precallWide(Number(process.argv[4]) || Infinity); process.exit(0); } if (arg === "report") P.precallReport(process.argv[4]); else await P.precall(Number(arg) || 50); process.exit(0); }
+  else if (cmd === "callertrades") { const C = await import("./callertrades"); await C.callerTrades(Number(arg) || 40, Number(process.argv[4]) || 72); process.exit(0); }
   else if (cmd === "callsweep") { const C = await import("./callsweep"); await C.callSweep(Number(arg) || 20, Number(process.argv[4]) || 72); process.exit(0); }
   else if (cmd === "winners") { const W = await import("./winners"); await W.winners(); process.exit(0); }
   else if (cmd === "monitor") { const W = await import("./winners"); await W.monitor(); process.exit(0); }
