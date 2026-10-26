@@ -37,7 +37,8 @@ export function writeGmgnTags(mint: string, holders: H[]) {
       const f = h.native_transfer;
       return {
         key: `gtag:${h.address}:${mint}`,
-        v: { v: 1, src: "gmgn", at, tags, pct: h.amount_percentage != null ? Number(h.amount_percentage) : null,
+        // pct in percent (0-100), 4 decimals, as Karma writes it: GMGN's amount_percentage is a fraction
+        v: { v: 1, src: "gmgn", at, tags, pct: h.amount_percentage != null ? +(Number(h.amount_percentage) * 100).toFixed(4) : null,
           funder: f?.from_address ? { from: f.from_address, name: f.name ?? null, amount: f.amount != null ? Number(f.amount) : null, tx: f.tx_hash ?? null, at: f.timestamp ?? null } : null },
       };
     })
