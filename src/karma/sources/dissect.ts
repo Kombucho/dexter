@@ -1,7 +1,8 @@
 import type { KV } from "../cache";
 import { swapPage, type CoinTrade } from "../side-wallets";
 import { pumpFrontFetch } from "./pump-http";
-import { pumpFunLaunch } from "./pumpfun";
+import { pumpFunCoin, pumpFunLaunch } from "./pumpfun";
+import { coinDay } from "./coin-trades";
 import { recordSightings, type Sighting } from "../wallet-memory";
 import { fetchJson } from "../http";
 import { getSolPriceUsd } from "./dexscreener";
@@ -60,6 +61,10 @@ export interface Dissection {
   clusters: Cluster[];
   /** voices: the buyers once twin wallets (lib/karma/twins.ts) count as one; set only when a twin pair bought. */
   flow: { buyers: number; sellers: number; buy_sol: number; sell_sol: number; top5_buy_share: number; new_holders: number; voices?: number; twin_pairs?: number };
+  /** Read from GeckoTerminal's trade list instead of pump.fun's feed: every trade from `full_from`, the bigger ones
+   *  (USD 50 / 300 / 1,500 and up) before it. Flow counts and per-wallet sums before `full_from` are partial. */
+  source?: "geckoterminal";
+  full_from?: number;
   /** What the `sol` amounts are in: SOL on Solana, the chain's native coin (ETH, HYPE…) on EVM. Absent = SOL. */
   unit?: string;
   /** Per wallet over the window read (wallets that moved 0.3+ SOL): SOL in and out, net tokens. */
@@ -73,12 +78,13 @@ async function supplyOf(mint: string, cache: KV): Promise<number | null> {
   if (mint.startsWith("0x")) return (await pumpFunLaunch(mint, cache))?.supply ?? null;
   const res = await pumpFrontFetch(`https://frontend-api-v3.pump.fun/coins-v2/${mint}`, 6000).catch(() => null);
   const j = res?.ok ? ((await res.json().catch(() => null)) as { total_supply?: number; base_decimals?: number } | null) : null;
-  const s = j?.total_supply ? j.total_supply / 10 ** (j.base_decimals ?? 6) : null;
+  // Refused (Cloudflare since 22 Oct 2026): the curve account's supply, through pumpFunCoin's chain read.
+  const s = j?.total_supply ? j.total_supply / 10 ** (j.base_decimals ?? 6) : ((await pumpFunCoin(mint, cache).catch(() => null))?.supply ?? null);
   await cache.set(key, s, 24 * 3600);
   return s;
 }
 
-async function readDay(mint: string): Promise<{ trades: CoinTrade[]; complete: boolean; from: number; to: number } | null> {
+async function readDay(mint: string, cache: KV): Promise<{ trades: CoinTrade[]; complete: boolean; from: number; to: number; full_from?: number; source?: "geckoterminal" } | null> {
   const to = Math.floor(Date.now() / 1000);
   const start = to - WINDOW_S;
   const trades: CoinTrade[] = [];
@@ -87,7 +93,13 @@ async function readDay(mint: string): Promise<{ trades: CoinTrade[]; complete: b
   for (let p = 0; p < MAX_PAGES; p++) {
     const page = await swapPage(mint, cursor);
     if (!page) {
-      if (!p) return null;
+      if (!p) {
+        // pump.fun's feed refused (Cloudflare since 22 Oct 2026): GeckoTerminal's trades, every one for the latest
+        // stretch and the bigger ones for the rest of the day, so the price path and who drove it still cover the day.
+        if (mint.startsWith("0x")) return null;
+        const g = await coinDay(mint, WINDOW_S, cache).catch(() => null);
+        return g ? { trades: g.trades, complete: g.complete, from: g.from, to: g.to, full_from: g.full_from, source: "geckoterminal" } : null;
+      }
       break;
     }
     trades.push(...page.trades.filter((t) => t.at >= start));
@@ -179,7 +191,7 @@ export async function dissect(mint: string, cache: KV, native: string | null = n
   const key = `dissect:${mint}`;
   const hit = await cache.get<Dissection>(key);
   if (hit) return hit;
-  const [day, supply] = await Promise.all([readDay(mint), supplyOf(mint, cache)]);
+  const [day, supply] = await Promise.all([readDay(mint, cache), supplyOf(mint, cache)]);
   if (!day) return null;
   const { trades } = day;
   // SOL thresholds (0.2 SOL to count a buy, 0.3 SOL to list a wallet) carried into the native coin on EVM.
@@ -261,6 +273,7 @@ export async function dissect(mint: string, cache: KV, native: string | null = n
   const first = s[0]?.[1] ?? null;
   const out: Dissection = {
     mint, from: day.from, to: day.to, complete: day.complete, trades_read: trades.length, supply,
+    ...(day.source ? { source: day.source, full_from: day.full_from } : {}),
     price_now: priceNow, mcap_now: priceNow && supply ? priceNow * supply : null,
     change_24h: first && priceNow ? priceNow / first - 1 : null,
     moves, clusters: clusters.slice(0, 5),

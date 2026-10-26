@@ -2,6 +2,7 @@ import type { KV } from "./cache";
 import { RateLimiter } from "./http";
 import type { SolanaRpc } from "./sources/solana";
 import { walletFunder } from "./engine/coin";
+import { pumpFrontFetch } from "./sources/pump-http";
 import { txBalances } from "./sources/wallet-history";
 
 /**
@@ -25,21 +26,16 @@ export const POST_S = 15 * 60;
 const MAX_PAGES = 10;
 const COPY_BOT_LAG_S = 60;
 
-const HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-  Origin: "https://pump.fun",
-  Referer: "https://pump.fun/",
-};
 // ~1 request every 1.5s by default: pump.fun's swap feed starts answering 429 after a few hours at ~1/s.
 const limiter = new RateLimiter(Number(process.env.SIDE_PACE_MS ?? 1500));
 
-export interface CoinTrade { wallet: string; buy: boolean; at: number; sol: number; sig: string; /** Tokens moved, and the USD price per token (the feed carries both). */ tokens?: number; price_usd?: number; /** Trade value in USD (EVM coins carry no SOL amount). */ usd?: number }
+export interface CoinTrade { wallet: string; buy: boolean; at: number; sol: number; sig: string; /** Tokens moved, and the USD price per token (the feed carries both). */ tokens?: number; price_usd?: number; /** Trade value in USD (EVM coins carry no SOL amount). */ usd?: number; /** Another wallet signed and paid the SOL (chain reads only). */ via?: string }
 
 export async function swapPage(mint: string, cursor: string | null): Promise<{ trades: CoinTrade[]; next: string | null } | null> {
   for (let attempt = 0; attempt < 4; attempt++) {
     await limiter.take();
     const url = `https://swap-api.pump.fun/v2/coins/${mint}/trades?limit=100${cursor ? `&cursor=${cursor}` : ""}`;
-    const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const res = await pumpFrontFetch(url, 15_000).catch(() => null);
     if (res?.ok) {
       const j = (await res.json()) as { trades?: Array<{ userAddress: string; type: string; timestamp: string; amountSol: string; tx: string; baseAmount?: string; priceUsd?: string; amountUsd?: string }>; pagination?: { nextCursor?: string; hasMore?: boolean } };
       return {
@@ -232,12 +228,21 @@ export async function isBot(rpc: SolanaRpc, wallet: string): Promise<boolean> {
  * Focus: the share of a wallet's recent pump.fun coins that are this caller's calls. A side wallet works its
  * caller's calls; a spray bot buys whatever is trending and overlaps any popular caller by chance.
  */
-export async function focusOn(wallet: string, callMints: Set<string>): Promise<number | null> {
+export async function focusOn(wallet: string, callMints: Set<string>, cache?: KV): Promise<number | null> {
   await limiter.take();
-  const res = await fetch(`https://frontend-api-v3.pump.fun/user-trades/${wallet}?limit=200`, { headers: HEADERS, signal: AbortSignal.timeout(15_000) }).catch(() => null);
-  if (!res?.ok) return null;
-  const j = (await res.json().catch(() => null)) as { trades?: Array<{ mint: string }> } | null;
-  const coins = new Set((j?.trades ?? []).map((t) => t.mint));
+  const res = await pumpFrontFetch(`https://frontend-api-v3.pump.fun/user-trades/${wallet}?limit=200`, 15_000).catch(() => null);
+  let mints: string[];
+  if (res?.ok) {
+    const j = (await res.json().catch(() => null)) as { trades?: Array<{ mint: string }> } | null;
+    mints = (j?.trades ?? []).map((t) => t.mint);
+  } else {
+    // pump.fun refused (Cloudflare since 22 Oct 2026): the wallet's last 200 trades from the chain (wtrades log).
+    const [{ onchainTrades }, { MemoryCache }] = await Promise.all([import("./sources/onchain-trades"), import("./cache")]);
+    const got = await onchainTrades(wallet, 0, cache ?? new MemoryCache(), { maxTrades: 200, deadline: Date.now() + 15_000 }).catch(() => null);
+    if (!got) return null;
+    mints = got.trades.map((t) => t.mint);
+  }
+  const coins = new Set(mints);
   if (!coins.size) return null;
   return [...coins].filter((m) => callMints.has(m)).length / coins.size;
 }

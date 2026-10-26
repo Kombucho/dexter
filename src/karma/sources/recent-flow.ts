@@ -1,5 +1,6 @@
 import type { KV } from "../cache";
 import { swapPage } from "../side-wallets";
+import { walletsCoinTrades } from "./coin-trades";
 
 /**
  * Recent flow: of a coin's current top holders, who bought and who SOLD in the last few hours. The holder list
@@ -48,7 +49,7 @@ export async function recentFlow(mint: string, wallets: string[], opts: { window
   for (let p = 0; p < maxPages; p++) {
     const page = await swapPage(mint, cursor);
     if (!page) {
-      if (!p) return null;
+      if (!p) return chainFlow(mint, wallets, start, to, windowS, opts.cache);
       break; // a later page failed: keep what was read, marked incomplete
     }
     for (const t of page.trades) {
@@ -81,5 +82,39 @@ export async function recentFlow(mint: string, wallets: string[], opts: { window
 
   const out: RecentFlow = { window_s: windowS, from: complete ? start : oldest, to, trades_read: tradesRead, complete, wallets: flows };
   if (opts.cache) await opts.cache.set<Cached>(key, { ...out, wallets: [...flows.values()] }, TTL_S);
+  return out;
+}
+
+/** Read wallets keep their own trades; the chain has no cheap whole-coin feed, so `trades_read` counts theirs only. */
+const CHAIN_BUDGET_MS = 25_000;
+
+/**
+ * pump.fun's feed refused (Cloudflare since 22 Oct 2026): each holder's trades on the coin from its own token account,
+ * exact. `complete` only when every wallet was read inside the budget.
+ */
+async function chainFlow(mint: string, wallets: string[], start: number, to: number, windowS: number, cache?: KV): Promise<RecentFlow | null> {
+  const { MemoryCache } = await import("../cache");
+  const c = cache ?? new MemoryCache();
+  const got = await walletsCoinTrades(wallets, mint, start, c, Date.now() + CHAIN_BUDGET_MS);
+  if (!got.size) return null;
+  const flows = new Map<string, WalletFlow>();
+  let tradesRead = 0;
+  for (const w of wallets) {
+    const ts = got.get(w);
+    if (!ts) continue;
+    const f: WalletFlow = { wallet: w, bought_sol: 0, sold_sol: 0, buys: 0, sells: 0, last_sell_at: null, last_sell_sig: null };
+    for (const t of ts) {
+      tradesRead++;
+      if (t.buy) { f.buys++; f.bought_sol += t.sol; }
+      else {
+        f.sells++;
+        f.sold_sol += t.sol;
+        if (f.last_sell_at === null) { f.last_sell_at = t.at; f.last_sell_sig = t.sig; }
+      }
+    }
+    flows.set(w, f);
+  }
+  const out: RecentFlow = { window_s: windowS, from: start, to, trades_read: tradesRead, complete: got.size === wallets.length, wallets: flows };
+  if (cache && out.complete) await cache.set<Cached>(`recentflow:${mint}`, { ...out, wallets: [...flows.values()] }, TTL_S);
   return out;
 }

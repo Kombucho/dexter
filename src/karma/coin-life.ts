@@ -1,6 +1,6 @@
 import type { KV } from "./cache";
 import { gtFetch } from "./sources/geckoterminal";
-import { pumpFrontFetch } from "./sources/pump-http";
+import { pumpFunCoin } from "./sources/pumpfun";
 
 /**
  * Where a coin is in its life, for coins past their first day: the launch is history, what matters is what the
@@ -50,7 +50,8 @@ export async function coinLife(mint: string, cache: KV): Promise<CoinLife | null
   type Pool = { attributes?: { price_change_percentage?: Record<string, string>; volume_usd?: Record<string, string>; transactions?: Record<string, { buyers?: number; sellers?: number }>; market_cap_usd?: string | null; fdv_usd?: string | null } };
   const [pools, pump] = await Promise.all([
     gtFetch(`/networks/solana/tokens/${mint}/pools?page=1`).then((r) => (r.ok ? r.json() : null)).catch(() => null) as Promise<{ data?: Pool[] } | null>,
-    pumpFrontFetch(`https://frontend-api-v3.pump.fun/coins-v2/${mint}`, 6000).then((r) => (r?.ok ? r.json() : null)).catch(() => null) as Promise<{ ath_market_cap?: number; usd_market_cap?: number } | null>,
+    // pump.fun's record, or (refused since 22 Oct 2026) its chain + GMGN stand-in: market cap and ATH either way.
+    pumpFunCoin(mint, cache).then((c) => (c ? { ath_market_cap: c.ath_market_cap_usd ?? undefined, usd_market_cap: c.market_cap_usd ?? undefined } : null)).catch(() => null),
   ]);
   const list = pools?.data ?? [];
   if (!list.length && !pump) return null;

@@ -11,6 +11,9 @@ import { pumpFunCandles, pumpFunLaunch } from "./sources/pumpfun";
 import { coinTimeline, type Timeline } from "./coin-timeline";
 import { isFarmFanout } from "./engine/coin";
 import { crewsAmong } from "./co-crews";
+import { walletsCoinTrades } from "./sources/coin-trades";
+import { gmgnTopHolders } from "./sources/gmgn";
+import { db } from "./db";
 
 /**
  * A coin, now: the bins the coin page leads with once the launch is history.
@@ -35,7 +38,8 @@ export interface NowHolder {
   via: string | null;
   entry_mcap: number | null;
   /** Their last day, from the trades read. */
-  day: { buy_sol: number; sell_sol: number; net_tokens: number } | null;
+  /** paid_by: another wallet signed and paid for this holder's trades (a relayer, or a wallet buying into it). */
+  day: { buy_sol: number; sell_sol: number; net_tokens: number; paid_by?: string | null } | null;
   links: string[];
 }
 export interface InsiderGroup { label: string; wallets: number; pct: number; note: string }
@@ -103,7 +107,7 @@ async function priceRatios(mint: string, times: number[], cache: KV): Promise<Ma
   const read = async (tf: typeof HOUR, from: number, to: number, pages: number) => {
     const byT = new Map<number, { o: number; c: number }>();
     for (const pool of pools) {
-      const cs = await getCandles(pool, mint, tf, from, to, cache, pages, "usd").catch(() => []);
+      const cs = await getCandles(pool, mint, tf, from, to, cache, pages, "usd", 1).catch(() => []);
       for (const c of cs) if (!byT.has(c.t)) byT.set(c.t, { o: c.o, c: c.c });
     }
     return [...byT].sort((a, b) => a[0] - b[0]);
@@ -150,6 +154,25 @@ export async function coinNow(mint: string, scan: CoinScan, cache: KV): Promise<
   ]);
   const rows = (hn?.rows ?? []).slice(0, 20);
   const en = scan.holder_entry ?? null;
+  // The day's trades came from GeckoTerminal (pump.fun's feed refused since 22 Oct 2026), where a holder's mid-size
+  // trades before the latest stretch can be missing, or nothing was read: each listed holder's last day from its own
+  // token account instead, exact. Holders the chain read didn't reach keep the trade-list sums.
+  const chainDay = !mint.startsWith("0x") && (!dis || dis.source)
+    ? await walletsCoinTrades(rows.map((r) => r.wallet), mint, Math.floor(Date.now() / 1000) - 24 * 3600, cache, Date.now() + 20_000).catch(() => new Map())
+    : new Map();
+  const dayOf = (w: string): NowHolder["day"] => {
+    const ts = chainDay.get(w);
+    if (!ts) return dis?.wallets[w] ?? null;
+    const d: NonNullable<NowHolder["day"]> = { buy_sol: 0, sell_sol: 0, net_tokens: 0, paid_by: null };
+    const payers = new Map<string, number>();
+    for (const t of ts) {
+      if (t.buy) d.buy_sol += t.sol; else d.sell_sol += t.sol;
+      d.net_tokens += (t.buy ? 1 : -1) * (t.tokens ?? 0);
+      if (t.via) payers.set(t.via, (payers.get(t.via) ?? 0) + t.sol);
+    }
+    d.paid_by = [...payers].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return d.buy_sol + d.sell_sol >= 0.3 ? d : null;
+  };
   const entry = new Map((en?.entries ?? []).map((e) => [e.wallet, e]));
   const launch = en?.launch_t ?? (scan.age_seconds != null ? scan.checked_at - scan.age_seconds : null);
 
@@ -209,7 +232,7 @@ export async function coinNow(mint: string, scan: CoinScan, cache: KV): Promise<
       wallet: r.wallet, pct: r.pct, handle: r.handle, verdict: r.verdict, tags: r.tags,
       in_after_s: e?.after_launch_s ?? null, via: e?.via ?? null,
       entry_mcap: entryMcap(e?.entry_t),
-      day: dis?.wallets[r.wallet] ?? null,
+      day: dayOf(r.wallet),
       links,
     };
   });
@@ -228,4 +251,63 @@ export async function coinNow(mint: string, scan: CoinScan, cache: KV): Promise<
     if (l.length) linked[w] = l;
   }
   return { linked, age_s: launch ? Math.floor(Date.now() / 1000) - launch : scan.age_seconds, holders_n: scan.summary?.holder_count ?? null, scanned_at: scan.checked_at, holders, insiders, dissection: dis, graded, timeline };
+}
+
+// ── Overlap with the scan ────────────────────────────────────────────────────────────────────────────────────
+// A fresh coin used to wait twice: ~2 min for the scan, then ~1.7 min more for this read, which the page asks for
+// only after the scan renders (measured live 23 Oct 2026: 114 + 106 s). Its slow parts don't need the scan: the day's
+// trades, the candles, the top holders' own trades. So they start with the scan, the finished read is stored
+// (`coinnow:<mint>`, 5 minutes), and the /now route serves that copy, or waits for one being built, instead of
+// starting over on whichever instance the page's request lands on.
+
+const NOW_TTL_MS = 5 * 60_000;
+const PENDING_MS = 4 * 60_000;
+const key = (mint: string) => `coinnow:${mint}`;
+type StoredNow = { at: number; now?: CoinNow; pending?: boolean };
+
+async function readStoredNow(mint: string): Promise<StoredNow | null> {
+  const c = db();
+  if (!c) return null;
+  const { data } = await c.from("wallet_facts").select("v").eq("key", key(mint)).maybeSingle().then((r) => r, () => ({ data: null }));
+  return (data?.v as StoredNow | undefined) ?? null;
+}
+
+async function writeStoredNow(mint: string, v: StoredNow): Promise<void> {
+  await db()?.from("wallet_facts").upsert({ key: key(mint), v, exp: new Date(Date.now() + NOW_TTL_MS).toISOString(), updated_at: new Date().toISOString() }, { onConflict: "key" }).then(() => undefined, () => undefined);
+}
+
+/**
+ * Start the slow reads for a coin being scanned. Returns the promise for after(): await it, then finishNow.
+ * Best effort throughout: a failure here only means the page's read does the work itself, as before.
+ */
+export function prewarmNow(mint: string, cache: KV): Promise<unknown> {
+  if (mint.startsWith("0x")) return Promise.resolve();
+  void writeStoredNow(mint, { at: Date.now(), pending: true });
+  const since = Math.floor(Date.now() / 1000) - 24 * 3600;
+  return Promise.allSettled([
+    dissect(mint, cache),
+    coinTimeline(mint, cache),
+    gmgnTopHolders(mint, cache).then((rows) =>
+      rows ? walletsCoinTrades(rows.filter((r) => r.addr_type === 0).slice(0, 20).map((r) => r.address), mint, since, cache, Date.now() + 25_000) : null,
+    ),
+  ]);
+}
+
+/** After the scan: build the read on the warm caches and store it for the page's request. */
+export async function finishNow(mint: string, scan: CoinScan, cache: KV, warm: Promise<unknown>): Promise<void> {
+  if (!scan.eligible || !scan.holders?.length) return writeStoredNow(mint, { at: Date.now() });
+  await warm.catch(() => undefined);
+  const now = await coinNow(mint, scan, cache).catch(() => null);
+  await writeStoredNow(mint, now ? { at: Date.now(), now } : { at: Date.now() });
+}
+
+/** The stored read when fresh; when one is being built, wait for it (up to `waitMs`). Null: build it here. */
+export async function storedNow(mint: string, scannedAt: number, waitMs = 150_000): Promise<CoinNow | null> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const s = await readStoredNow(mint).catch(() => null);
+    if (s?.now && Date.now() - s.at < NOW_TTL_MS && s.now.scanned_at >= scannedAt) return s.now;
+    if (!s?.pending || Date.now() - s.at > PENDING_MS || Date.now() > until) return null;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
 }

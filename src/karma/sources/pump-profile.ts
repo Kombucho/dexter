@@ -1,4 +1,5 @@
 import { pumpFetch } from "../callouts";
+import { gmgnGet } from "./gmgn";
 
 /**
  * The pump.fun profile behind a wallet: X handle, follower count, bio, avatar, ban status. The X handle is the
@@ -25,8 +26,24 @@ export function xFromBio(bio: string | null | undefined): string | null {
   return m && !["home", "i", "intent", "share", "search"].includes(m[1].toLowerCase()) ? m[1] : null;
 }
 
-export async function fetchPumpProfile(wallet: string): Promise<PumpIdentity | null> {
+/**
+ * pump.fun refused (Cloudflare since 22 Oct 2026): the X account the owner bound to the wallet on GMGN, laid over the
+ * profile Karma already had (its pump.fun name, avatar and bio stay). Nothing bound and nothing on file: null.
+ */
+async function gmgnIdentity(wallet: string, prior: PumpIdentity | null): Promise<PumpIdentity | null> {
+  const d = await gmgnGet<{ common?: { twitter_username?: string; twitter_bind?: boolean; twitter_fans_num?: number; avatar?: string } }>(
+    "/v1/user/wallet_stats", { chain: "sol", wallet_address: wallet, period: "7d" },
+  ).catch(() => null);
+  const c = d?.common;
+  const x = c?.twitter_bind && c.twitter_username ? c.twitter_username : null;
+  if (!x) return prior;
+  const base: PumpIdentity = prior ?? { username: null, x_username: null, followers: null, bio: null, avatar_url: null, banned: false, is_pump_user: false, checked_at: 0 };
+  return { ...base, x_username: base.x_username ?? x, followers: base.followers ?? c?.twitter_fans_num ?? null, avatar_url: base.avatar_url ?? c?.avatar ?? null, checked_at: Math.floor(Date.now() / 1000) };
+}
+
+export async function fetchPumpProfile(wallet: string, prior: PumpIdentity | null = null): Promise<PumpIdentity | null> {
   const res = await pumpFetch(`https://frontend-api-v3.pump.fun/users/${wallet}`).catch(() => null);
+  if (res?.status === 403) return gmgnIdentity(wallet, prior);
   if (!res?.ok) return null;
   const j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!j) return null;

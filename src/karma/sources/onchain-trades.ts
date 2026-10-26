@@ -31,7 +31,7 @@ const RESERVE_MS = 25_000;
 const LATER_WALK_MS = 12_000;
 
 /** Stablecoins a wallet can trade against instead of SOL: the leg is the USD amount itself. */
-const STABLES = new Set(["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]);
+export const STABLES = new Set(["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB"]);
 
 /** m mint, t time, b buy, q coin amount, s SOL leg, u stablecoin leg (USD), tx signature. */
 interface LoggedTrade { m: string; t: number; b: boolean; q: number; s?: number; u?: number; tx: string }

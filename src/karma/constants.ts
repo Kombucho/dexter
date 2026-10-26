@@ -1,5 +1,7 @@
 export const WSOL_MINT = "So11111111111111111111111111111111111111112";
 export const PUMP_FUN_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+/** pump.fun's fee program: a coin whose creator fees are shared points its curve's creator at a config this program owns. */
+export const PUMP_FEE_PROGRAM = "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ";
 
 /** Infra owners that must never be "scored" as holders: burn, AMM authorities, lockers. */
 export const INFRA_OWNERS = new Set([
@@ -16,6 +18,7 @@ export const INFRA_OWNERS = new Set([
 export const MAJOR_MINTS = new Set([
   "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+  "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB", // USD1 (World Liberty): routes and wallets pay in it (scribes, 23 Oct 2026)
   "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", // WBTC (Portal)
   "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", // WETH (Portal)
   "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", // jitoSOL

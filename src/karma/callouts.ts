@@ -444,7 +444,7 @@ async function venuesOf(wallet: string, sigs: Map<string, string>, at: Map<strin
  * and a wallet trading from another app has none. Same shape, so the dump-vs-victim labelling is unchanged.
  * Realized PnL counts the share of the bag sold: sale proceeds against that share of the cost.
  */
-function positionsFromTrades(trades: PumpTrade[]): Map<string, PumpPosition> {
+export function positionsFromTrades(trades: PumpTrade[]): Map<string, PumpPosition> {
   const book = new Map<string, { bought: number; sold: number; cost: number; proceeds: number; last: string }>();
   for (const t of trades) {
     const b = book.get(t.mint) ?? { bought: 0, sold: 0, cost: 0, proceeds: 0, last: t.timestamp };
@@ -774,7 +774,7 @@ export async function scoreCallouts(wallet: string, opts: ScoreOptions): Promise
   const score = aggregate(wallet, tokens, 0, SCORING, now);
   // Who it is: the pump.fun profile (X handle linked through pump.fun's own sign-in, avatar, followers), read on
   // every scoring so a re-score never loses the face the card shows.
-  const identity = (await fetchPumpProfile(wallet).catch(() => null)) ?? opts.priorIdentity ?? null;
+  const identity = (await fetchPumpProfile(wallet, opts.priorIdentity ?? null).catch(() => null)) ?? opts.priorIdentity ?? null;
   const report: CallerReport = {
     handle: handle ?? identity?.x_username ?? null, wallet,
     ...(identity ? { identity } : {}), computed_at: now, config_version: CALLOUT_MODEL,

@@ -5,7 +5,10 @@ import { trackPlatforms } from "../platform-memory";
 import { INFRA_OWNERS } from "../constants";
 import { LAUNCHPAD_PROGRAMS, findCreationAnywhere } from "./creation";
 import type { SolanaRpc } from "./solana";
-import { PUMP_HEADERS } from "./pumpfun";
+import { MemoryCache } from "../cache";
+import { gmgnTokenInfo } from "./gmgn";
+import { pumpFrontFetch } from "./pump-http";
+import { pumpCurveOnChain, pumpFunCurveAddress } from "./pumpfun";
 import { JITO_TIP_ACCOUNTS } from "./terminals";
 
 /**
@@ -118,9 +121,24 @@ function launchpadOf(keys: string[]): string | null {
 }
 
 async function pumpCoinRecord(mint: string): Promise<Record<string, unknown> | null> {
-  const res = await fetch(`https://frontend-api-v3.pump.fun/coins-v2/${mint}`, { headers: PUMP_HEADERS, signal: AbortSignal.timeout(8000) }).catch(() => null);
-  if (!res?.ok) return null;
-  return ((await res.json().catch(() => null)) as Record<string, unknown> | null) ?? null;
+  const res = await pumpFrontFetch(`https://frontend-api-v3.pump.fun/coins-v2/${mint}`, 8000).catch(() => null);
+  if (res?.ok) return ((await res.json().catch(() => null)) as Record<string, unknown> | null) ?? null;
+  if (res?.status !== 403) return null;
+  // Refused (Cloudflare since 22 Oct 2026): the same fields from the chain (creator, curve) and GMGN's record
+  // (launch time, pool, image and links). No metadata URI there, so the metadata host check goes unread.
+  const [chain, info] = await Promise.all([pumpCurveOnChain(mint).catch(() => null), gmgnTokenInfo(mint, new MemoryCache()).catch(() => null)]);
+  if (!chain) return null;
+  const link = info?.link ?? {};
+  return {
+    creator: chain.creator ?? info?.dev?.creator_address ?? null,
+    created_timestamp: info?.creation_timestamp ? Number(info.creation_timestamp) * 1000 : null,
+    bonding_curve: await pumpFunCurveAddress(mint),
+    pool_address: info?.migrated_pool || info?.biggest_pool_address || null,
+    image_uri: info?.logo || null,
+    twitter: link.twitter_username ? `https://x.com/${link.twitter_username}` : null,
+    website: link.website || null,
+    telegram: link.telegram || null,
+  };
 }
 
 /** The create transaction: the creator's signature in the launch second whose receipt touches the mint. */

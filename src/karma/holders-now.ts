@@ -64,7 +64,7 @@ const STYLE_TAG: Record<string, { tag: string; bad: boolean }> = {
 };
 
 interface Facts {
-  callrep?: { kind?: string; trust?: { grade?: string } | null; handle?: string | null; identity?: { x_username?: string | null; x_in_bio?: string | null; bio?: string | null; username?: string | null } | null };
+  callrep?: { kind?: string; trust?: { grade?: string; karma?: number } | null; handle?: string | null; identity?: { x_username?: string | null; x_in_bio?: string | null; bio?: string | null; username?: string | null } | null };
   devrep?: { is_dev?: boolean | null; dumps?: number; launches?: number; trust?: { grade?: string } | null };
   seen?: { sightings?: Sighting[] };
   style?: StyleFact;
@@ -297,4 +297,19 @@ export async function holdersNow(mint: string, holders: CoinHolder[], scannedAt:
   const prev = (await snapshots(mint).catch(() => [])).find((s) => s.t < scannedAt - 60);
   const now = top.map((h) => [h.wallet, Math.round(h.pct_supply * 100) / 100] as [string, number]);
   return { rows, bad_pct: sum("bad"), good_pct: sum("good"), unknown_pct: sum("unknown"), since: prev ? diff(prev, now) : null };
+}
+
+/**
+ * Karma's record on any wallets, judged like the top holders (grades, wallet memory, trading style, platform), for
+ * lists that aren't the holder book: the coin page's latest buyers. One batched read of stored facts, no RPC.
+ */
+export async function recordsFor(wallets: string[]): Promise<Map<string, HolderRecord & { grade: string | null; karma: number | null; kind: string | null }>> {
+  const facts = await factsFor(wallets);
+  const out = new Map<string, HolderRecord & { grade: string | null; karma: number | null; kind: string | null }>();
+  for (const w of wallets) {
+    const f = facts.get(w);
+    const shell = { wallet: w, pct_supply: 0, kind: "wallet", handle: null, grade: null } as unknown as CoinHolder;
+    out.set(w, { ...judge(shell, f), grade: f?.callrep?.trust?.grade ?? null, karma: f?.callrep?.trust?.karma ?? null, kind: f?.callrep?.kind ?? null });
+  }
+  return out;
 }

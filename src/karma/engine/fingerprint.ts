@@ -2,6 +2,8 @@ import type { KV } from "../cache";
 import { RateLimiter } from "../http";
 import { fetchSolPrice } from "../callouts";
 import { onchainTrades } from "../sources/onchain-trades";
+import { pumpBlocked } from "../sources/pump-http";
+import { pumpLaunchTimes } from "../sources/pumpfun";
 
 /**
  * Live behaviour read for wallets with NO public callouts — the answer to "most pastes
@@ -172,19 +174,21 @@ export async function fingerprintWallet(wallet: string, cache: KV, now: number):
   const sampled = [...firstBuy.entries()].sort((a, b) => b[1] - a[1]).slice(0, TH.sniperSampleMints);
   let sniped = 0;
   let sniperSampled = 0;
+  // Creation time and creator never change: pump.fun's record when it answers, otherwise (Cloudflare since 22 Oct
+  // 2026) the curve pool's creation on GeckoTerminal and the curve account's creator, both kept for good.
+  const launches = await pumpLaunchTimes(sampled.map(([m]) => m), cache).catch(() => new Map<string, { created: number; creator: string | null }>());
   for (const [mint, buyAt] of sampled) {
     try {
-      // Creation time and creator never change → cached forever; the per-wallet cost amortises to ~0.
-      const key = `pump_coin:${mint}`;
-      let coin = await cache.get<{ created: number; creator: string | null }>(key);
-      if (!coin) {
+      let coin = launches.get(mint) ?? null;
+      if (!coin && !pumpBlocked()) {
         const cRes = await pumpFetch(`https://frontend-api-v3.pump.fun/coins-v2/${mint}`);
         if (!cRes || !cRes.ok) continue;
         const j = (await cRes.json()) as { created_timestamp?: number; creator?: string };
         if (!j.created_timestamp) continue;
         coin = { created: j.created_timestamp > 1e12 ? j.created_timestamp / 1000 : j.created_timestamp, creator: j.creator ?? null };
-        await cache.set(key, coin);
+        await cache.set(`launcht:${mint}`, coin);
       }
+      if (!coin) continue;
       // Buying your own launch at second zero is launching, not sniping.
       if (coin.creator === wallet) continue;
       const created = coin.created;

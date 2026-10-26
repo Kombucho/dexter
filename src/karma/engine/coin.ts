@@ -5,7 +5,7 @@ import { lowPriority } from "../http";
 import { INFRA_OWNERS } from "../constants";
 import { SCORING, type ScoringConfig } from "../scoring.config";
 import { getTokenMeta } from "../sources/dexscreener";
-import { pumpFunCandles, pumpFunCoin, pumpFunCurveAddress, pumpFunDevStats, pumpFunEvmCoin } from "../sources/pumpfun";
+import { pumpFunCandles, pumpFunCoin, pumpFunCurveAddress, pumpFunDevStats, pumpFunEvmCoin, type PumpDevStats } from "../sources/pumpfun";
 import { findEvmChain, findEvmCoin, type EvmCoinRecord, type EvmCoinSource } from "../sources/evm-lookup";
 import { blockscoutHolders, evmBalanceOf, evmChain, evmChains, evmTotalSupply, evmWallet, reconstructHolders, type EvmHolderBook } from "../sources/evm";
 import { evmCoinHolders, evmContractCreation, evmContracts, evmHolderClusters, evmSafes, evmWalletBirths, readEvmHolderEntries } from "../sources/evm-entry";
@@ -1141,7 +1141,10 @@ export async function scanCoin(
         const found = raw.find((h) => h.owner === creator);
         const [devAge, devStats, fan] = await Promise.all([
           walletAgeDays(rpc, creator, now, cache).catch(() => null),
-          pumpFunDevStats(creator, cache, cfg.coin.devAliveMcapUsd).catch(() => null),
+          pumpFunDevStats(creator, cache, cfg.coin.devAliveMcapUsd)
+            .catch(() => null)
+            // pump.fun refusing us (22 Oct 2026): the launch graveyard from the dev's stored Dev Karma read, when there is one.
+            .then(async (s) => s ?? storedDevStats(creator)),
           funderFanout(rpc, creator, cache, cfg).catch(() => null),
         ]);
         const fo = fan && !fan.exchange ? fan.fo : null;
@@ -1540,4 +1543,12 @@ function explainEvenBook(ms: MarketStructure, en: EntryRead): void {
   const each = bag >= 0.1 ? bag.toFixed(1) : bag.toFixed(3);
   const reach = bag > 0 ? `, enough for ~${Math.round(100 / bag).toLocaleString()} wallets at that size` : "";
   sig.text = `one wallet (${top.from.slice(0, 4)}…${top.from.slice(-4)}) sent ${got.length} of the top ${en.entries.length} holders exactly ${each}% each${when}${reach}: a distributed book, the sender chose who holds it`;
+}
+
+/** A dev's launch counts from the stored Dev Karma read (no alive count there: that's a live mcap read). */
+async function storedDevStats(dev: string): Promise<(Omit<PumpDevStats, "alive"> & { alive: number | null }) | null> {
+  const { getStoredDev } = await import("../dev-karma");
+  const d = await getStoredDev(dev).catch(() => null);
+  if (!d || "not_a_dev" in d) return null;
+  return { launches: d.launches, capped: d.capped, graduated: d.graduated, alive: null, read: d.read ?? d.launches };
 }

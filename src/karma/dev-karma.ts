@@ -1,6 +1,6 @@
 import type { KV } from "./cache";
 import { db } from "./db";
-import { pumpFetch } from "./callouts";
+import { fetchWalletTrades, positionsFromTrades, pumpFetch } from "./callouts";
 import { gradeFromKarma, posteriorSd, shrink } from "./engine/rules";
 import { DEV_PRIORS, GRADE_TITLES, SCORING } from "./scoring.config";
 import type { Grade } from "./types";
@@ -270,7 +270,7 @@ async function pumpJson<T>(url: string): Promise<T | null> {
  */
 export async function scoreDev(rpc: SolanaRpc, wallet: string, cache: KV, nowMs = Date.now()): Promise<DevReport | null> {
   // Every launch, newest first (sources/pumpfun creatorCoins). An unreadable list throws: never "not a dev".
-  const got = await creatorCoins(wallet, pumpFetch, MAX_LAUNCH_PAGES);
+  const got = await creatorCoins(wallet, pumpFetch, MAX_LAUNCH_PAGES, cache);
   if (!got) throw new Error("pump.fun creator list unavailable");
   const coins = got.coins as PumpCoin[];
   if (!coins.length) return null;
@@ -282,6 +282,16 @@ export async function scoreDev(rpc: SolanaRpc, wallet: string, cache: KV, nowMs 
     const qs = settledCoins.slice(i, i + 40).map((c) => `mints=${c.mint}`).join("&");
     const r = await pumpJson<{ positions?: PumpPos[] }>(`https://frontend-api-v3.pump.fun/user-positions/${wallet}?${qs}&updatesLimit=0`);
     for (const p of r?.positions ?? []) pos.set(p.coinMint, p);
+  }
+  // pump.fun's positions refused (Cloudflare since 22 Oct 2026): the dev's own book on each launch, rebuilt from its
+  // on-chain trades back to the oldest settled launch (the durable wtrades log, so a re-score reads only what's new).
+  if (!pos.size && settledCoins.length) {
+    const since = Math.floor(Math.min(...settledCoins.map((c) => c.created_timestamp)) / 1000);
+    const want = new Set(settledCoins.map((c) => c.mint));
+    const trades = await fetchWalletTrades(wallet, since, undefined, cache).catch(() => null);
+    for (const [m, p] of trades ? positionsFromTrades(trades.filter((t) => want.has(t.mint))) : []) {
+      pos.set(m, { coinMint: m, isExited: p.isExited, amountHeld: p.amountHeld, amountBought: p.amountBought, pnlUsd: p.realizedPnlUsd, realizedPnlUsd: p.realizedPnlUsd });
+    }
   }
   const launches = coins.map((c) => classifyLaunch(c, pos.get(c.mint), nowMs)).sort((a, b) => b.created - a.created);
 

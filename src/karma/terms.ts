@@ -25,6 +25,7 @@ export const TERMS: Record<string, { says: string; anchor?: string }> = {
   STEADY: { says: "Not moving much either way." },
   // The coin, now.
   "TWIN WALLETS": { says: "Two wallets that, on many coins and for many different callers, buy in the same second in matching sizes and sell in the same second. Karma counts them as one buyer. It doesn't say anything about the coin itself.", anchor: "twin-wallets" },
+  "PAID BY": { says: "Another wallet signed this holder's trades and paid the SOL. Either a trading app paying on its user's behalf, or one wallet buying a coin into another. Open the payer to see which: an app pays for thousands of strangers, a person pays for a few wallets." },
   // The dev card.
   "LAUNCH FACTORY": { says: "This dev has launched 50 or more coins. That's a bot or a shop shipping coins in bulk, not someone building one project: a few of them graduating doesn't change that. Expect this coin to be dropped like the others." },
   // The corner profile (My Karma).

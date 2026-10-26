@@ -111,6 +111,8 @@ export async function getCandles(
   cache: KV,
   maxPages = 4,
   currency: "token" | "usd" = "token",
+  /** Retries per page on a 429 or 5xx. A live read with another source behind it passes 1 and moves on. */
+  retries?: number,
 ): Promise<Candle[]> {
   const now = Math.floor(Date.now() / 1000);
   const rows = new Map<number, Row>();
@@ -120,7 +122,7 @@ export async function getCandles(
     const key = `ohlcv:${pool}:${mint}:${tf.timeframe}${tf.aggregate}:${before}${currency === "usd" ? ":usd" : ""}`;
     let list = await cache.get<Row[]>(key);
     if (!list) {
-      list = await fetchOhlcv(pool, mint, tf, before, currency);
+      list = await fetchOhlcv(pool, mint, tf, before, currency, retries);
       await cache.set(key, list, before < now - 3600 ? undefined : 600);
     }
     for (const r of list) rows.set(r[0], r);
@@ -136,16 +138,42 @@ export async function getCandles(
     .sort((a, b) => a.t - b.t);
 }
 
-async function fetchOhlcv(pool: string, mint: string, tf: Timeframe, before: number, currency: "token" | "usd" = "token"): Promise<Row[]> {
+async function fetchOhlcv(pool: string, mint: string, tf: Timeframe, before: number, currency: "token" | "usd" = "token", retries?: number): Promise<Row[]> {
   const url =
     `${BASE}/pools/${pool}/ohlcv/${tf.timeframe}?aggregate=${tf.aggregate}` +
     `&before_timestamp=${before}&limit=${PAGE}&currency=${currency}&token=${mint}`;
   try {
-    const json = await gtJson<{ data?: { attributes?: { ohlcv_list?: Row[] } } }>(url);
+    const json = await gtJson<{ data?: { attributes?: { ohlcv_list?: Row[] } } }>(url, retries === undefined ? {} : { retries });
     return json.data?.attributes?.ohlcv_list ?? [];
   } catch (err) {
     // 401: beyond the public 180-day window. 404: pool not indexed. Both mean "no data", not a crash.
     if (err instanceof HttpError && [400, 401, 404].includes(err.status)) return [];
     throw err;
   }
+}
+
+export interface GtPool { address: string; dex: string; reserve_usd: number; quote: string }
+
+/**
+ * Every pool GeckoTerminal has for a mint, deepest first, whatever it's paired against (SOL, USDC, PUMP, or another
+ * coin on pump.fun's paired-asset curves, whose curve isn't the SOL curve's address). One call, cached 10 minutes.
+ */
+export async function gtTokenPools(mint: string, cache: KV): Promise<GtPool[]> {
+  const key = `gt_pools:${mint}`;
+  const hit = await cache.get<GtPool[]>(key);
+  if (hit) return hit;
+  type P = { attributes?: { address?: string; reserve_in_usd?: string }; relationships?: { dex?: { data?: { id?: string } }; quote_token?: { data?: { id?: string } } } };
+  const j = await gtJson<{ data?: P[] }>(`/networks/solana/tokens/${mint}/pools?page=1`, { retries: 1, timeoutMs: 10_000 }).catch(() => null);
+  if (!j) return [];
+  const pools = (j.data ?? [])
+    .map((p) => ({
+      address: p.attributes?.address ?? "",
+      dex: p.relationships?.dex?.data?.id ?? "",
+      reserve_usd: Number(p.attributes?.reserve_in_usd) || 0,
+      quote: (p.relationships?.quote_token?.data?.id ?? "").replace(/^solana_/, ""),
+    }))
+    .filter((p) => p.address)
+    .sort((a, b) => b.reserve_usd - a.reserve_usd);
+  await cache.set(key, pools, 600);
+  return pools;
 }

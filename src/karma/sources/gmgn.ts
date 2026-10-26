@@ -165,15 +165,23 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : n
  * the scan does). Fresh wallets are read off the top 100, where GMGN tags them. Cached 5 minutes. Null without a key,
  * with the breaker open, or when GMGN doesn't know the coin.
  */
+const topInFlight = new Map<string, Promise<GmgnHolderRow[] | null>>();
+
 export async function gmgnTopHolders(mint: string, cache: KV): Promise<GmgnHolderRow[] | null> {
   if (!KEY() || mint.startsWith("0x")) return null;
   const key = `gmgn_top:${mint}`;
   const hit = await cache.get<GmgnHolderRow[] | null>(key);
   if (hit !== undefined) return hit;
-  const d = await gmgnGet("/v1/market/token_top_holders", { chain: "sol", address: mint, limit: "100" });
-  const rows = d ? rowsOf(d) : null;
-  if (rows) await cache.set(key, rows, 300);
-  return rows;
+  // The scan and the page's "now" prewarm ask at once: one paced call serves both.
+  const running = topInFlight.get(mint);
+  if (running) return running;
+  const p = gmgnGet("/v1/market/token_top_holders", { chain: "sol", address: mint, limit: "100" }).then(async (d) => {
+    const rows = d ? rowsOf(d) : null;
+    if (rows) await cache.set(key, rows, 300);
+    return rows;
+  });
+  topInFlight.set(mint, p);
+  return p.finally(() => topInFlight.delete(mint));
 }
 
 /** Each top holder's birth and first funder, for the scan's caches. */
@@ -193,14 +201,95 @@ export function originsOf(rows: GmgnHolderRow[]): GmgnCoinRead["origins"] {
   return origins;
 }
 
+/**
+ * GMGN's whole coin record (`/v1/token/info`), raw, cached 5 minutes: the scan's GMGN read and every pump.fun
+ * fallback (launch time, supply, price, ATH, holder count, name and logo, the dev and their launch count) share one call.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function gmgnTokenInfo(mint: string, cache: KV, live = true): Promise<any | null> {
+  if (!KEY() || mint.startsWith("0x")) return null;
+  const key = `gmgn_info:${mint}`;
+  const hit = await cache.get<unknown>(key);
+  if (hit !== undefined) return hit;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const info = await gmgnGet<any>("/v1/token/info", { chain: "sol", address: mint }, live);
+  if (info) await cache.set(key, info, 300);
+  return info;
+}
+
+/** What GMGN gives for pump.fun's coins-v2 record, in its shape. Null without GMGN or when it doesn't know the coin. */
+export async function gmgnPumpRecord(mint: string, cache: KV, live = true): Promise<{
+  name: string | null; symbol: string | null; image: string | null; creator: string | null; created_ms: number | null;
+  supply: number | null; price_usd: number | null; market_cap_usd: number | null; ath_market_cap_usd: number | null;
+  pool_address: string | null; quote_mint: string | null; liquidity_usd: number | null; holders: number | null; complete: boolean | null;
+  launchpad: string | null; dev_launches: number | null;
+} | null> {
+  const i = await gmgnTokenInfo(mint, cache, live);
+  if (!i) return null;
+  const n = (v: unknown) => { const x = Number(v); return v != null && v !== "" && Number.isFinite(x) ? x : null; };
+  const supply = n(i.total_supply);
+  const price = n(i.price?.price);
+  const ath = n(i.ath_price);
+  return {
+    name: i.name || null,
+    symbol: i.symbol || null,
+    image: i.logo || null,
+    creator: i.dev?.creator_address || null,
+    created_ms: n(i.creation_timestamp) ? n(i.creation_timestamp)! * 1000 : null,
+    supply,
+    price_usd: price,
+    market_cap_usd: price != null && supply ? price * supply : null,
+    ath_market_cap_usd: ath != null && supply ? ath * supply : null,
+    pool_address: i.pool?.pool_address || i.biggest_pool_address || null,
+    quote_mint: i.pool?.quote_address || null,
+    liquidity_usd: n(i.liquidity),
+    holders: n(i.holder_count ?? i.stat?.holder_count),
+    // launchpad_status 1 = migrated off the curve (scribes: migrated_timestamp set, launchpad_progress 1).
+    complete: i.launchpad_status == null ? null : Number(i.launchpad_status) === 1,
+    launchpad: i.launchpad || null,
+    dev_launches: n(i.stat?.creator_created_count),
+  };
+}
+
+/**
+ * A wallet's created coins from GMGN (`/v1/user/created_tokens`): every launchpad GMGN indexes, up to ~100 coins
+ * listed, with the full counts beside them (inner = still on the curve, open = graduated). Measured 23 Oct 2026
+ * against pump.fun's own counts: 18 vs 16 and 321 vs 302 launches (GMGN is a little fuller). Null when unreadable.
+ */
+export async function gmgnCreatedTokens(wallet: string, cache: KV, live = true): Promise<{
+  total: number; graduated: number;
+  coins: Array<{ mint: string; symbol: string | null; created_timestamp: number; complete: boolean; usd_market_cap: number | null; ath_market_cap: number | null; program: string | null }>;
+} | null> {
+  if (!KEY()) return null;
+  const key = `gmgn_created:${wallet}`;
+  const hit = await cache.get<Awaited<ReturnType<typeof gmgnCreatedTokens>>>(key);
+  if (hit !== undefined) return hit;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const d = await gmgnGet<any>("/v1/user/created_tokens", { chain: "sol", wallet_address: wallet }, live);
+  if (!d) return null;
+  const n = (v: unknown) => { const x = Number(v); return v != null && v !== "" && Number.isFinite(x) ? x : null; };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const coins = (Array.isArray(d.tokens) ? d.tokens : []).map((t: any) => ({
+    mint: String(t.token_address),
+    symbol: t.symbol || null,
+    created_timestamp: (n(t.create_timestamp) ?? 0) * 1000,
+    complete: !!t.is_open,
+    usd_market_cap: n(t.market_cap),
+    ath_market_cap: n(t.token_ath_mc),
+    program: t.is_pump ? "pump" : (t.launchpad_platform || null),
+  }));
+  const out = { total: Math.max((n(d.inner_count) ?? 0) + (n(d.open_count) ?? 0), coins.length), graduated: n(d.open_count) ?? coins.filter((c: { complete: boolean }) => c.complete).length, coins };
+  await cache.set(key, out, 3600);
+  return out;
+}
+
 export async function gmgnCoinRead(mint: string, cache: KV, top: GmgnHolderRow[] | null = null): Promise<GmgnCoinRead | null> {
   if (!KEY() || mint.startsWith("0x")) return null;
   const key = `gmgn_coin:${mint}`;
   const hit = await cache.get<GmgnCoinRead | null>(key);
   if (hit !== undefined) return hit;
   const holders = top ?? (await gmgnTopHolders(mint, cache)) ?? [];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const info = await gmgnGet<any>("/v1/token/info", { chain: "sol", address: mint });
+  const info = await gmgnTokenInfo(mint, cache);
   if (!info) return null;
   const smart = rowsOf(await gmgnGet("/v1/market/token_top_holders", { chain: "sol", address: mint, limit: "100", tag: "smart_degen" }));
   const tagsOf = (r: GmgnHolderRow) => [...new Set([...(r.tags ?? []), ...(r.maker_token_tags ?? [])])].filter((x) => x !== "top_holder");
@@ -248,15 +337,26 @@ export const SERVICE_NAME = /binance|coinbase|okx|bybit|kraken|kucoin|gate\.io|b
 export async function seedScanCaches(origins: GmgnCoinRead["origins"], cache: KV): Promise<{ seeded: number; services: Set<string> }> {
   let seeded = 0;
   const services = new Set<string>();
-  for (const [w, o] of Object.entries(origins)) {
-    if (o.funder && o.funder_name && SERVICE_NAME.test(o.funder_name)) services.add(o.funder);
-    if (o.born && (await cache.get(`origin:${w}`)) === undefined) {
-      await cache.set(`origin:${w}`, { t: o.born, sig: o.sig });
-      seeded++;
-    }
-    if (o.funder && (await cache.get(`funder:${w}`)) === undefined) await cache.set(`funder:${w}`, { funder: o.funder, funded_sol: o.funded_sol });
-    if (o.funder && (await cache.get(`clfunder:${w}`)) === undefined) await cache.set(`clfunder:${w}`, { funder: o.funder });
-  }
+  // Every wallet at once: the fact cache folds the reads and the writes into a few queries each. One wallet at a
+  // time was ~600 round trips in a row, the scan's first ~70 s (measured 23 Oct 2026).
+  await Promise.all(
+    Object.entries(origins).map(async ([w, o]) => {
+      if (o.funder && o.funder_name && SERVICE_NAME.test(o.funder_name)) services.add(o.funder);
+      const [origin, funder, clfunder] = await Promise.all([
+        o.born ? cache.get(`origin:${w}`) : null,
+        o.funder ? cache.get(`funder:${w}`) : null,
+        o.funder ? cache.get(`clfunder:${w}`) : null,
+      ]);
+      const writes: Promise<void>[] = [];
+      if (o.born && origin === undefined) {
+        writes.push(cache.set(`origin:${w}`, { t: o.born, sig: o.sig }));
+        seeded++;
+      }
+      if (o.funder && funder === undefined) writes.push(cache.set(`funder:${w}`, { funder: o.funder, funded_sol: o.funded_sol }));
+      if (o.funder && clfunder === undefined) writes.push(cache.set(`clfunder:${w}`, { funder: o.funder }));
+      await Promise.all(writes);
+    }),
+  );
   return { seeded, services };
 }
 
@@ -269,7 +369,8 @@ export type GmgnResolution = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
  * One paced call, so callers cap how many they make per request. Empty when GMGN has nothing or refuses.
  */
 export async function gmgnKline(mint: string, from: number, to: number, resolution: GmgnResolution, cache: KV): Promise<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>> {
-  const key = `gmgn_kline:${mint}:${resolution}:${from}`;
+  // The window's end is part of the key (to the minute): a second page ends where the first began.
+  const key = `gmgn_kline:${mint}:${resolution}:${from}:${Math.floor(to / 60)}`;
   const hit = await cache.get<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>>(key);
   if (hit) return hit;
   const d = await gmgnGet<{ list?: Array<{ time: number; open: string; high: string; low: string; close: string; volume: string }> }>(
