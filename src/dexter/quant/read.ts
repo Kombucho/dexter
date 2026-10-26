@@ -12,6 +12,7 @@ import { pumpSocial } from "../feeds/pumpSocial";
 import { karmaChart, karmaMarket, karmaNow } from "../feeds/karmaNow";
 import * as I from "../../karma/quant/indicators";
 import { MAJOR_MINTS } from "../../karma/constants";
+import { writeDexreadOutcomes, writeGmgnTags } from "../feeds/karmaFacts";
 import { STABLES } from "../../karma/sources/onchain-trades";
 
 /**
@@ -324,6 +325,7 @@ export async function spotRead(mint: string, symbol = "?", row?: Record<string, 
   const life = m1;
   const sec = await security(mint).catch(() => null);
   let top = await holders(mint).catch(() => [] as H[]);
+  if (top.length) void writeGmgnTags(mint, top).catch(() => 0); // GMGN's tags into Karma's wallet_facts (gtag:)
   if (!top.length) {
     const rh = await rpcHolders(mint).catch(() => null);
     if (rh) {
@@ -832,6 +834,7 @@ async function outcomes() {
   for (const w of want) byPair.set(w.pair, [...(byPair.get(w.pair) ?? []), w]);
   console.log(`outcomes: ${want.length} reads and calls to bring up to date, ${byPair.size} pools (only $${MIN_TRADE_MCAP / 1e6}M+ at read or call, floor.ts)`);
   let calls = 0;
+  const settled: { key: string; mint: string; readAt: number; p0: number }[] = [];
   for (const [pair, W] of byPair) {
     const cs: Path = [];
     let before = Math.min(now, Math.max(...W.map((w) => w.t0)) + 73 * 3600), need = Math.min(...W.map((w) => w.t0)) - 3600;
@@ -849,10 +852,18 @@ async function outcomes() {
       if (!first) { done[w.key] = { ...(done[w.key] ?? {}), tries: num(done[w.key]?.tries) + 1 }; continue; }
       if (first.c / w.p0 > 3 || first.c / w.p0 < 1 / 3) { done[w.key] = { status: "price_mismatch", tries: 3 }; continue; }
       done[w.key] = { status: "ok", mint: w.mint, t0: w.t0, ...pathStats(cs, w.t0, w.p0) };
+      if (!w.key.startsWith("call:") && done[w.key].h24?.touch) settled.push({ key: w.key, mint: w.mint, readAt: w.t0, p0: w.p0 });
     }
     if (calls % 25 === 0) writeFileSync(file, JSON.stringify(done, null, 1));
   }
   writeFileSync(file, JSON.stringify(done, null, 1));
+  // the 24h outcome onto Karma's dexread rows (karmaFacts.ts): rug and the 60-minute 30% drop from scores.json first
+  const sc: Record<string, H> = (() => { try { return JSON.parse(readFileSync(path.join(dir, "scores.json"), "utf8")); } catch { return {}; } })();
+  const label = (k: string, h24: H) => sc[k]?.rug ? "rug" : sc[k]?.minutes_to_drop != null && sc[k].minutes_to_drop <= 60 ? "drop30_60m"
+    : upFirst(h24, 25, 20) ? "up25_first" : h24.touch?.d20 != null && h24.touch.d20 >= 0 ? "down20_first" : "none";
+  const wrote = await writeDexreadOutcomes(settled.map((x) => ({ mint: x.mint, readAt: x.readAt,
+    outcome: { label: label(x.key, done[x.key].h24), checked_at: Math.floor(Date.now() / 1000), price_at_read: x.p0, max: done[x.key].h24.max, min: done[x.key].h24.min } }))).catch(() => 0);
+  if (wrote) console.log(`outcomes: ${wrote} dexread rows in Karma got their 24h outcome`);
   console.log(`outcomes: ${calls} Gecko calls · ${Object.values(done).filter((x) => x.h24).length} with 24h, ${Object.values(done).filter((x) => x.h72).length} with 72h`);
   scoreboard(done, floor);
 }

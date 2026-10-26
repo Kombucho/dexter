@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { holders } from "../feeds/gmgn";
 import { karmaNow } from "../feeds/karmaNow";
+import { writeDexread } from "../feeds/karmaFacts";
 import { jevAsk } from "../lp/dossier";
 import { dexPair, dropP, floorNow, logCall, spotRead, upFirst } from "./read";
 import { BREAK_EVEN, NEED, TARGET, fmtMcap, strengthLabel, thesisLoop, type Thesis } from "./decide";
@@ -34,9 +35,41 @@ const VETO_VERDICTS = new Set(["danger", "coordinated"]);
 /** Rank reuses the sweep's Karma scan up to this age. */
 const SWEPT_FRESH_MIN = 120;
 /** The distribution gate (Pedro, 26 Oct: "you wouldn't ever suggest me something with a distribution in a bad spot right?"):
- *  never suggested, never on watch, never sent to Grok, when one wallet's dump leaves under half the price, the top 10's
- *  under a fifth, or the holders pillar reads distributing / insiders exiting. The card still prints, with the reason. */
-const DIST = { top1Left: 50, top10Left: 20, phases: new Set(["distributing"]), controls: new Set(["insiders_exiting"]) };
+ *  never suggested, never on watch, never sent to Grok, when the holders pillar reads distributing / insiders exiting.
+ *  Concentration (one wallet's dump leaves under half the price, the top 10's under a fifth) is a veto only under
+ *  smallMcap; above it the top 10 get graded by Karma and only bad hands that can rock it veto ("if you have fair people
+ *  as top holders ... they will probably hold. If we have unfair people with this combination, then it will probably
+ *  rock"). Either way the card prints the damage so Pedro can check who's pushing it. */
+const DIST = { top1Left: 50, top10Left: 20, badLeft: 50, smallMcap: 80_000, phases: new Set(["distributing"]), controls: new Set(["insiders_exiting"]) };
+
+/**
+ * Karma's grade on the coin's top 10 wallets (pools out): its stored record first (caller, trader and dev grades, wallet
+ * memory, style), and a behaviour read from the chain for each one it has never checked, remembered for next time.
+ * Returns the share of supply in bad, good and unknown hands, and what the bad hands' dump would leave of the price.
+ */
+async function gradeTop10(mint: string, mcap: number, quoteUsd: number) {
+  const top = ((await holders(mint).catch(() => [])) as H[]).filter((h) => !(Number(h.addr_type) === 2 || h.exchange)).slice(0, 10);
+  if (!top.length) return null;
+  const pct = new Map(top.map((h) => [String(h.address), Number(h.amount_percentage) * 100 || 0]));
+  const [{ recordsFor, rememberStyle }, { fingerprintWallet }, { serverCache }] = await Promise.all([import("../../karma/holders-now"), import("../../karma/engine/fingerprint"), import("../../karma/registry")]);
+  const wallets = [...pct.keys()];
+  let recs = await recordsFor(wallets);
+  const unchecked = wallets.filter((w) => recs.get(w)?.unchecked);
+  // three at a time, 45 s each: a wallet whose walk runs long stays unknown this time (its trade log keeps what was read)
+  for (let i = 0; i < unchecked.length; i += 3)
+    await Promise.all(unchecked.slice(i, i + 3).map(async (w) => {
+      const b = await Promise.race([fingerprintWallet(w, serverCache, Math.floor(Date.now() / 1000)), new Promise<null>((r) => setTimeout(() => r(null), 45_000))]).catch(() => null);
+      if (b && b.klass !== "no-data") await rememberStyle({ wallet: w, klass: b.klass, verdict: b.verdict, one_shot_share: b.one_shot_share, checked_at: b.checked_at }).catch(() => undefined);
+    }));
+  if (unchecked.length) recs = await recordsFor(wallets);
+  const share = (v: string) => +wallets.filter((w) => recs.get(w)?.verdict === v).reduce((a, w) => a + pct.get(w)!, 0).toFixed(2);
+  const bad = share("bad");
+  const left = (p: number) => +(100 / (1 + (p / 100) * mcap / Math.max(1, quoteUsd)) ** 2).toFixed(1);
+  return {
+    good_pct: share("good"), bad_pct: bad, unknown_pct: share("unknown"), bad_dump_leaves_pct: quoteUsd ? left(bad) : null, graded_now: unchecked.length,
+    rows: wallets.map((w) => ({ wallet: w, pct: +pct.get(w)!.toFixed(2), verdict: recs.get(w)?.verdict ?? "unknown", tags: recs.get(w)?.tags ?? [] })),
+  };
+}
 const MAX_DROP = 0.3; // Jev's drop number above this = not a survivor (base rate ~14%, Jev said 25-50% → 50% dropped)
 
 export async function sol() {
@@ -180,8 +213,18 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
     if (k?.scan?.connected_wallets?.some((c: H) => (c.pct_supply ?? 0) >= 5)) veto.push("purse-funded cluster >= 5%");
     const left = (g: string) => (d.exit_impact?.groups ?? []).find((x: H) => x.group === g && x.wallets)?.price_left_pct as number | undefined;
     const t1 = left("top1"), t10 = left("top10");
-    if (t1 != null && t1 < DIST.top1Left) veto.push(`distribution: top1 dump leaves ${t1}%`);
-    if (t10 != null && t10 < DIST.top10Left) veto.push(`distribution: top10 dump leaves ${t10}%`);
+    const conc = [t1 != null && t1 < DIST.top1Left ? `top1 dump leaves ${t1}%` : null, t10 != null && t10 < DIST.top10Left ? `top10 dump leaves ${t10}%` : null].filter(Boolean) as string[];
+    let damage: H | null = null;
+    if (conc.length) {
+      const mcapNow = Number(d.mcap_usd) || 0;
+      if (mcapNow < DIST.smallMcap) veto.push(...conc.map((c) => `distribution: ${c}`));
+      else {
+        const g = await gradeTop10(d.mint, mcapNow, Number(d.exit_impact?.pool_quote_usd) || 0).catch(() => null);
+        damage = { concentration: conc, karma_top10: g };
+        if (g && g.bad_dump_leaves_pct != null && g.bad_dump_leaves_pct < DIST.badLeft) veto.push(`distribution: bad hands hold ${g.bad_pct}%, their dump leaves ${g.bad_dump_leaves_pct}%`);
+        console.log(`  damage ${String(d.symbol).padEnd(12)} ${conc.join(", ")} · Karma top 10: good ${g?.good_pct ?? "?"}% bad ${g?.bad_pct ?? "?"}% unknown ${g?.unknown_pct ?? "?"}%${g?.graded_now ? ` (${g.graded_now} graded now)` : ""}`);
+      }
+    }
     const facts = {
       symbol: d.symbol, mint: d.mint, age_hours: d.age_hours, mcap_usd: Math.round(d.mcap_usd ?? 0), liquidity_usd: Math.round(d.liquidity_usd ?? 0), holders: d.holders, price_change: d.price_change,
       drop_1h: { jev: pDrop, model: r2(model) },
@@ -193,6 +236,7 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
       karma_aged: chartNow.get(d.mint)?.aged ?? null, // How it aged: 1h → 30d after launch
       price_now: (() => { const p = pairNow.get(d.mint) as H | null; return p ? { volume: p.volume ?? null, price_usd: Number(p.priceUsd), vs_read_pct: d.price_usd ? r2((Number(p.priceUsd) / d.price_usd - 1) * 100) : null, mcap_usd: Math.round(Number(p.marketCap ?? 0)), change_pct: p.priceChange, read_minutes_ago: Math.round((Date.now() / 1000 - (d.read_at ?? 0)) / 60) } : null; })(),
       coverage_problems: cov,
+      distribution_damage: damage,
     };
     rows.push({ facts, veto, cov });
   }
@@ -211,6 +255,23 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
     if (DIST.phases.has(hp?.phase)) x.veto.push(`distribution: ${hp.phase}`);
     if (DIST.controls.has(hp?.control)) x.veto.push(`distribution: ${hp.control.replace("_", " ")}`);
   }
+  // every read into Karma's wallet_facts (dexread:), the 24h outcome follows from quant -- outcomes: Karma's calibration
+  let wrote = 0;
+  for (const x of rows) {
+    const d = spots.find((r) => r.dossier.mint === x.facts.mint)?.dossier ?? {};
+    const k = x.facts.karma_scan, g = x.facts.distribution_damage?.karma_top10 ?? null;
+    const kind = x.veto.find((v: string) => v.startsWith("Karma: danger")) ? "danger" : x.veto.find((v: string) => v.startsWith("Karma: coordinated")) ? "coordinated" : x.veto.find((v: string) => v.startsWith("distribution")) ? "distribution" : null;
+    wrote += await writeDexread(x.facts.mint, Number(d.read_at) || Math.floor(Date.now() / 1000), {
+      features: { age_hours: d.age_hours, mcap_usd: x.facts.mcap_usd, liquidity_usd: x.facts.liquidity_usd, holders: d.holders, price_usd: d.price_usd, price_change: d.price_change,
+        volume_1h_usd: d.money_all_trades?.["1h"]?.volume_usd ?? ((d.money_all_trades?.["1h"]?.buy_usd ?? 0) + (d.money_all_trades?.["1h"]?.sell_usd ?? 0)),
+        exit_impact: (d.exit_impact?.groups ?? []).filter((g: H) => g.wallets).map((g: H) => ({ group: g.group, supply_pct: g.supply_pct, price_left_pct: g.price_left_pct })),
+        karma_verdict: k?.verdict ?? null, drop_1h: x.facts.drop_1h, phase: x.thesis?.pillars?.holders?.phase ?? null, control: x.thesis?.pillars?.holders?.control ?? null,
+        p_up25_first: x.thesis?.scenarios?.up_first ?? null, scenarios: x.thesis?.scenarios ?? null, market_gate: gate },
+      verdict: { kind, reason: x.veto.length ? x.veto.join("; ") : null },
+      top10: g ? { good_pct: g.good_pct, bad_pct: g.bad_pct, unknown_pct: g.unknown_pct } : null,
+    }).catch(() => 0);
+  }
+  if (wrote) console.log(`karma: ${wrote} reads written back (dexread:)`);
   const clean = rows.filter((x) => !x.veto.length);
   console.log(`suggestable (no veto, distribution clean): ${clean.length ? clean.map((x) => x.facts.symbol).join(", ") : "none"}`);
 
@@ -322,6 +383,7 @@ export function card(x: H, n: number) {
       `    plan      ${T.plan.style} (${T.plan.tf ?? "4h"}) · entry ${fmtMcap(T.plan.entry_mcap)} (${T.plan.entry_vs_now_pct >= 0 ? "+" : ""}${T.plan.entry_vs_now_pct}% from now) · SL ${fmtMcap(T.plan.sl_mcap)} (${T.plan.sl_pct}%) · TP1 ${fmtMcap(T.plan.tp1_mcap)} (+${T.plan.tp1_pct}%, ${T.plan.rr1}R) · TP2 ${fmtMcap(T.plan.tp2_mcap)} (+${T.plan.tp2_pct}%, ${T.plan.rr2}R)${T.plan.hurdle_mcap ? ` · first hurdle ${fmtMcap(T.plan.hurdle_mcap)}` : ""}${T.plan.thin ? " · THIN" : ""} · P(fill 72h) ${pc(T.plan.p_fill)} · P(TP1 before SL, 7d) ${pc(T.plan.p_tp1_first)}`,
       ...(T.plan.alt ? [`    or        ${T.plan.alt.style} · entry ${fmtMcap(T.plan.alt.entry_mcap)} (${T.plan.alt.entry_vs_now_pct >= 0 ? "+" : ""}${T.plan.alt.entry_vs_now_pct}%) · SL ${fmtMcap(T.plan.alt.sl_mcap)} (${T.plan.alt.sl_pct}%) · TP1 ${fmtMcap(T.plan.alt.tp1_mcap)} (+${T.plan.alt.tp1_pct}%, ${T.plan.alt.rr1}R) · TP2 ${fmtMcap(T.plan.alt.tp2_mcap)} (+${T.plan.alt.tp2_pct}%, ${T.plan.alt.rr2}R)${T.plan.alt.hurdle_mcap ? ` · first hurdle ${fmtMcap(T.plan.alt.hurdle_mcap)}` : ""}${T.plan.alt.thin ? " · THIN" : ""}`] : []),
     ] : []),
+    ...(x.facts.distribution_damage ? [`    damage    ${x.facts.distribution_damage.concentration.join(" · ")} · Karma on the top 10: good ${x.facts.distribution_damage.karma_top10?.good_pct ?? "?"}% · bad ${x.facts.distribution_damage.karma_top10?.bad_pct ?? "?"}% · unknown ${x.facts.distribution_damage.karma_top10?.unknown_pct ?? "?"}% → check who's pushing it`] : []),
     `    holders   Karma ${P.holders?.karma ?? "-"}${x.veto?.length ? ` [${x.veto.join("; ")}]` : ""} · ${P.holders?.phase ?? "?"} · ${P.holders?.control ?? "?"} · accumulation ${sc(P.holders?.accumulation, ["Fake", "Weak", "Mixed", "Real", "Strong"])}`,
     `    narrative ${typeof N === "string" ? N : `meta ${sc(N?.meta, ["Dead", "Stale", "Neutral", "Live", "Hot"])} · tech ${sc(N?.tech, ["Broken", "None", "Claimed", "Working", "Proven"])} · sentiment ${sc(N?.sentiment, ["Hostile", "Negative", "Thin", "Positive", "Strong"])} · Grok ${N?.grok_verdict ?? "?"}`}`,
     `    thesis    72h ±20%: bull ${pc(S.bull)} · base ${pc(S.base)} · bear ${pc(S.bear)} (prior ${S.prior ? `${Math.round(S.prior.bull * 100)}/${Math.round(S.prior.base * 100)}/${Math.round(S.prior.bear * 100)}` : "30/20/50"}) → ${S.call ?? "?"} · strength ${strengthLabel(S.strength)} · weakest ${S.weakest ?? "?"} · data ${sc(S.data_quality, ["Unusable", "Poor", "Adequate", "Good", "Excellent"])} · +25% before -20% (24h) ${pc(S.up_first)}${P.upside25_model != null ? ` (model ${pc(P.upside25_model)})` : ""}`,

@@ -22,7 +22,11 @@ let chain: Promise<unknown> = Promise.resolve();
 
 // Only the START of each call is serialised (spaced by weight); up to MAX_IN_FLIGHT calls overlap, because
 // spawning gmgn-cli (~2s) was the bottleneck, not the rate budget.
-const MAX_IN_FLIGHT = 2;
+// one at a time and at least MIN_GAP_MS apart since 26 Oct: GMGN's limit follows the KEY, shared with Karma's production
+// and its re-grade batch (one call per 5 s until ~27 Oct 19:00 UTC); karma-c3 asked for 6 s after the key was banned at
+// 14:13 UTC on 26 Oct. Production comes first: without GMGN its coin pages lose their pump.fun fallback.
+const MAX_IN_FLIGHT = 1;
+const MIN_GAP_MS = Number(process.env.DEXTER_GMGN_GAP_MS) || 6_000;
 let inFlight = 0;
 /** A call that hits a ban waits it out and goes again (5 Oct: a ban failed the call outright, and one sweep lost its
  *  1m/5m trending discovery and a deep dive); only a ban longer than MAX_BAN_WAIT_MS fails. */
@@ -42,14 +46,36 @@ function run(args: string[], weight: number, retries = 2): Promise<unknown> {
  *  key and IP. DEXTER_GMGN=on opens everything, =off closes everything. */
 const GMGN_MODE = process.env.DEXTER_GMGN ?? "holders";
 const HOLDER_SIDE = new Set(["token info", "token holders", "token security", "market kline"]);
+/** Karma's GMGN breakers (wallet_facts gmgn:breaker for production, gmgn:breaker:batch for its re-grade batch): while one
+ *  is open the shared key is at its limit, so Dexter stands back too. Dexter's own refusals go under gmgn:breaker:dexter
+ *  (read back here too), never production's key (karma-c3, 26 Oct). Read at most every 30 s. */
+let breakersAt = 0, breakersUntil = 0;
+async function karmaBreakerOpen(): Promise<boolean> {
+  if (Date.now() - breakersAt > 30_000) {
+    breakersAt = Date.now();
+    const { db } = await import("../../karma/db");
+    const { data } = (await db()?.from("wallet_facts").select("v").in("key", ["gmgn:breaker", "gmgn:breaker:batch", "gmgn:breaker:dexter"])) ?? { data: null };
+    breakersUntil = Math.max(0, ...((data ?? []) as { v: { until?: number } }[]).map((r) => Number(r.v?.until ?? 0)));
+  }
+  return breakersUntil > Date.now();
+}
+async function markDexterBreaker(until: number, why: string) {
+  const { db } = await import("../../karma/db");
+  await db()?.from("wallet_facts").upsert({ key: "gmgn:breaker:dexter", v: { until, why }, exp: null, updated_at: new Date().toISOString() }, { onConflict: "key" });
+}
 function attempt(args: string[], weight: number): Promise<unknown> {
   if (GMGN_MODE === "off" || (GMGN_MODE !== "on" && !HOLDER_SIDE.has(`${args[0]} ${args[1]}`)))
     return Promise.reject(new Error(`gmgn off for ${args[0]} ${args[1]} (holder side only; DEXTER_GMGN=on to use it)`));
+  return karmaBreakerOpen().catch(() => false).then((open) => open
+    ? Promise.reject(new Error(`gmgn off: Karma's breaker is open until ${new Date(breakersUntil).toISOString()}`))
+    : attemptNow(args, weight));
+}
+function attemptNow(args: string[], weight: number): Promise<unknown> {
   const gate = chain.then(async () => {
     while (inFlight >= MAX_IN_FLIGHT) await new Promise((r) => setTimeout(r, 50));
     const wait = Math.max(nextFree, bannedUntil) - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    nextFree = Date.now() + (weight / RATE_PER_S) * 1000;
+    nextFree = Date.now() + Math.max(MIN_GAP_MS, (weight / RATE_PER_S) * 1000);
     inFlight++;
   });
   chain = gate;
@@ -61,7 +87,11 @@ function attempt(args: string[], weight: number): Promise<unknown> {
         if (ban) {
           const remaining = text.match(/~(\d+)s remaining/);
           const resetAt = ban[1] ? Number(ban[1]) * 1000 : Date.now() + (remaining ? Number(remaining[1]) + 5 : 60) * 1000;
-          bannedUntil = Math.max(bannedUntil, resetAt + 2000);
+          // BANNED comes after repeated breaches: stand back 30 minutes at least; EXCEEDED keeps GMGN's own reset
+          const banned = /RATE_LIMIT_BANNED/.test(text);
+          bannedUntil = Math.max(bannedUntil, resetAt + 2000, banned ? Date.now() + 30 * 60_000 : 0);
+          breakersUntil = Math.max(breakersUntil, bannedUntil);
+          void markDexterBreaker(bannedUntil, banned ? "RATE_LIMIT_BANNED" : text.match(/RATE_LIMIT_\w+/)?.[0] ?? "429").catch(() => undefined);
           return reject(new Banned(`gmgn rate limited until ${new Date(bannedUntil).toISOString()}`));
         }
         if (err) return reject(new Error(`gmgn ${args.slice(0, 2).join(" ")}: ${text.trim().slice(0, 200)}`));
