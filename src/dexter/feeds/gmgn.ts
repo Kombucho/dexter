@@ -34,12 +34,14 @@ function run(args: string[], weight: number, retries = 2): Promise<unknown> {
     return run(args, weight, retries - 1); // the gate holds every caller until bannedUntil
   });
 }
-/** GMGN on the holder side only by default (Pedro, 26 Oct: first "leave GMGN for Karma only", then "bring gmgn in again"
- *  for the bundler, sniper and insider tags): token info, holders (with tags and cohorts) and security, a few calls per
- *  deep read. Discovery boards, candles, tapes, signals and traders stay off it (Gecko, DexScreener and the chain do
- *  those), so Karma keeps most of the shared key and IP. DEXTER_GMGN=on opens everything, =off closes everything. */
+/** GMGN on the holder side and for candles by default (Pedro, 26 Oct: first "leave GMGN for Karma only", then "bring gmgn
+ *  in again" for the bundler, sniper and insider tags): token info, holders (with tags and cohorts), security, and kline.
+ *  Kline because Ichimoku needs 120+ 4h bars and a pump coin's Gecko pool starts at migration: GMGN's candles reach back
+ *  to the launch (the 26 Oct test sweep read "no span B (under 120 bars)" on most cards without them). Discovery boards,
+ *  tapes, signals and traders stay off it (Gecko, DexScreener and the chain do those), so Karma keeps most of the shared
+ *  key and IP. DEXTER_GMGN=on opens everything, =off closes everything. */
 const GMGN_MODE = process.env.DEXTER_GMGN ?? "holders";
-const HOLDER_SIDE = new Set(["token info", "token holders", "token security"]);
+const HOLDER_SIDE = new Set(["token info", "token holders", "token security", "market kline"]);
 function attempt(args: string[], weight: number): Promise<unknown> {
   if (GMGN_MODE === "off" || (GMGN_MODE !== "on" && !HOLDER_SIDE.has(`${args[0]} ${args[1]}`)))
     return Promise.reject(new Error(`gmgn off for ${args[0]} ${args[1]} (holder side only; DEXTER_GMGN=on to use it)`));

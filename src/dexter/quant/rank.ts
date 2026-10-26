@@ -31,6 +31,12 @@ type H = Record<string, any>;
 const DIR = () => path.join(process.cwd(), "data", "quant");
 const r2 = (x: number | null | undefined) => (x == null || !isFinite(x) ? null : Math.round(x * 100) / 100);
 const VETO_VERDICTS = new Set(["danger", "coordinated"]);
+/** Rank reuses the sweep's Karma scan up to this age. */
+const SWEPT_FRESH_MIN = 120;
+/** The distribution gate (Pedro, 26 Oct: "you wouldn't ever suggest me something with a distribution in a bad spot right?"):
+ *  never suggested, never on watch, never sent to Grok, when one wallet's dump leaves under half the price, the top 10's
+ *  under a fifth, or the holders pillar reads distributing / insiders exiting. The card still prints, with the reason. */
+const DIST = { top1Left: 50, top10Left: 20, phases: new Set(["distributing"]), controls: new Set(["insiders_exiting"]) };
 const MAX_DROP = 0.3; // Jev's drop number above this = not a survivor (base rate ~14%, Jev said 25-50% → 50% dropped)
 
 export async function sol() {
@@ -119,7 +125,10 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
       pairNow.set(d.mint, await dexPair(d.mint).catch(() => null));
       const swept = d.karma_now?.scan ? { ...d.karma_now, scan_from: "sweep", scan_age_min: Math.round((Date.now() / 1000 - (d.read_at ?? 0)) / 60) } : null;
       let k: H | null = null;
-      if (opts.fresh !== false) {
+      // the sweep's scan when it is under SWEPT_FRESH_MIN old (26 Oct: re-scanning all 17 took 40 min of rank on Gecko's
+      // free tier, for holders that barely move in an hour); an older or missing one is scanned again
+      if (swept && swept.scan_age_min <= SWEPT_FRESH_MIN) k = swept;
+      else if (opts.fresh !== false) {
         const top = (await timeout(holders(d.mint), 30_000).catch(() => null) ?? []) as H[];
         const dev = d.launch_forensics?.dev ?? d.dev?.address ?? null;
         k = await timeout(karmaNow(d.mint, top as never, dev, { freshScan: true })(), 420_000).catch(() => null);
@@ -169,6 +178,10 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
     if (k?.scan?.verdict && VETO_VERDICTS.has(k.scan.verdict) && !scanSuspect) veto.push(`Karma: ${k.scan.verdict}`);
     if (pDrop != null && pDrop > MAX_DROP) veto.push(`drop risk ${pDrop}`);
     if (k?.scan?.connected_wallets?.some((c: H) => (c.pct_supply ?? 0) >= 5)) veto.push("purse-funded cluster >= 5%");
+    const left = (g: string) => (d.exit_impact?.groups ?? []).find((x: H) => x.group === g && x.wallets)?.price_left_pct as number | undefined;
+    const t1 = left("top1"), t10 = left("top10");
+    if (t1 != null && t1 < DIST.top1Left) veto.push(`distribution: top1 dump leaves ${t1}%`);
+    if (t10 != null && t10 < DIST.top10Left) veto.push(`distribution: top10 dump leaves ${t10}%`);
     const facts = {
       symbol: d.symbol, mint: d.mint, age_hours: d.age_hours, mcap_usd: Math.round(d.mcap_usd ?? 0), liquidity_usd: Math.round(d.liquidity_usd ?? 0), holders: d.holders, price_change: d.price_change,
       drop_1h: { jev: pDrop, model: r2(model) },
@@ -194,7 +207,12 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
     const t = await thesisLoop({ ...x.facts, flags: x.veto }, { state: mstate, base_rates });
     cost += t.cost;
     x.thesis = t;
+    const hp = t?.pillars?.holders;
+    if (DIST.phases.has(hp?.phase)) x.veto.push(`distribution: ${hp.phase}`);
+    if (DIST.controls.has(hp?.control)) x.veto.push(`distribution: ${hp.control.replace("_", " ")}`);
   }
+  const clean = rows.filter((x) => !x.veto.length);
+  console.log(`suggestable (no veto, distribution clean): ${clean.length ? clean.map((x) => x.facts.symbol).join(", ") : "none"}`);
 
   // 4. The cards, by P(bull)
   const bull = (x: H) => x.thesis?.scenarios?.bull ?? 0;
@@ -221,7 +239,7 @@ export function grokPrompt(ranked: H[], market: H, gate: string, sweep: string) 
   // by the plan's edge (P(TP1 first) x R - (1 - P), in R), the coins with a live plan, not danger (18 Oct: the phase
   // filter left nothing when every coin read "bleeding" or "ranging" in a risk-off tape)
   const edge = (x: H) => { const p = x.thesis?.plan; return p && !p.stand_aside && typeof p.p_tp1_first === "number" ? p.p_tp1_first * p.rr1 - (1 - p.p_tp1_first) : -9; };
-  const pick = ranked.filter((x) => x.thesis?.scenarios && x.facts.karma_scan?.verdict !== "danger" && edge(x) > -9).sort((a, b) => edge(b) - edge(a)).slice(0, GROK_N);
+  const pick = ranked.filter((x) => x.thesis?.scenarios && !x.veto?.length && edge(x) > -9).sort((a, b) => edge(b) - edge(a)).slice(0, GROK_N);
   if (!pick.length) return null;
   const m = (v: number | null | undefined) => (v == null ? "?" : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}k`);
   const coins = pick.map((x, i) => {

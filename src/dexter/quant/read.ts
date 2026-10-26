@@ -11,6 +11,8 @@ import { devCashflow } from "../feeds/devflow";
 import { pumpSocial } from "../feeds/pumpSocial";
 import { karmaChart, karmaMarket, karmaNow } from "../feeds/karmaNow";
 import * as I from "../../karma/quant/indicators";
+import { MAJOR_MINTS } from "../../karma/constants";
+import { STABLES } from "../../karma/sources/onchain-trades";
 
 /**
  * DEXTER, PEDRO'S PERSONAL QUANT (Pedro, 2 Oct: "kill the fly.io and the paper bot, dexter will be my personal quant").
@@ -594,6 +596,14 @@ async function score() {
     console.log(`  ${String(x.symbol).padEnd(12)} P drop ${x.p_drop?.toFixed(2) ?? "-"} rug ${x.p_rug?.toFixed(2) ?? "-"} → ${x.o.rug ? `RUG in ${x.o.minutes_to_rug}m` : x.drop ? `DROP in ${x.o.minutes_to_drop}m` : "held"} (low ${pct(x.o.min_ret)}, high ${pct(x.o.max_ret)}, 60m ${pct(x.o.ret_60m)})`);
 }
 
+/** Gecko's boards carry the majors, stablecoins and staked SOL next to memecoins (26 Oct test sweep: USDG got a card, SOL,
+ *  USDT, RAY, ZEC were screened). Karma's major mints, then by ticker, except pump/bonk launches (USDF, USDP are memecoins). */
+const MAJOR_TICKER = /^(w|cb|jito|m|b|js|inf|h|jup)?(sol|eth|btc)$|^(usd|eur|pyusd|fdusd|usde)[a-z0-9]*$|^(ray|jup|zec|bonk|wif|jto|pyth|orca|render|w|hnt)$/i;
+export function notAMeme(mint: string, symbol: string) {
+  if (MAJOR_MINTS.has(mint) || STABLES.has(mint)) return true;
+  return !/(pump|bonk)$/.test(mint) && MAJOR_TICKER.test(symbol.trim());
+}
+
 /** A discovery source that fails says so (3 Oct: GMGN errors were swallowed and a sweep showed "trenches 0, signals 0" with no reason). */
 const logged = (what: string) => (e: unknown) => (console.log(`discovery: ${what} failed: ${(e as Error)?.message ?? e}`), [] as never[]);
 
@@ -624,7 +634,7 @@ async function sweep(n = 50, withLp = true) {
       if (!j) { console.log(`discovery: gecko ${what} p${page} failed`); continue; }
       for (const d of j.data ?? []) {
         const mint = String(d.relationships?.base_token?.data?.id ?? "").replace(/^solana_/, ""), a = d.attributes;
-        if (!mint) continue;
+        if (!mint || notAMeme(mint, String(a.name ?? "").split(" / ")[0])) continue;
         add(mint, { address: mint, symbol: String(a.name ?? "").split(" / ")[0], market_cap: num(a.market_cap_usd) || num(a.fdv_usd), volume: num(a.volume_usd?.h1),
           creation_timestamp: a.pool_created_at ? Math.floor(Date.parse(a.pool_created_at) / 1000) : 0 }, `gecko_${what}`);
       }
