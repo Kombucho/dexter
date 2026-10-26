@@ -24,9 +24,10 @@ let envDone = false;
 export function karmaEnv() {
   if (envDone) return;
   envDone = true;
+  // COINGECKO_API_KEY left out: Karma's paid credits, spent until 1 Nov, and prod's to spend (karma-c3, 26 Oct)
   try {
     for (const line of readFileSync(path.join(KARMA_DIR, ".env.local"), "utf8").split("\n")) {
-      const m = line.match(/^(SUPABASE_URL|SUPABASE_SECRET_KEY|HELIUS_API_KEY|SOLANA_RPC_EXTRA_URLS|PUBLICNODE_SOLANA_URL|COINGECKO_API_KEY)=(.*)$/);
+      const m = line.match(/^(SUPABASE_URL|SUPABASE_SECRET_KEY|HELIUS_API_KEY|SOLANA_RPC_EXTRA_URLS|PUBLICNODE_SOLANA_URL)=(.*)$/);
       if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
     }
   } catch {}

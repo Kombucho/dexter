@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { gmgnGet } from "../../karma/sources/gmgn";
+import { fetchWalletTrades } from "../../karma/callouts";
+import { FactCache } from "../../karma/fact-cache";
 import { calloutsOf, topCallers } from "./read";
 
 /**
@@ -14,7 +15,6 @@ import { calloutsOf, topCallers } from "./read";
  */
 type H = Record<string, any>;
 const BOT_PER_DAY = 100;
-const PAGE = 20, MAX_PAGES = 20; // GMGN serves 20 rows a page whatever limit asks; 400 rows is where we stop and measure the pace
 const num = (v: unknown) => (v == null || v === "" ? 0 : Number(v) || 0);
 
 function sideWallets(caller: string): string[] {
@@ -24,48 +24,36 @@ function sideWallets(caller: string): string[] {
   } catch { return []; }
 }
 
-/** One activity row in a shape we can count; GMGN's field names drift, so read them loosely. */
-function row(a: H) {
-  const t = num(a.timestamp ?? a.time ?? a.block_time);
-  const side = String(a.event_type ?? a.type ?? a.side ?? "").toLowerCase();
-  const tok = a.token ?? {};
-  return {
-    at: t > 1e12 ? Math.floor(t / 1000) : t, side,
-    mint: tok.address ?? a.token_address ?? a.mint ?? "", symbol: tok.symbol ?? a.symbol ?? "?",
-    usd: num(a.cost_usd ?? a.amount_usd ?? a.usd_value ?? a.volume_usd),
-    sol: num(a.quote_amount ?? a.sol_amount ?? a.cost_sol),
-    sig: a.tx_hash ?? a.signature ?? a.hash ?? "",
-  };
-}
-
+/**
+ * The wallet's swaps since `since`, read from the chain with Karma's on-chain trade log (fetchWalletTrades: SOL and
+ * stablecoin legs, the durable wtrades:<wallet> log Karma keeps too). Was GMGN's wallet_activity; Pedro, 26 Oct:
+ * "leave GMGN for Karma only", Dexter reads the RPCs and is the slower reader. MAX_TRADES is where we stop and
+ * measure the pace over the span covered.
+ */
+const MAX_TRADES = 400;
+const cache = new FactCache();
+type Row = { at: number; side: "buy" | "sell"; mint: string; symbol: string; usd: number; sol: number; sig: string };
 async function activity(wallet: string, since: number) {
-  const out: ReturnType<typeof row>[] = [];
-  let cursor = "", sample: H | null = null, pages = 0, failed = false;
-  for (; pages < MAX_PAGES; pages++) {
-    const d = await gmgnGet<H>("/v1/user/wallet_activity", { chain: "sol", wallet_address: wallet, limit: String(PAGE), ...(cursor ? { cursor } : {}) });
-    if (!d) { failed = pages === 0; break; }
-    const items = (d.activities ?? d.list ?? d.items ?? []) as H[];
-    if (!sample && items[0]) sample = items[0];
-    const rows = items.map(row);
-    out.push(...rows.filter((r) => r.at >= since));
-    if (!items.length || rows.some((r) => r.at && r.at < since) || !d.next) break;
-    cursor = String(d.next);
-  }
-  return { rows: out, pages: pages + 1, capped: pages >= MAX_PAGES, failed, sample };
+  const got = await fetchWalletTrades(wallet, since, MAX_TRADES / 200, cache).catch(() => null);
+  if (!got) return { rows: [] as Row[], capped: false, failed: true, sample: null as H | null };
+  const rows: Row[] = got.map((t) => ({ at: Math.floor(Date.parse(t.timestamp) / 1000), side: t.isBuy ? ("buy" as const) : ("sell" as const), mint: t.mint, symbol: t.mint.slice(0, 6), usd: num(t.amountUsd), sol: 0, sig: t.tx ?? "" }))
+    .filter((r) => r.at >= since);
+  // the walk stopped before reaching `since` (trade cap or deadline): the pace is over what it covered
+  return { rows, capped: got.reach > since, failed: false, sample: (got[0] as H | undefined) ?? null };
 }
 
 type Caller = ReturnType<typeof topCallers>[number];
 
 /**
- * Each caller's swaps over `hours` from GMGN's wallet activity (their pump.fun wallet plus proven side wallets), with
+ * Each caller's swaps over `hours` from the chain (their pump.fun wallet plus proven side wallets), with
  * the pace that decides human or bot. A failed read is never "human": no answer is not a clean wallet.
  */
 export async function humanSwaps(top: Caller[], hours: number, log = true) {
   const since = Math.floor(Date.now() / 1000) - hours * 3600;
-  const out: { caller: Caller; wallets: string[]; swaps: (ReturnType<typeof row> & { wallet: string })[]; per_day: number; covered_h: number; capped: boolean; failed: boolean; human: boolean; sample: H | null }[] = [];
+  const out: { caller: Caller; wallets: string[]; swaps: (Row & { wallet: string })[]; per_day: number; covered_h: number; capped: boolean; failed: boolean; human: boolean; sample: H | null }[] = [];
   for (const c of top) {
     const wallets = [c.wallet, ...sideWallets(c.wallet)];
-    const trades: (ReturnType<typeof row> & { wallet: string })[] = [];
+    const trades: (Row & { wallet: string })[] = [];
     let capped = false, failed = false, sample: H | null = null;
     for (const w of wallets) {
       const a = await activity(w, since);
@@ -93,11 +81,9 @@ export async function callerTrades(nCallers = 40, hours = 72) {
   for (const r of await humanSwaps(top, hours)) {
     const c = r.caller;
     sample ??= r.sample;
-    const stats = await gmgnGet<H>("/v1/user/wallet_stats", { chain: "sol", wallet_address: c.wallet, period: "7d" });
-    const st = Array.isArray(stats) ? stats[0] : stats?.list?.[0] ?? stats ?? null;
     const calls = r.human && r.swaps.length ? (await calloutsOf(c.wallet)).filter((x) => x.createdAt / 1000 >= since) : [];
     callers.push({ handle: c.handle, grade: c.grade, karma: c.karma, karma_low: c.karma_low, wallets: r.wallets, failed: r.failed, capped: r.capped, swaps: r.swaps.length, per_day: r.per_day, covered_h: r.covered_h, human: r.human,
-      stats_7d: st ? { pnl_usd: num(st.realized_profit ?? st.pnl ?? st.realized_pnl), winrate: st.winrate ?? st.win_rate ?? null, buys: st.buy ?? st.buy_count ?? null, sells: st.sell ?? st.sell_count ?? null } : null,
+      stats_7d: null, // was GMGN 7d wallet_stats; GMGN is Karma's only (26 Oct)
       trades: r.human ? r.swaps : [], calls: calls.map((x) => ({ mint: x.coinMint, at: Math.floor(x.createdAt / 1000), mcap: Math.round(x.marketCap ?? 0) })) });
   }
 

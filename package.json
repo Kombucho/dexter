@@ -30,7 +30,7 @@
     "lab:fundgraph": "tsx --no-warnings --env-file=.env.local src/dexter/lab/fundgraph.ts",
     "lab:coordination": "tsx --no-warnings --env-file=.env.local src/dexter/lab/coordination.ts",
     "zones": "tsx --no-warnings --env-file=.env.local src/dexter/scan.ts",
-    "quant": "tsx --no-warnings --env-file=.env.local --env-file-if-exists=$HOME/.config/gmgn/.env src/dexter/quant/read.ts",
+    "quant": "tsx --no-warnings --env-file=.env.local --env-file-if-exists=$HOME/.config/dexter/rpc.env src/dexter/quant/read.ts",
     "grok": "tsx --no-warnings --env-file=.env.local src/dexter/feeds/grok.ts",
     "lab:plan": "tsx --no-warnings --env-file=.env.local src/dexter/lab/plan.ts",
     "lab:social": "tsx --no-warnings --env-file=.env.local src/dexter/lab/social.ts",

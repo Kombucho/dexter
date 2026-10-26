@@ -69,7 +69,7 @@ function coverage(d: H, k: H | null) {
   if (!k?.day) out.push("last-day trades missing");
   else if (k.day.trades_read === 0) out.push("last-day trades: feed returned 0 trades (silent failure)");
   else if (!k.day.complete) out.push(`last-day trades cover only ${k.day.hours_covered}h of 24h`);
-  const vol1h = (d.money_all_trades?.["1h"]?.buy_usd ?? 0) + (d.money_all_trades?.["1h"]?.sell_usd ?? 0);
+  const vol1h = d.money_all_trades?.["1h"]?.volume_usd ?? (d.money_all_trades?.["1h"]?.buy_usd ?? 0) + (d.money_all_trades?.["1h"]?.sell_usd ?? 0);
   if (k?.life?.stage === "quiet" && vol1h > 50_000) out.push(`life stage says quiet but 1h volume is $${Math.round(vol1h / 1000)}k (Gecko volume likely null)`);
   if (!d.launch_forensics) out.push("isitbundled launch forensics missing");
   if (!d.pump_social) out.push("pump.fun social missing");

@@ -13,7 +13,9 @@ import { cache } from "../rpc";
  * fair features only when captured at decision time (Dexter's live read). Never backfill them into the lab.
  * Candles are different: a candle is history, so the lab may use them for outcomes.
  */
-const RATE_PER_S = 3; // the bucket says 5/s, but 4/s still drew bans on 4 Oct, and a ban costs minutes
+// the bucket says 5/s, but 4/s still drew bans on 4 Oct, and a ban costs minutes; 1.5/s since 26 Oct: Dexter is the
+// slower reader on a key and IP Karma shares
+const RATE_PER_S = 1.5;
 let nextFree = 0;
 let bannedUntil = 0;
 let chain: Promise<unknown> = Promise.resolve();
@@ -32,7 +34,15 @@ function run(args: string[], weight: number, retries = 2): Promise<unknown> {
     return run(args, weight, retries - 1); // the gate holds every caller until bannedUntil
   });
 }
+/** GMGN on the holder side only by default (Pedro, 26 Oct: first "leave GMGN for Karma only", then "bring gmgn in again"
+ *  for the bundler, sniper and insider tags): token info, holders (with tags and cohorts) and security, a few calls per
+ *  deep read. Discovery boards, candles, tapes, signals and traders stay off it (Gecko, DexScreener and the chain do
+ *  those), so Karma keeps most of the shared key and IP. DEXTER_GMGN=on opens everything, =off closes everything. */
+const GMGN_MODE = process.env.DEXTER_GMGN ?? "holders";
+const HOLDER_SIDE = new Set(["token info", "token holders", "token security"]);
 function attempt(args: string[], weight: number): Promise<unknown> {
+  if (GMGN_MODE === "off" || (GMGN_MODE !== "on" && !HOLDER_SIDE.has(`${args[0]} ${args[1]}`)))
+    return Promise.reject(new Error(`gmgn off for ${args[0]} ${args[1]} (holder side only; DEXTER_GMGN=on to use it)`));
   const gate = chain.then(async () => {
     while (inFlight >= MAX_IN_FLIGHT) await new Promise((r) => setTimeout(r, 50));
     const wait = Math.max(nextFree, bannedUntil) - Date.now();
