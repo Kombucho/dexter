@@ -835,7 +835,9 @@ async function outcomes() {
   console.log(`outcomes: ${want.length} reads and calls to bring up to date, ${byPair.size} pools (only $${MIN_TRADE_MCAP / 1e6}M+ at read or call, floor.ts)`);
   let calls = 0;
   const settled: { key: string; mint: string; readAt: number; p0: number }[] = [];
+  let pools = 0;
   for (const [pair, W] of byPair) {
+    if (++pools % 25 === 0) console.log(`outcomes: ${pools}/${byPair.size} pools, ${calls} Gecko calls`);
     const cs: Path = [];
     let before = Math.min(now, Math.max(...W.map((w) => w.t0)) + 73 * 3600), need = Math.min(...W.map((w) => w.t0)) - 3600;
     for (let i = 0; i < 4 && before > need; i++) {
