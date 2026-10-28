@@ -360,6 +360,9 @@ export async function spotRead(mint: string, symbol = "?", row?: Record<string, 
   const dossier = {
     symbol, mint, read_at, pair: pair.pairAddress, pair_source: pair.source, mcap_usd: pair.marketCap, liquidity_usd: pair.liquidity?.usd, price_usd: Number(pair.priceUsd), price_change: pair.priceChange, ...tok,
     gmgn_rug_flags: rugFlags(row), gmgn_security: sec ? Object.fromEntries(SECURITY_KEYS.map((k) => [k, sec[k] ?? null])) : null,
+    // 28 Oct: the top 10 holders (pools and exchanges out) kept on the read, to measure how often the same wallets
+    // recur across sweeps (the case for a wallet-style cache)
+    top10_wallets: (top as H[]).filter((h) => !(num(h.addr_type) === 2 || h.exchange)).slice(0, 10).map((h) => String(h.address)),
     exit_impact: exitImpact(top as H[], tok.main_pool, Number(pair.priceUsd), num(pair.liquidity?.usd), await tm("funders", fundersOf(top as H[]))),
     gmgn_signals_3h: sigs.length ? { count: sigs.length, types: sigs.reduce((a: Record<string, number>, x) => ((a[x.signal_type] = (a[x.signal_type] ?? 0) + 1), a), {}), first_trigger_mcap: Math.round(Math.min(...sigs.map((x) => num(x.first_trigger_mc) || Infinity))) } : null,
     kol_and_smart_money_trades: await tm("kol/smart tape", tapeRead(mint)),
