@@ -223,7 +223,12 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
     if (conc.length) {
       const mcapNow = Number(d.mcap_usd) || 0;
       if (mcapNow < DIST.smallMcap) veto.push(...conc.map((c) => `distribution: ${c}`));
-      else {
+      else if (veto.length) {
+        // 28 Oct (Pedro: "grade only the coins that survive the quick checks ofc"): 32 of 41 coins were vetoed and the
+        // top-10 grading (~1.5-2 min of RPC history a coin) ran on all of them; a vetoed coin isn't suggested, so it skips it
+        damage = { concentration: conc, karma_top10: null, skipped: `vetoed early: ${veto[0]}, holders not graded` };
+        console.log(`  damage ${String(d.symbol).padEnd(12)} ${conc.join(", ")} · not graded (vetoed early: ${veto[0]})`);
+      } else {
         const g = await gradeTop10(d.mint, mcapNow, Number(d.exit_impact?.pool_quote_usd) || 0).catch(() => null);
         damage = { concentration: conc, karma_top10: g };
         if (g && g.bad_dump_leaves_pct != null && g.bad_dump_leaves_pct < DIST.badLeft) veto.push(`distribution: bad hands hold ${g.bad_pct}%, their dump leaves ${g.bad_dump_leaves_pct}%`);
@@ -388,7 +393,8 @@ export function card(x: H, n: number) {
       `    plan      ${T.plan.style} (${T.plan.tf ?? "4h"}) · entry ${fmtMcap(T.plan.entry_mcap)} (${T.plan.entry_vs_now_pct >= 0 ? "+" : ""}${T.plan.entry_vs_now_pct}% from now) · SL ${fmtMcap(T.plan.sl_mcap)} (${T.plan.sl_pct}%) · TP1 ${fmtMcap(T.plan.tp1_mcap)} (+${T.plan.tp1_pct}%, ${T.plan.rr1}R) · TP2 ${fmtMcap(T.plan.tp2_mcap)} (+${T.plan.tp2_pct}%, ${T.plan.rr2}R)${T.plan.hurdle_mcap ? ` · first hurdle ${fmtMcap(T.plan.hurdle_mcap)}` : ""}${T.plan.thin ? " · THIN" : ""} · P(fill 72h) ${pc(T.plan.p_fill)} · P(TP1 before SL, 7d) ${pc(T.plan.p_tp1_first)}`,
       ...(T.plan.alt ? [`    or        ${T.plan.alt.style} · entry ${fmtMcap(T.plan.alt.entry_mcap)} (${T.plan.alt.entry_vs_now_pct >= 0 ? "+" : ""}${T.plan.alt.entry_vs_now_pct}%) · SL ${fmtMcap(T.plan.alt.sl_mcap)} (${T.plan.alt.sl_pct}%) · TP1 ${fmtMcap(T.plan.alt.tp1_mcap)} (+${T.plan.alt.tp1_pct}%, ${T.plan.alt.rr1}R) · TP2 ${fmtMcap(T.plan.alt.tp2_mcap)} (+${T.plan.alt.tp2_pct}%, ${T.plan.alt.rr2}R)${T.plan.alt.hurdle_mcap ? ` · first hurdle ${fmtMcap(T.plan.alt.hurdle_mcap)}` : ""}${T.plan.alt.thin ? " · THIN" : ""}`] : []),
     ] : []),
-    ...(x.facts.distribution_damage ? [`    damage    ${x.facts.distribution_damage.concentration.join(" · ")} · Karma on the top 10: good ${x.facts.distribution_damage.karma_top10?.good_pct ?? "?"}% · bad ${x.facts.distribution_damage.karma_top10?.bad_pct ?? "?"}% · unknown ${x.facts.distribution_damage.karma_top10?.unknown_pct ?? "?"}% → check who's pushing it`] : []),
+    ...(x.facts.distribution_damage?.skipped ? [`    damage    ${x.facts.distribution_damage.concentration.join(" · ")} · ${x.facts.distribution_damage.skipped}`] : []),
+    ...(x.facts.distribution_damage && !x.facts.distribution_damage.skipped ? [`    damage    ${x.facts.distribution_damage.concentration.join(" · ")} · Karma on the top 10: good ${x.facts.distribution_damage.karma_top10?.good_pct ?? "?"}% · bad ${x.facts.distribution_damage.karma_top10?.bad_pct ?? "?"}% · unknown ${x.facts.distribution_damage.karma_top10?.unknown_pct ?? "?"}% → check who's pushing it`] : []),
     `    holders   Karma ${P.holders?.karma ?? "-"}${x.veto?.length ? ` [${x.veto.join("; ")}]` : ""} · ${P.holders?.phase ?? "?"} · ${P.holders?.control ?? "?"} · accumulation ${sc(P.holders?.accumulation, ["Fake", "Weak", "Mixed", "Real", "Strong"])}`,
     `    narrative ${typeof N === "string" ? N : `meta ${sc(N?.meta, ["Dead", "Stale", "Neutral", "Live", "Hot"])} · tech ${sc(N?.tech, ["Broken", "None", "Claimed", "Working", "Proven"])} · sentiment ${sc(N?.sentiment, ["Hostile", "Negative", "Thin", "Positive", "Strong"])} · Grok ${N?.grok_verdict ?? "?"}`}`,
     `    thesis    72h ±20%: bull ${pc(S.bull)} · base ${pc(S.base)} · bear ${pc(S.bear)} (prior ${S.prior ? `${Math.round(S.prior.bull * 100)}/${Math.round(S.prior.base * 100)}/${Math.round(S.prior.bear * 100)}` : "30/20/50"}) → ${S.call ?? "?"} · strength ${strengthLabel(S.strength)} · weakest ${S.weakest ?? "?"} · data ${sc(S.data_quality, ["Unusable", "Poor", "Adequate", "Good", "Excellent"])} · +25% before -20% (24h) ${pc(S.up_first)}${P.upside25_model != null ? ` (model ${pc(P.upside25_model)})` : ""}`,
