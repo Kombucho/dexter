@@ -56,18 +56,23 @@ async function gradeTop10(mint: string, mcap: number, quoteUsd: number) {
   let recs = await recordsFor(wallets);
   const unchecked = wallets.filter((w) => recs.get(w)?.unchecked);
   // three at a time, 45 s each: a wallet whose walk runs long stays unknown this time (its trade log keeps what was read)
+  let graded = 0;
   for (let i = 0; i < unchecked.length; i += 3)
     await Promise.all(unchecked.slice(i, i + 3).map(async (w) => {
       const b = await Promise.race([fingerprintWallet(w, serverCache, Math.floor(Date.now() / 1000)), new Promise<null>((r) => setTimeout(() => r(null), 45_000))]).catch(() => null);
-      if (b && b.klass !== "no-data") await rememberStyle({ wallet: w, klass: b.klass, verdict: b.verdict, one_shot_share: b.one_shot_share, checked_at: b.checked_at }).catch(() => undefined);
+      if (b && b.klass !== "no-data") { graded++; await rememberStyle({ wallet: w, klass: b.klass, verdict: b.verdict, one_shot_share: b.one_shot_share, checked_at: b.checked_at }).catch(() => undefined); }
     }));
   if (unchecked.length) recs = await recordsFor(wallets);
-  const share = (v: string) => +wallets.filter((w) => recs.get(w)?.verdict === v).reduce((a, w) => a + pct.get(w)!, 0).toFixed(2);
+  // 28 Oct: Karma's holders-now only turns a style into "bad" (dumper, sniper); diamond hands and position traders stayed
+  // "unknown", so good read 0% on every coin. For the question this asks (will the top 10 hold?) they're the good hands.
+  const HOLDS = new Set(["diamond hands", "position trader"]);
+  const verdictOf = (w: string) => { const r = recs.get(w); return r?.verdict === "unknown" && (r.tags ?? []).some((t: string) => HOLDS.has(t)) ? "good" : r?.verdict ?? "unknown"; };
+  const share = (v: string) => +wallets.filter((w) => verdictOf(w) === v).reduce((a, w) => a + pct.get(w)!, 0).toFixed(2);
   const bad = share("bad");
   const left = (p: number) => +(100 / (1 + (p / 100) * mcap / Math.max(1, quoteUsd)) ** 2).toFixed(1);
   return {
-    good_pct: share("good"), bad_pct: bad, unknown_pct: share("unknown"), bad_dump_leaves_pct: quoteUsd ? left(bad) : null, graded_now: unchecked.length,
-    rows: wallets.map((w) => ({ wallet: w, pct: +pct.get(w)!.toFixed(2), verdict: recs.get(w)?.verdict ?? "unknown", tags: recs.get(w)?.tags ?? [] })),
+    good_pct: share("good"), bad_pct: bad, unknown_pct: share("unknown"), bad_dump_leaves_pct: quoteUsd ? left(bad) : null, graded_now: graded, tried_now: unchecked.length,
+    rows: wallets.map((w) => ({ wallet: w, pct: +pct.get(w)!.toFixed(2), verdict: verdictOf(w), tags: recs.get(w)?.tags ?? [] })),
   };
 }
 const MAX_DROP = 0.3; // Jev's drop number above this = not a survivor (base rate ~14%, Jev said 25-50% → 50% dropped)
@@ -222,7 +227,7 @@ export async function rank(file?: string, opts: { fresh?: boolean } = {}) {
         const g = await gradeTop10(d.mint, mcapNow, Number(d.exit_impact?.pool_quote_usd) || 0).catch(() => null);
         damage = { concentration: conc, karma_top10: g };
         if (g && g.bad_dump_leaves_pct != null && g.bad_dump_leaves_pct < DIST.badLeft) veto.push(`distribution: bad hands hold ${g.bad_pct}%, their dump leaves ${g.bad_dump_leaves_pct}%`);
-        console.log(`  damage ${String(d.symbol).padEnd(12)} ${conc.join(", ")} · Karma top 10: good ${g?.good_pct ?? "?"}% bad ${g?.bad_pct ?? "?"}% unknown ${g?.unknown_pct ?? "?"}%${g?.graded_now ? ` (${g.graded_now} graded now)` : ""}`);
+        console.log(`  damage ${String(d.symbol).padEnd(12)} ${conc.join(", ")} · Karma top 10: good ${g?.good_pct ?? "?"}% bad ${g?.bad_pct ?? "?"}% unknown ${g?.unknown_pct ?? "?"}%${g?.tried_now ? ` (graded now ${g.graded_now} of ${g.tried_now} tried)` : ""}`);
       }
     }
     const facts = {

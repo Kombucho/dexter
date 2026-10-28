@@ -26,7 +26,10 @@ const BROWSER_HEADERS = {
 
 // Mirror of scripts/trade-fingerprint.ts TH — keep in lockstep.
 const TH = {
-  page: 200,
+  // Dexter's copy, 28 Oct (Pedro: "top it at last 50?"): 200 trades at Dexter's 4 rps can't be walked in 25 s, so rank's
+  // top-10 grading timed out on ~85% of wallets (11 of ~70 graded); 50 trades is ~13 s of calls and still days of a bot
+  // or weeks of a holder. Karma production keeps 200 (ask karma-c3 before re-vendoring)
+  page: 50,
   botTradesPerDay: 40,
   botHoldMin: 5,
   patientHoldMinLo: 30,
@@ -176,7 +179,10 @@ export async function fingerprintWallet(wallet: string, cache: KV, now: number):
   let sniperSampled = 0;
   // Creation time and creator never change: pump.fun's record when it answers, otherwise (Cloudflare since 22 Oct
   // 2026) the curve pool's creation on GeckoTerminal and the curve account's creator, both kept for good.
-  const launches = await pumpLaunchTimes(sampled.map(([m]) => m), cache).catch(() => new Map<string, { created: number; creator: string | null }>());
+  // Dexter's copy, 28 Oct: 8 s budget on the launch lookup (keyless Gecko pools/multi + an RPC read per mint); unbounded it
+  // pushed walked wallets past rank's 45 s cap. Best-effort like the rest of the sample: what's cached still counts
+  const none = new Map<string, { created: number; creator: string | null }>();
+  const launches = await Promise.race([pumpLaunchTimes(sampled.map(([m]) => m), cache).catch(() => none), new Promise<typeof none>((r) => setTimeout(() => r(none), 8_000))]);
   for (const [mint, buyAt] of sampled) {
     try {
       let coin = launches.get(mint) ?? null;
