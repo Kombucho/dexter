@@ -51,7 +51,7 @@
     "lab:export-loading": "uv run -q --with scikit-learn --with pandas python src/dexter/lab/export_loading.py",
     "full-sweep": "npm run -s market-sweep",
     "callsweep": "npm run -s quant -- callsweep",
-    "market-sweep": "npm run -s quant -- outcomes && npm run -s quant -- model && npm run -s quant -- sweep && npm run -s quant -- rank && npm run -s quant -- rank more && npm run -s quant -- lookout"
+    "market-sweep": "npm run -s quant -- model && npm run -s quant -- sweep && npm run -s quant -- rank && npm run -s quant -- rank more && npm run -s quant -- lookout && npm run -s quant -- outcomes && npm run -s quant -- score"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0",

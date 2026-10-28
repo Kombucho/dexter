@@ -610,7 +610,8 @@ export function notAMeme(mint: string, symbol: string) {
 const logged = (what: string) => (e: unknown) => (console.log(`discovery: ${what} failed: ${(e as Error)?.message ?? e}`), [] as never[]);
 
 async function sweep(n = 50, withLp = true) {
-  await score().catch((e) => console.log(`score: ${(e as Error).message}`)); // the track record first, then today's reads
+  // 28 Oct: the rug track record (score, Gecko 1m candles, ~40 min keyless) moved to the end of market-sweep, after the
+  // cards (Pedro: "you start from today and do the other read once you finished"); `quant -- sweep` alone skips it
   const t0 = Date.now();
   // discovery from every GMGN surface: trending boards, the trenches (fresh graduates before they trend) and signals
   const found = new Map<string, { row: Record<string, unknown>; via: string[] }>();
@@ -835,11 +836,13 @@ async function outcomes() {
   console.log(`outcomes: ${want.length} reads and calls to bring up to date, ${byPair.size} pools (only $${MIN_TRADE_MCAP / 1e6}M+ at read or call, floor.ts)`);
   let calls = 0;
   const settled: { key: string; mint: string; readAt: number; p0: number }[] = [];
-  let pools = 0;
-  for (const [pair, W] of byPair) {
-    if (++pools % 25 === 0) console.log(`outcomes: ${pools}/${byPair.size} pools, ${calls} Gecko calls`);
+  // 28 Oct: keyless Gecko ran ~12 s a call under the throttle (39 calls in 8 min, 70 min a run). Pedro: "we have gmgn and
+  // other services we can use though". Two workers on one queue of pools: Gecko by pool, GMGN kline by mint (1h, its 6 s
+  // gate); a pool GMGN comes back empty on goes back to the queue for Gecko.
+  let pools = 0, gmgnCalls = 0;
+  const queue = [...byPair].map(([pair, W]) => ({ pair, W, gmgnTried: false }));
+  const fromGecko = async (pair: string, W: typeof want, before: number, need: number) => {
     const cs: Path = [];
-    let before = Math.min(now, Math.max(...W.map((w) => w.t0)) + 73 * 3600), need = Math.min(...W.map((w) => w.t0)) - 3600;
     for (let i = 0; i < 4 && before > need; i++) {
       const j = await gecko<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(`/pools/${pair}/ohlcv/hour?aggregate=1&limit=100&before_timestamp=${Math.floor(before)}&token=${W[0].mint}`);
       calls++;
@@ -848,6 +851,21 @@ async function outcomes() {
       cs.push(...got);
       before = Math.min(...got.map((c) => c.t));
     }
+    return cs;
+  };
+  const fromGmgn = async (W: typeof want, before: number, need: number) => {
+    const cs: Path = [];
+    for (let i = 0; i < 4 && before > need; i++) {
+      const page = await kline(W[0].mint, "1h", Math.floor(Math.max(need, before - 100 * 3600)), Math.floor(before)).catch(() => [] as Candle[]);
+      gmgnCalls++;
+      const got = page.map((c) => ({ t: Math.floor(c.time / 1000), h: +c.high, l: +c.low, c: +c.close }));
+      if (!got.length) break;
+      cs.push(...got);
+      before = Math.min(...got.map((c) => c.t)) - 1;
+    }
+    return cs;
+  };
+  const settle = (W: typeof want, cs: Path) => {
     cs.sort((a, b) => a.t - b.t);
     for (const w of W) {
       const first = cs.find((c) => c.t >= w.t0 - 3600);
@@ -856,8 +874,20 @@ async function outcomes() {
       done[w.key] = { status: "ok", mint: w.mint, t0: w.t0, ...pathStats(cs, w.t0, w.p0) };
       if (!w.key.startsWith("call:") && done[w.key].h24?.touch) settled.push({ key: w.key, mint: w.mint, readAt: w.t0, p0: w.p0 });
     }
-    if (calls % 25 === 0) writeFileSync(file, JSON.stringify(done, null, 1));
-  }
+    if (++pools % 25 === 0) { console.log(`outcomes: ${pools}/${byPair.size} pools, ${calls} Gecko + ${gmgnCalls} GMGN calls`); writeFileSync(file, JSON.stringify(done, null, 1)); }
+  };
+  const worker = async (src: "gecko" | "gmgn") => {
+    for (let q = src === "gmgn" ? queue.find((x) => !x.gmgnTried) : queue[0]; q; q = src === "gmgn" ? queue.find((x) => !x.gmgnTried) : queue[0]) {
+      queue.splice(queue.indexOf(q), 1);
+      const before = Math.min(now, Math.max(...q.W.map((w) => w.t0)) + 73 * 3600), need = Math.min(...q.W.map((w) => w.t0)) - 3600;
+      if (src === "gmgn") {
+        q.gmgnTried = true;
+        const cs = await fromGmgn(q.W, before, need);
+        if (cs.length) settle(q.W, cs); else queue.push(q);
+      } else settle(q.W, await fromGecko(q.pair, q.W, before, need));
+    }
+  };
+  await Promise.all([worker("gecko"), worker("gmgn")]);
   writeFileSync(file, JSON.stringify(done, null, 1));
   // the 24h outcome onto Karma's dexread rows (karmaFacts.ts): rug and the 60-minute 30% drop from scores.json first
   const sc: Record<string, H> = (() => { try { return JSON.parse(readFileSync(path.join(dir, "scores.json"), "utf8")); } catch { return {}; } })();
