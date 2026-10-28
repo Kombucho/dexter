@@ -617,9 +617,18 @@ async function score() {
 
 /** Gecko's boards carry the majors, stablecoins and staked SOL next to memecoins (26 Oct test sweep: USDG got a card, SOL,
  *  USDT, RAY, ZEC were screened). Karma's major mints, then by ticker, except pump/bonk launches (USDF, USDP are memecoins). */
-const MAJOR_TICKER = /^(w|cb|jito|m|b|js|inf|h|jup)?(sol|eth|btc)$|^(usd|eur|pyusd|fdusd|usde)[a-z0-9]*$|^(ray|jup|zec|bonk|wif|jto|pyth|orca|render|w|hnt)$/i;
+const MAJOR_TICKER = /^(w|cb|jito|m|b|js|inf|h|jup)?(sol|eth|btc)$|^(usd|eur|pyusd|fdusd|usde)[a-z0-9]*$|^(ray|jup|zec|bonk|wif|jto|pyth|orca|render|w|hnt|jlp|mplx|trx|kmno|pump|drift|mnde|tnsr|cloud|zeus|sanctum|met|meteora)$/i;
+/** Protocol and bridged tokens that reached cards on 28 Oct (Pedro: "do the major fixes"): Jupiter's LP token, Metaplex,
+ *  Solana TRX, Kamino, pump.fun's own token. By mint, so a namesake memecoin isn't caught by the ticker alone. */
+const NOT_MEMES = new Set([
+  "27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4", // JLP
+  "METAewgxyPbgwsseH8T16a39CQ5VyVxZi9zXiDPY18m", // MPLX
+  "GbbesPbaYh5uiAZSYNXTc7w9jty1rpg3P9L4JeN4LkKc", // TRX
+  "KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS", // KMNO
+  "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn", // PUMP
+]);
 export function notAMeme(mint: string, symbol: string) {
-  if (MAJOR_MINTS.has(mint) || STABLES.has(mint)) return true;
+  if (MAJOR_MINTS.has(mint) || STABLES.has(mint) || NOT_MEMES.has(mint)) return true;
   return !/(pump|bonk)$/.test(mint) && MAJOR_TICKER.test(symbol.trim());
 }
 
