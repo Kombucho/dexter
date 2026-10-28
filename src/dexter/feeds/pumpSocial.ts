@@ -31,7 +31,11 @@ const KARMA_DIR = process.env.KARMA_DIR ?? path.join(process.env.HOME ?? "", "De
 
 type P = Record<string, any>;
 let next = 0;
+// 28 Oct: pump.fun answers 403 (Cloudflare, since 23 Oct) in 0.2 s, and the 429 backoff below turned that into ~31 s of
+// every deep read for nothing. A 403 is a block, not a throttle: stop asking for the rest of the run
+let blocked = false;
 async function get<T>(p: string): Promise<T | null> {
+  if (blocked) return null;
   for (let a = 0; a < 3; a++) {
     const wait = next - Date.now();
     next = Math.max(next, Date.now()) + PACE_MS;
@@ -39,6 +43,7 @@ async function get<T>(p: string): Promise<T | null> {
     const r = await fetch(API + p, { headers: HEADERS, signal: AbortSignal.timeout(20_000) }).catch(() => null);
     if (r?.ok) return (await r.json().catch(() => null)) as T | null;
     if (r && r.status === 404) return null;
+    if (r && r.status === 403) { blocked = true; return null; }
     next = Math.max(next, Date.now() + 10_000 * (a + 1)); // 429 / Cloudflare: back off everyone
   }
   return null;

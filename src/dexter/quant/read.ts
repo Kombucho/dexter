@@ -308,71 +308,88 @@ const recentSignals = () => signals(["--mc-min", String(UNIVERSE.minMcap), "--mi
 
 const SECURITY_KEYS = ["renounced_mint", "renounced_freeze_account", "burn_status", "burn_ratio", "can_not_sell", "buy_tax", "sell_tax", "honeypot", "blacklist", "flags"];
 
+/** Mean seconds per source over a batch of reads, slowest first, and its share of the read (28 Oct). */
+export function timingSummary(reads: H[]) {
+  const ts = reads.map((r) => r?.dossier?.timings_ms).filter(Boolean) as Record<string, number>[];
+  if (!ts.length) return "timings: none";
+  const keys = [...new Set(ts.flatMap((t) => Object.keys(t)))].filter((k) => k !== "total" && k !== "total before jev");
+  const mean = (k: string) => ts.reduce((a, t) => a + (t[k] ?? 0), 0) / ts.length / 1000;
+  const total = mean("total");
+  return `timings over ${ts.length} reads: ${total.toFixed(0)}s a read · ` + keys.map((k) => [k, mean(k)] as const).sort((a, b) => b[1] - a[1])
+    .filter(([, v]) => v >= 0.5).map(([k, v]) => `${k} ${v.toFixed(1)}s (${Math.round((v / total) * 100)}%)`).join(" · ");
+}
+
 export async function spotRead(mint: string, symbol = "?", row?: Record<string, unknown>) {
   const read_at = Math.floor(Date.now() / 1000);
-  const pair = await dexPair(mint);
+  // 28 Oct: where a read's time goes, per source (Pedro asked why a coin takes ~2 min keyed or keyless). Sources awaited in
+  // turn count their own time; the ones started early (Karma's day dissection, chart, tide) count only the wait they add
+  const T: Record<string, number> = {}, t0 = Date.now();
+  const tm = <X,>(k: string, p: Promise<X>): Promise<X> => { const s = Date.now(); return p.finally(() => { T[k] = (T[k] ?? 0) + Date.now() - s; }); };
+  const pair = await tm("dexscreener pair", dexPair(mint));
   if (!pair) throw new Error("no pair on DexScreener or GMGN");
   // charts from GMGN's own candles (about 1s a call): Gecko's free tier throttled to 93s for ONE 1m candle call and
   // 153s a read (3 Oct), so Gecko is kept for what only it gives, the $500+ trades, and for scoring (ground truth:
   // GMGN candles carry phantom pumps, fine to read a chart, not to grade one)
   const gk = async (res: string, span: number) => ((await kline(mint, res, read_at - span, read_at).catch(() => [])) as { time: number; open: string; high: string; low: string; close: string; volume: string }[])
     .map((c) => ({ t: c.time / 1000, o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume })).sort((a, b) => a.t - b.t);
-  let [m1, m5, h1] = [await gk("1m", 100 * 60), await gk("5m", 100 * 300), await gk("1h", 100 * 3600)];
+  let [m1, m5, h1] = [await tm("candles gmgn", gk("1m", 100 * 60)), await tm("candles gmgn", gk("5m", 100 * 300)), await tm("candles gmgn", gk("1h", 100 * 3600))];
   // GMGN off (Karma's only since 26 Oct): the same three windows from Gecko on the DexScreener pair, 100 candles each
-  if (!m1.length && !h1.length && pair.pairAddress) [m1, m5, h1] = [await geckoCandles(pair.pairAddress, "minute", 1, mint), await geckoCandles(pair.pairAddress, "minute", 5, mint), await geckoCandles(pair.pairAddress, "hour", 1, mint)];
+  if (!m1.length && !h1.length && pair.pairAddress) [m1, m5, h1] = await tm("candles gecko", Promise.all([geckoCandles(pair.pairAddress, "minute", 1, mint), geckoCandles(pair.pairAddress, "minute", 5, mint), geckoCandles(pair.pairAddress, "hour", 1, mint)]));
   if (symbol === "?") symbol = String((pair as any).baseToken?.symbol ?? "?");
-  const tok = await tokenSide(mint, pair);
+  const tok = await tm("token info", tokenSide(mint, pair));
   const life = m1;
-  const sec = await security(mint).catch(() => null);
-  let top = await holders(mint).catch(() => [] as H[]);
+  const sec = await tm("security", security(mint).catch(() => null));
+  let top = await tm("holders gmgn", holders(mint).catch(() => [] as H[]));
   if (top.length) void writeGmgnTags(mint, top).catch(() => 0); // GMGN's tags into Karma's wallet_facts (gtag:)
   if (!top.length) {
-    const rh = await rpcHolders(mint).catch(() => null);
+    const rh = await tm("holders rpc", rpcHolders(mint).catch(() => null));
     if (rh) {
       top = rh.list;
       tok.main_pool.supply ||= rh.supply;
       tok.main_pool.address ??= pair.pairAddress;
     }
   }
-  const sigs = (await recentSignals()).filter((x) => x.token_address === mint);
-  const forensics = launchForensics((await bundleTokens([mint]).catch(() => new Map())).get(mint));
+  const sigs = (await tm("signals", recentSignals())).filter((x) => x.token_address === mint);
+  const forensics = launchForensics((await tm("isitbundled", bundleTokens([mint]).catch(() => new Map()))).get(mint));
   const devAddr = forensics?.dev ?? (tok.dev as { address?: string | null } | undefined)?.address ?? null;
   const karma = karmaNow(mint, top as H[] as never, devAddr); // the day dissection (~50s) runs while the rest is read
   const chartK = karmaChart(mint, symbol ?? null), tide = karmaMarket().catch(() => null); // Karma's chart panel and market tide (17 Oct)
   const dossier = {
     symbol, mint, read_at, pair: pair.pairAddress, pair_source: pair.source, mcap_usd: pair.marketCap, liquidity_usd: pair.liquidity?.usd, price_usd: Number(pair.priceUsd), price_change: pair.priceChange, ...tok,
     gmgn_rug_flags: rugFlags(row), gmgn_security: sec ? Object.fromEntries(SECURITY_KEYS.map((k) => [k, sec[k] ?? null])) : null,
-    exit_impact: exitImpact(top as H[], tok.main_pool, Number(pair.priceUsd), num(pair.liquidity?.usd), await fundersOf(top as H[])),
+    exit_impact: exitImpact(top as H[], tok.main_pool, Number(pair.priceUsd), num(pair.liquidity?.usd), await tm("funders", fundersOf(top as H[]))),
     gmgn_signals_3h: sigs.length ? { count: sigs.length, types: sigs.reduce((a: Record<string, number>, x) => ((a[x.signal_type] = (a[x.signal_type] ?? 0) + 1), a), {}), first_trigger_mcap: Math.round(Math.min(...sigs.map((x) => num(x.first_trigger_mc) || Infinity))) } : null,
-    kol_and_smart_money_trades: await tapeRead(mint),
-    pump_social: await pumpSocial(mint).catch(() => null),
+    kol_and_smart_money_trades: await tm("kol/smart tape", tapeRead(mint)),
+    pump_social: await tm("pump social", pumpSocial(mint).catch(() => null)),
     called_by_karma_top_callers: row?.karma_callers ?? null, // Karma's top-20 callers who called it (sweep only; since 23 Oct: who bought it on chain in 12h)
-    chart: { ...fastChart(m1, m5, life), h1_4d: candleRead(h1), hourly_volume_last_12h_usd: h1.slice(-12).map((c) => Math.round(c.v)) }, big_money_500usd: await bigMoneyFlow(mint), cohorts_smart_and_bundlers: cohortsFromHolders(top as H[]),
+    chart: { ...fastChart(m1, m5, life), h1_4d: candleRead(h1), hourly_volume_last_12h_usd: h1.slice(-12).map((c) => Math.round(c.v)) }, big_money_500usd: await tm("gecko $500+ trades", bigMoneyFlow(mint)), cohorts_smart_and_bundlers: cohortsFromHolders(top as H[]),
     // isitbundled.com: launch bundles and tools, the dev's week, and which top-100 holders its wallet DB knows as bundlers
-    launch_forensics: forensics, known_bundlers_in_top100: await knownBundlersInTop(mint, top as H[]).catch(() => null),
+    launch_forensics: forensics, known_bundlers_in_top100: await tm("isitbundled top100", knownBundlersInTop(mint, top as H[]).catch(() => null)),
     // where the dev's SOL goes (creator fees in, transfers out, one hop on, exchange / service destinations named)
-    dev_cashflow_7d: await devCashflow(devAddr).catch(() => null),
+    dev_cashflow_7d: await tm("dev cashflow", devCashflow(devAddr).catch(() => null)),
     // Karma's coin-page lenses (16 Oct): life stage, top holders vs its wallet memory, crews across coins, the dev's
     // record as a dev, and the last day from the coin's own trades (big moves and who drove them, identical-amount buys)
-    karma_now: await karma().catch(() => null),
+    karma_now: await tm("karma now (wait)", karma().catch(() => null)),
     // Karma's chart read (patterns, levels with touch odds, the week's ±25% odds, tested 1h/4h ideas, Jev's record on
     // them) and the market tide (BTC/SOL/ETH trend, funding, OI: risk-on / risk-off / mixed), 17 Oct
-    karma_chart: await chartK,
-    market_tide: await tide,
+    karma_chart: await tm("karma chart (wait)", chartK),
+    market_tide: await tm("market tide (wait)", tide),
   };
+  T["total before jev"] = Date.now() - t0;
   // drained while we read it (3 Oct: SUKI's holders came back with the pool holding 99% of supply, minutes after its price
   // was taken): the question is already answered, and asking it would score a dead coin
   if ((dossier.exit_impact?.pool_supply_pct ?? 0) > 90) return { kind: "spot" as const, dossier: { ...dossier, drained_at_read: true }, jev: null, p_drop_calibrated: null, cost: 0 };
   const track = trackRecord();
-  const j = await jevAsk("Dexter quant rug", {
+  const j = await tm("jev", jevAsk("Dexter quant rug", {
     question: `Pedro trades Solana memecoins (his universe: launched at least an hour ago, $${UNIVERSE.minMcap / 1e6}M+ mcap, a hard floor; ${symbol} is ${tok.age_hours}h old at $${Math.round(pair.marketCap ?? 0).toLocaleString("en-US")}). Will ${symbol}'s price DROP ${DROP.drop * 100}% or more below the price now (${pair.priceUsd}) at any point in the next ${DROP.horizonMin} minutes? And will it RUG (fall ${RUG.drop * 100}% or more) in that hour? Start from measured_so_far: how often each actually happened in this universe, and which inputs separated the drops so far (coin-weighted AUC: above 0.5 = higher values came before drops, below 0.5 = lower values did; in-sample and few coins, so weigh them as hints, not laws). Judge everything together: exit_impact first (for each holder group and one-hand funding cluster (wallets funded by the same plain wallet; wallets funded by an exchange or a service are listed apart and are NOT one hand), the price left if it dumped its bag into the pool at once: a group that can leave under ${100 - RUG.drop * 100}% of the price can rug it alone), the dev (still holding, sold out, serial launcher, an X account shared by many other tokens; dev_cashflow_7d: creator fees and other SOL in, and where it goes out, one hop on: a dev passing fees in round lumps through a middle wallet to an exchange is farming the coin, not building it), launch_forensics and known_bundlers_in_top100 (isitbundled.com: share bundled at launch, made with a bundling tool like Proxima or Sumo, wallets funded together or through throwaways, the dev's launches this week, what insiders and flagged wallets still hold, and serial bundlers among the top holders), supply concentration (top 10, bundlers, snipers, dev team, insiders, entrapment), GMGN's own rug fields and contract security, who is selling now (top-100 holders and the bundler and smart-money cohorts selling in the last 15 minutes, KOL and smart-money trades), Karma's top callers who called it (grade, karma, mcap at their call), the pump.fun social feed (callout pace, and the BIG callers: their size, whether they still hold, Karma grade if graded, raw record of their past calls otherwise), money from all trades and from $500+ trades (big holders split sells across side wallets; thousands of tiny trades are bot churn, not demand), liquidity against mcap, and the charts (distribution from the high, volume dying or climbing). karma_now.scan FIRST: Karma's own coin scan (its verdict danger/coordinated/caution/clean, readout and signals: wallets funded by one purse, top holders trading a closed loop, bump bots, volume vs liquidity, a manufactured book of near-identical bags). A coin Karma calls danger or coordinated, or reads as engineered exit liquidity, is not clean however spread its holders look. karma_chart: Karma's chart read (support under the price and its touch odds, patterns and whether the weekly trend agrees, the week's ±25% odds; physics odds are an upper bound, real patterns hit less often). market_tide: risk-off majors make every drop likelier. Then the rest of karma_now: the coin's life stage, top holders checked against Karma's wallet memory (bad = graded D/F callers, dumping devs, serial bundlers, side wallets), crews that travel together across coins and hold it now, the dev's graded record as a dev, and the last day rebuilt from its own trades (big dips and who sold into them, identical-amount buys by many wallets = one hand, and whether the top 20 holders are selling).`,
     measured_so_far: track ? { reads: track.reads, coins: track.coins, drop_30pct_rate: track.drop_rate, rug_70pct_rate: track.rug_rate, instruments: track.instruments.slice(0, 12) } : null,
     dossier,
   }, {
     drop_1h: { type: "noul", instructions: `Will the price fall ${DROP.drop * 100}% or more below the price now at any point in the next ${DROP.horizonMin} minutes?` },
     rug_1h: { type: "noul", instructions: `Will the price fall ${RUG.drop * 100}% or more below the price now at any point in the next ${RUG.horizonMin} minutes?` },
-  }).catch(() => null);
+  }).catch(() => null));
   const pd = j?.answers?.drop_1h?.noul;
+  (dossier as Record<string, unknown>).timings_ms = { ...T, total: Date.now() - t0 };
   return { kind: "spot" as const, dossier, jev: j?.answers ?? null, p_drop_calibrated: typeof pd === "number" ? calibrated(pd, track) : null, cost: j?.usage?.cost ?? 0 };
 }
 
@@ -739,6 +756,7 @@ async function sweep(n = 50, withLp = true) {
   };
   await Promise.all([worker(), worker(), worker()]);
   rmSync(partial, { force: true });
+  console.log(timingSummary(out as H[]));
   lookoutFromSweep(screens, out as H[]);
   if (!withLp) return out;
   const lp = ((await pools({ sortBy: "fee_tvl_ratio_1h:desc", filterBy: LP_FILTER, pageSize: 100 }).catch((e) => (console.log(`lp: Meteora failed: ${(e as Error).message}`), { data: [] as Pool[] }))).data)
@@ -1524,6 +1542,7 @@ async function main() {
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
+    console.log(timingSummary(out as H[]));
     const lp = await bestPool(arg);
     if (lp) out.push(await lpRead(lp));
     await logCall(arg, "asked", "-", "pedro", "coin read").catch(() => null); // every coin Pedro asks about, followed for 72h
