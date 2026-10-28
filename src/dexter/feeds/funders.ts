@@ -13,25 +13,19 @@ import { cache } from "../rpc";
  *              disperser at 43 tx/min)
  *   wallet     none of the above: a person or a small operator. Only these stay "one hand" in the exit table.
  *
- * Public mainnet RPC (2 calls per unnamed funder, paced, cached a day): Helius credits are kept for the reads that need them.
+ * Dexter's RPC pool (2 calls per unnamed funder, cached a day).
  */
-const RPC = process.env.ALCHEMY_API_KEY ? `https://solana-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}` : "https://api.mainnet-beta.solana.com";
 const SERVICE_SOL = 1_000;
 const SERVICE_TX_PER_MIN = 10;
 export type FunderKind = "exchange" | "bot" | "program" | "service" | "wallet";
 export type Funder = { address: string; kind: FunderKind; label: string | null; sol: number | null; tx_per_min: number | null };
 
-let next = 0;
+// 28 Oct: through Dexter's RPC pool (QuickNode, Shyft, Chainstack + fallbacks). It was its own client on ALCHEMY_API_KEY:
+// with Alchemy's month spent every call 429'd through 3 backoffs (~40 s a funder, 64 s of a read) and came back null,
+// and a funder nobody could look up was labelled "wallet", one hand, so an exchange funding many holders read as a cluster
 async function call<T>(method: string, params: unknown[]): Promise<T | null> {
-  for (let a = 0; a < 3; a++) {
-    const wait = next - Date.now();
-    next = Math.max(next, Date.now()) + 300;
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    const r = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
-    if (r?.ok) return (((await r.json().catch(() => null)) as { result?: T } | null)?.result ?? null);
-    next = Math.max(next, Date.now() + 3_000 * (a + 1));
-  }
-  return null;
+  const { serverRpc } = await import("../../karma/registry");
+  return serverRpc.call<T>(method, params).catch(() => null);
 }
 
 export async function labelFunder(address: string, gmgnName?: string | null): Promise<Funder> {

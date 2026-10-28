@@ -273,7 +273,10 @@ async function fundersOf(list: H[]) {
   const named = new Map<string, string | null>(), count = new Map<string, number>();
   for (const h of list) { const t = h.native_transfer; if (!t?.from_address) continue; count.set(t.from_address, (count.get(t.from_address) ?? 0) + 1); if (t.name) named.set(t.from_address, t.name); }
   const out = new Map<string, Funder>();
-  for (const [f, n] of count) if (n >= 2) out.set(f, await labelFunder(f, named.get(f) ?? null));
+  // four at a time (28 Oct): one after another, each funder's two RPC round trips added up to most of a read
+  const todo = [...count].filter(([, n]) => n >= 2).map(([f]) => f);
+  for (let i = 0; i < todo.length; i += 4)
+    await Promise.all(todo.slice(i, i + 4).map(async (f) => out.set(f, await labelFunder(f, named.get(f) ?? null))));
   return out;
 }
 
