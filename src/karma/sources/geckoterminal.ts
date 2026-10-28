@@ -32,8 +32,13 @@ const CHECK_EVERY_MS = 10 * 60_000;
 let proOff = false;
 let checkedAt = 0;
 
+// Dexter's copy (28 Oct): with GECKO_OVERAGE_OK=1 a refusal pauses the paid API for a minute instead of the whole run;
+// one transient 401 mid-sweep sent every later trade tape to the keyless API and its 429s
+let proOffUntil = 0;
+const refuse = () => { if (process.env.GECKO_OVERAGE_OK === "1") proOffUntil = Date.now() + 60_000; else proOff = true; };
+
 async function proUsable(): Promise<boolean> {
-  if (proOff || !apiKey() || !paidRequest()) return false;
+  if (proOff || Date.now() < proOffUntil || !apiKey() || !paidRequest()) return false;
   if (Date.now() - checkedAt > CHECK_EVERY_MS) {
     checkedAt = Date.now();
     try {
@@ -41,7 +46,9 @@ async function proUsable(): Promise<boolean> {
         monthly_call_credit?: number;
         current_remaining_monthly_calls?: number;
       };
-      if (k.monthly_call_credit && (k.current_remaining_monthly_calls ?? 0) < k.monthly_call_credit * CREDIT_FLOOR) {
+      // Dexter's copy only (28 Oct): GECKO_OVERAGE_OK=1 keeps the paid API past the floor, Pedro turned the overage on for
+      // full-data sweeps; Karma production keeps the floor
+      if (process.env.GECKO_OVERAGE_OK !== "1" && k.monthly_call_credit && (k.current_remaining_monthly_calls ?? 0) < k.monthly_call_credit * CREDIT_FLOOR) {
         console.warn("[geckoterminal] CoinGecko credits nearly spent: back on the keyless API");
         proOff = true;
       }
@@ -61,8 +68,8 @@ export async function gtJson<T>(path: string, opts: { retries?: number; timeoutM
       return await fetchJson<T>(`${PRO}/onchain${path}`, { headers: { "x-cg-pro-api-key": apiKey()! } }, { limiter: proLimiter, ...opts });
     } catch (e) {
       if (!proRefused(e)) throw e;
-      console.warn(`[geckoterminal] CoinGecko key refused (${(e as Error).message.slice(0, 80)}): back on the keyless API`);
-      proOff = true;
+      console.warn(`[geckoterminal] CoinGecko key refused (${(e as Error).message.slice(0, 400)}): back on the keyless API`);
+      refuse();
     }
   }
   return fetchJson<T>(`${FREE}${path}`, {}, { limiter: freeLimiter, ...opts });
@@ -75,7 +82,7 @@ export async function gtFetch(path: string, init: { timeoutMs?: number } = {}): 
     await proLimiter.take();
     const res = await fetch(`${PRO}/onchain${path}`, { headers: { accept: "application/json", "x-cg-pro-api-key": apiKey()! }, signal: signal() });
     if (res.status !== 401 && res.status !== 403) return res;
-    proOff = true;
+    refuse();
   }
   return fetch(`${FREE}${path}`, { headers: { accept: "application/json" }, signal: signal() });
 }
