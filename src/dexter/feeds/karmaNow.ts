@@ -24,12 +24,11 @@ let envDone = false;
 export function karmaEnv() {
   if (envDone) return;
   envDone = true;
-  // COINGECKO_API_KEY borrowed again since 28 Oct: Pedro turned on the overage on Karma's plan for full-data sweeps ("it's
-  // real money we're talking about, won't trade on partial data"); keyless Gecko 429'd 50 times in one deep dive.
-  // 26 Oct to 28 Oct it was left out (Karma's credits spent until 1 Nov, karma-c3)
+  // COINGECKO_API_KEY left out again (Pedro, 28 Oct, after one keyed sweep cost ~1,600 overage credits: "turn off paid
+  // coingecko, too many credits"). It was borrowed for that one run; before it, left out since 26 Oct (karma-c3)
   try {
     for (const line of readFileSync(path.join(KARMA_DIR, ".env.local"), "utf8").split("\n")) {
-      const m = line.match(/^(SUPABASE_URL|SUPABASE_SECRET_KEY|HELIUS_API_KEY|SOLANA_RPC_EXTRA_URLS|PUBLICNODE_SOLANA_URL|COINGECKO_API_KEY)=(.*)$/);
+      const m = line.match(/^(SUPABASE_URL|SUPABASE_SECRET_KEY|HELIUS_API_KEY|SOLANA_RPC_EXTRA_URLS|PUBLICNODE_SOLANA_URL)=(.*)$/);
       if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
     }
   } catch {}
