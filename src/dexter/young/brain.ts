@@ -15,7 +15,7 @@ export type BrainCall = { trade: boolean; confidence: number; reason: string; ve
 
 const clip = (x: unknown, n: number) => { const s = JSON.stringify(x ?? null); return s.length > n ? s.slice(0, n) + "…(cut)" : s; };
 
-export async function brain(input: { symbol: string; mint: string; age_h: number; mcap: number; plan: Record<string, unknown>; ichi: Record<string, unknown>; karmaScan: unknown; dossier: unknown; jev: unknown }): Promise<BrainCall> {
+export async function brain(input: { symbol: string; mint: string; age_h: number; mcap: number; plan: Record<string, unknown>; ichi: Record<string, unknown>; karmaScan: unknown; dossier: unknown; jev: unknown; gmgn?: unknown }): Promise<BrainCall> {
   if (!process.env.ANTHROPIC_API_KEY) return { trade: false, confidence: 0, reason: "no brain key", vetoes: ["no_key"], cost_usd: 0 };
   const client = new Anthropic();
   const prompt = `You are the final judge for Dexter, an autonomous Solana memecoin trader spending real money ($50 bags, $300 bankroll). One coin passed the cheap gates: GMGN safety fields, a 5m Ichimoku setup (20/60/120/30) and Karma's verdict "clean". Decide whether to place the plan's order.
@@ -32,6 +32,7 @@ coin: ${input.symbol} ${input.mint} · age ${input.age_h}h · mcap $${Math.round
 ichimoku_5m: ${clip(input.ichi, 2000)}
 plan (price units, entry/sl/tp1/tp2): ${clip(input.plan, 2000)}
 jev: ${clip(input.jev, 2000)}
+gmgn_flags (GMGN's own read, a cross-check: where it disagrees with Karma, say which you believe and why): ${clip(input.gmgn, 1500)}
 karma_scan: ${clip(input.karmaScan, CAP * 0.45)}
 dossier: ${clip(input.dossier, CAP * 0.5)}`;
   try {

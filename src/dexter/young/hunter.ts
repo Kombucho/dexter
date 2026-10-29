@@ -35,7 +35,19 @@ const MODE = LIVE ? "LIVE" : "paper";
 const BANKROLL_USD = 300, BAG_USD = 50, MAX_OPEN = 3, KILL_AT = 0.5;
 const SCAN_S = 180, MARK_S = 15, FILL_H = 4, HOLD_H = 12, COOLDOWN_H = 2;
 const MIN_AGE_H = 5, MAX_AGE_H = 24;
-const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.35, max_bundler: 0.3, max_rug_ratio: 0.2, max_bot_rate: 0.8 };
+// Preset A of Pedro's GMGN filter note (29 Oct, gmgn-trending-filters-2026-10-29.md): GMGN's documented thresholds and
+// the X consensus, tighter of the two. Sent to GMGN as server-side rank filters (so the 100 coins back are already in
+// the age window and past the floor: 127 of 135 were dropped here on age alone) and re-checked here, since GMGN
+// silently ignores a filter it doesn't know. Rate filters also drop coins GMGN has no data for: fine, safety first.
+const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.3, max_bundler: 0.15, max_insider: 0.1, max_dev: 0.05, max_sniper70: 0.1, max_entrapment: 0.1, max_rat: 0.3, max_rug_ratio: 0.2, max_bot_rate: 0.8 };
+const RANK_FILTERS = [
+  "--filter", "renounced", "frozen", "not_wash_trading",
+  "--min-created", `${MIN_AGE_H}h`, "--max-created", `${MAX_AGE_H}h`,
+  "--min-liquidity", String(SAFE.min_liq), "--min-marketcap", String(SAFE.min_mcap), "--max-marketcap", String(SAFE.max_mcap),
+  "--min-holder-count", String(SAFE.min_holders), "--max-top10-holder-rate", String(SAFE.max_top10),
+  "--max-bundler-rate", String(SAFE.max_bundler), "--max-insider-rate", String(SAFE.max_insider), "--max-dev-team-hold-rate", String(SAFE.max_dev),
+  "--max-top70-sniper-hold-rate", String(SAFE.max_sniper70), "--max-entrapment-ratio", String(SAFE.max_entrapment),
+];
 // Which Ichimoku setups may trade. Overridable (YOUNG_STYLES, YOUNG_MIN_SCORE) so the backtest's answer goes in without a deploy.
 const RULES = {
   styles: (process.env.YOUNG_STYLES ?? "pullback,cloud floor,kijun reclaim").split(","),
@@ -123,6 +135,13 @@ function safeReason(t: Trending): string | null {
   if (num(t.holder_count) < SAFE.min_holders) return "holders";
   if (num(t.top_10_holder_rate) > SAFE.max_top10) return "top10";
   if (num(t.bundler_rate) > SAFE.max_bundler) return "bundled";
+  // Rate fields GMGN may omit: judged only when present (the server-side filter already required them).
+  const over = (k: string, max: number) => t[k] != null && t[k] !== "" && num(t[k]) > max;
+  if (over("insider_rate", SAFE.max_insider)) return "insiders";
+  if (over("dev_team_hold_rate", SAFE.max_dev)) return "dev_holds";
+  if (over("top70_sniper_hold_rate", SAFE.max_sniper70)) return "snipers";
+  if (over("entrapment_ratio", SAFE.max_entrapment)) return "entrapment";
+  if (over("rat_trader_amount_rate", SAFE.max_rat)) return "rat_traders";
   if (num(t.rug_ratio) > SAFE.max_rug_ratio) return "rug_ratio";
   if (num(t.bot_degen_rate) > SAFE.max_bot_rate) return "bots";
   if (avoided(t.address)) return "avoid_list";
@@ -152,7 +171,7 @@ function pivots(b: Bar[]) {
 }
 
 async function scan(st: State) {
-  const [a, b] = [await trending("5m", 100).catch(() => []), await trending("1h", 100).catch(() => [])];
+  const [a, b] = [await trending("5m", 100, RANK_FILTERS).catch(() => []), await trending("1h", 100, RANK_FILTERS).catch(() => [])];
   const all = new Map<string, Trending>();
   for (const t of [...a, ...b]) all.set(t.address, t);
   const held = new Set([...st.open.map((p) => p.mint), ...st.orders.map((o) => o.mint)]);
@@ -187,7 +206,9 @@ async function scan(st: State) {
     const sc = stored?.scan;
     const karmaScan = sc ? { summary: sc.summary, market_structure: sc.market_structure, holder_entry: sc.holder_entry, holder_behavior: sc.holder_behavior, holder_clusters: sc.holder_clusters, holder_sample: sc.holder_sample, bundles: sc.bundles, token_safety: sc.token_safety, creator_fanout: sc.creator_fanout, dev: sc.dev, flagged_holders: (sc.holders ?? []).filter((h: any) => h.kind !== "wallet" || h.grade).slice(0, 30) } : null;
     const age_h = +((now() - num(t.open_timestamp || t.creation_timestamp)) / 3600).toFixed(1);
-    const b = await brain({ symbol: t.symbol, mint: t.address, age_h, mcap: num(t.market_cap), plan: pl!, ichi, karmaScan, dossier: rd!.dossier, jev: rd!.jev });
+    // Preset D: GMGN's own flags beside Karma's, so the brain sees where they disagree (flags, not gates).
+    const gmgn = Object.fromEntries(["bundler_rate", "insider_rate", "rat_trader_amount_rate", "entrapment_ratio", "top70_sniper_hold_rate", "dev_team_hold_rate", "creator_token_status", "dev_token_burn_ratio", "is_wash_trading", "rug_ratio", "bot_degen_rate", "smart_degen_count", "renowned_count", "volume", "gas_fee", "liquidity", "top_10_holder_rate"].map((k) => [k, t[k] ?? null]));
+    const b = await brain({ symbol: t.symbol, mint: t.address, age_h, mcap: num(t.market_cap), plan: pl!, ichi, karmaScan, dossier: rd!.dossier, jev: rd!.jev, gmgn });
     log({ ev: "brain", mint: t.address, symbol: t.symbol, ...b });
     if (!b.trade) { log({ ev: "pass", stage: "brain", mint: t.address, symbol: t.symbol, reason: b.reason, vetoes: b.vetoes, ichi, clean }); continue; }
     const kind = pl!.entry >= px ? (["pullback", "cloud floor", "deeper pullback"].includes(pl!.style) ? "now" : "stop") : "limit";
