@@ -261,7 +261,7 @@ async function conviction(q: Pos, px: number): Promise<boolean> {
   const b = await brain({
     symbol: q.symbol, mint: q.mint, age_h: 0, mcap: 0, ichi: {}, karmaScan: stored?.scan ? { summary: stored.scan.summary, market_structure: stored.scan.market_structure, holder_entry: stored.scan.holder_entry, holder_behavior: stored.scan.holder_behavior, holder_clusters: stored.scan.holder_clusters } : null,
     plan: { first_fill: q.firstFill, avg_entry: q.entry, now: px, stop: q.sl, tp: q.tp1 }, dossier: rd!.dossier, jev: rd!.jev,
-    note: `ADD decision: Dexter already holds $${APE_USD} of this coin, bought at ${q.firstFill}; it is now ${(((px / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}%. Adding $${ADD_USD} lowers the average entry; the stop stays at ${q.sl} (-${SL_PCT * 100}% from the first fill). Say trade:true only if the dip looks like a shakeout and the holders / Karma evidence still hold up; say no if the drop comes from insiders, the dev or a cluster selling.`,
+    note: `ADD decision: Dexter already holds $${APE_USD} of this coin, bought at ${q.firstFill}; it is now ${(((px / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}%. Adding $${ADD_USD} lowers the average entry; the stop stays at ${q.sl} (-${Math.round(SL_PCT * 100)}% from the first fill). Say trade:true only if the dip looks like a shakeout and the holders / Karma evidence still hold up; say no if the drop comes from insiders, the dev or a cluster selling.`,
   });
   log({ ev: "add_brain", mint: q.mint, symbol: q.symbol, ...b, clean });
   return b.trade;
@@ -276,7 +276,7 @@ async function addTo(st: State, q: Pos, p: number, sol: number) {
   q.usd += r.usd; q.entry = q.usd / tokens; q.tp1 = q.entry * ratio;
   q.raw = (BigInt(q.raw) + BigInt(r.raw)).toString(); q.rawLeft = (BigInt(q.rawLeft) + BigInt(r.raw)).toString(); q.solIn += r.solIn;
   log({ ev: "add", mint: q.mint, symbol: q.symbol, usd: r.usd, avg_entry: q.entry });
-  await say(`➕ ADDED ${q.symbol} · $${r.usd.toFixed(0)} at ${(((p / (q.firstFill ?? p)) - 1) * 100).toFixed(0)}% · average entry now ${(((q.entry / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}% from the first buy · SL still -${SL_PCT * 100}% from the first`);
+  await say(`➕ ADDED ${q.symbol} · $${r.usd.toFixed(0)} at ${(((p / (q.firstFill ?? p)) - 1) * 100).toFixed(0)}% · average entry now ${(((q.entry / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}% from the first buy · SL still -${Math.round(SL_PCT * 100)}% from the first`);
 }
 
 // ---------- marks ----------
@@ -315,7 +315,7 @@ async function mark(st: State) {
     pos.firstFill = p; pos.sl = p * (1 - SL_PCT); pos.tp1 = p * (o.tp1 / o.entry); pos.tp2 = p * (o.tp2 / o.entry);
     st.open.push(pos);
     log({ ev: "open", ...pos });
-    await say(`🟢 APED ${pos.symbol} · $${pos.usd.toFixed(0)} · ${pos.style}\nSL -${SL_PCT * 100}% fixed · add $${ADD_USD} at -${ADD_AT * 100}% if conviction holds · TP +${((pos.tp1 / p - 1) * 100).toFixed(0)}% takes the cost out, the rest runs\nhttps://gmgn.ai/sol/token/${pos.mint}`);
+    await say(`🟢 APED ${pos.symbol} · $${pos.usd.toFixed(0)} · ${pos.style}\nSL -${Math.round(SL_PCT * 100)}% fixed · add $${ADD_USD} at -${Math.round(ADD_AT * 100)}% if conviction holds · TP +${((pos.tp1 / p - 1) * 100).toFixed(0)}% takes the cost out, the rest runs\nhttps://gmgn.ai/sol/token/${pos.mint}`);
   }
   // open positions
   for (const q of [...st.open]) {
@@ -381,7 +381,7 @@ async function main() {
   const once = process.argv.includes("once");
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
-  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${ADD_AT * 100}%, SL -${SL_PCT * 100}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
+  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
   let lastScan = 0;
   for (;;) {
     try {
