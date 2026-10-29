@@ -15,10 +15,10 @@ export type BrainCall = { trade: boolean; confidence: number; reason: string; ve
 
 const clip = (x: unknown, n: number) => { const s = JSON.stringify(x ?? null); return s.length > n ? s.slice(0, n) + "…(cut)" : s; };
 
-export async function brain(input: { symbol: string; mint: string; age_h: number; mcap: number; plan: Record<string, unknown>; ichi: Record<string, unknown>; karmaScan: unknown; dossier: unknown; jev: unknown; gmgn?: unknown }): Promise<BrainCall> {
+export async function brain(input: { symbol: string; mint: string; age_h: number; mcap: number; plan: Record<string, unknown>; ichi: Record<string, unknown>; karmaScan: unknown; dossier: unknown; jev: unknown; gmgn?: unknown; note?: string }): Promise<BrainCall> {
   if (!process.env.ANTHROPIC_API_KEY) return { trade: false, confidence: 0, reason: "no brain key", vetoes: ["no_key"], cost_usd: 0 };
   const client = new Anthropic();
-  const prompt = `You are the final judge for Dexter, an autonomous Solana memecoin trader spending real money ($50 bags, $300 bankroll). One coin passed the cheap gates: GMGN safety fields, a 5m Ichimoku setup (20/60/120/30) and Karma's verdict "clean". Decide whether to place the plan's order.
+  const prompt = `You are the final judge for Dexter, an autonomous Solana memecoin trader spending real money ($20 apes with one $20 add, $300 bankroll). One coin passed the cheap gates: GMGN safety fields, a 5m Ichimoku setup (20/60/120/30) and Karma's verdict "clean". Decide whether to place the plan's order.
 
 Rules:
 - Karma first. Read karma_scan (raw) and dossier.karma_now. Any shape of a FAKE PUMP or ENGINEERED ACCUMULATION is a veto, never a buy reason: wash / self-traded volume, volume far above liquidity, fresh-wallet flow driving the move, identical-amount buys from many wallets (one hand) still holding, an insider-shaped cohort or connected wallets funded by one purse holding meaningful supply, top-20 holders who entered at caps far below now, Sybil / manufactured holder books, crews that travel together, linked sellers, sibling-coin overlap, thin or fake depth in market_structure.
@@ -30,7 +30,7 @@ Rules:
 Answer with your reasoning hidden in thinking, then ONLY a JSON object: {"trade": true|false, "confidence": 0..1 (your probability TP1 comes before the stop), "reason": "two sentences max", "vetoes": ["short tags of every red flag you saw"]}
 
 coin: ${input.symbol} ${input.mint} · age ${input.age_h}h · mcap $${Math.round(input.mcap).toLocaleString("en-US")}
-ichimoku_5m: ${clip(input.ichi, 2000)}
+${input.note ? `THIS CALL: ${input.note}\n` : ""}ichimoku_5m: ${clip(input.ichi, 2000)}
 plan (price units, entry/sl/tp1/tp2): ${clip(input.plan, 2000)}
 jev: ${clip(input.jev, 2000)}
 gmgn_flags (GMGN's own read, a cross-check: where it disagrees with Karma, say which you believe and why): ${clip(input.gmgn, 1500)}

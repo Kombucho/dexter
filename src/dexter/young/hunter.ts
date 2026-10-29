@@ -20,10 +20,20 @@ import { brain } from "./brain";
  *   brain    Sonnet 5.5 with thinking (brain.ts) reads all of it plus Karma's raw scan and says yes / no (Pedro, 29 Oct)
  *   order    the plan's entry as a pending order for FILL_H: a pullback / floor fills when price comes down to it, a
  *            reclaim / breakout when price goes up through it; dropped if price breaks the stop first
- *   exits    every MARK_S on Jupiter's price: stop; TP1 sells half and moves the stop to entry; TP2 sells the rest;
- *            time stop HOLD_H
- *   risk     Pedro's numbers, hardcoded (29 Oct): $300 bankroll, $50 bags, 3 open, new buys stop for good when equity
- *            falls under half the bankroll (PAUSE file, only Pedro deletes it). Exits keep running when paused.
+ *   position Pedro's strategy (29 Oct: "ape in $20, reserve other $20 if conviction remains to lower the avg entry when
+ *            the coin goes down (SL at -55%, fixed) and then use the TP to take out initials and let the profit run
+ *            until it exhausts, coins you ape in are coins you monitor"):
+ *              ape   APE_USD at the fill; the stop is fixed at -SL_PCT from that first fill and never moves
+ *              add   once, ADD_USD when price is ADD_AT under the first fill, only if conviction remains: a fresh read
+ *                    (Karma's gate again + Jev's rug odds) and the brain says yes to adding; the ADD_USD is held in
+ *                    reserve for every open coin that hasn't added yet
+ *              TP    at the plan's TP1 (from the average entry) sell what gets the cost back ("initials out")
+ *              run   the rest rides until the move is exhausted: sold when price falls TRAIL from its high since TP
+ *            no time stop: an aped coin is monitored until it exits
+ *   risk     $300 bankroll, MAX_OPEN coins, new buys stop for good when equity falls under half the bankroll (PAUSE
+ *            file, only Pedro deletes it). Exits keep running when paused.
+ *   telegram only when Dexter apes or adds (Pedro: "just tell on telegram if Dexter aped"), plus the two emergencies:
+ *            a sell that keeps failing and the kill switch
  *   mode     PAPER unless YOUNG_LIVE=1 (live sends also need LIVE=1 and data/lp/LIVE_ARMED, lp/live/send.ts)
  * State: data/young/{state.json, log.jsonl, PAUSE}.   npm run young [-- once]
  */
@@ -32,8 +42,11 @@ mkdirSync(DIR, { recursive: true });
 const STATE = path.join(DIR, "state.json"), LOG = path.join(DIR, "log.jsonl"), PAUSE = path.join(DIR, "PAUSE");
 const LIVE = process.env.YOUNG_LIVE === "1";
 const MODE = LIVE ? "LIVE" : "paper";
-const BANKROLL_USD = 300, BAG_USD = 50, MAX_OPEN = 3, KILL_AT = 0.5;
-const SCAN_S = 180, MARK_S = 15, FILL_H = 4, HOLD_H = 12, COOLDOWN_H = 2;
+const BANKROLL_USD = 300, MAX_OPEN = 6, KILL_AT = 0.5;
+// $20 + $20 a coin (6 x $40 = $240 at most in, the rest covers fees and rent); ADD_AT and TRAIL are Dexter's picks for
+// "when the coin goes down" and "until it exhausts", inside Pedro's fixed -55% stop
+const APE_USD = 20, ADD_USD = 20, ADD_AT = 0.25, SL_PCT = 0.55, TRAIL = 0.3;
+const SCAN_S = 180, MARK_S = 15, FILL_H = 4, COOLDOWN_H = 2;
 const MIN_AGE_H = 5, MAX_AGE_H = 24;
 // Preset A of Pedro's GMGN filter note (29 Oct, gmgn-trending-filters-2026-10-29.md): GMGN's documented thresholds and
 // the X consensus, tighter of the two. Sent to GMGN as server-side rank filters (so the 100 coins back are already in
@@ -65,13 +78,15 @@ const JUP = "https://lite-api.jup.ag/swap/v1";
 const COST = 0.02; // paper: round-trip swap fees + slippage beyond the quote
 
 type Order = { mint: string; symbol: string; at: number; expires: number; kind: "limit" | "stop" | "now"; entry: number; sl: number; tp1: number; tp2: number; style: string; why: Record<string, unknown> };
-type Pos = { mint: string; symbol: string; opened: number; entry: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number; alertAt?: number };
+type Pos = { mint: string; symbol: string; opened: number; entry: number; firstFill?: number; added?: boolean; addTried?: boolean; peak?: number; addState?: "checking" | "yes" | "no"; addCheckAt?: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number; alertAt?: number };
 type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number };
 
 const now = () => Math.floor(Date.now() / 1000);
 const num = (x: unknown) => (x === null || x === undefined || x === "" ? 0 : Number(x));
 const log = (e: Record<string, unknown>) => appendFileSync(LOG, JSON.stringify({ t: now(), ...e }) + "\n");
 const say = (text: string) => (log({ ev: "msg", text }), tgSend(`[young ${MODE}] ${text}`).catch(() => {}));
+/** Everything that isn't an ape, an add or an emergency: the log only (Pedro, 29 Oct: Telegram only when Dexter aped). */
+const note = (text: string) => log({ ev: "msg", text, telegram: false });
 const load = (): State => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { started: now(), cash_usd: BANKROLL_USD, orders: [], open: [], closed: [], seen: {} });
 const save = (s: State) => writeFileSync(STATE, JSON.stringify(s, null, 1));
 const usd = (x: number) => `$${x >= 1e6 ? (x / 1e6).toFixed(2) + "M" : Math.round(x / 1e3) + "k"}`;
@@ -93,8 +108,8 @@ async function quote(inMint: string, outMint: string, amount: bigint, bps = 300)
 }
 const live = () => import("../degen/live");
 
-async function buy(st: State, o: Order, sol: number): Promise<Pos | null> {
-  const lamports = BigInt(Math.floor((BAG_USD / sol) * 1e9));
+async function buy(st: State, o: Order, sol: number, amountUsd = APE_USD): Promise<Pos | null> {
+  const lamports = BigInt(Math.floor((amountUsd / sol) * 1e9));
   const q = await quote(WSOL, o.mint, lamports, 100); // buys at 1% like liveBuy (MEV, 619c4ce)
   if (!q || q.out <= 0n) return log({ ev: "skip", mint: o.mint, symbol: o.symbol, reason: "no_buy_route" }), null;
   if (q.impact > 0.03) return log({ ev: "skip", mint: o.mint, symbol: o.symbol, reason: "price_impact", impact: q.impact }), null;
@@ -178,6 +193,18 @@ function pivots(b: Bar[]) {
   return { lo, hi };
 }
 
+/** Karma's gate on a full read: clean, or coordinated by 2+ S/A holders with no bad one; and Jev's 1h rug odds. */
+function karmaGate(rd: Awaited<ReturnType<typeof spotRead>> | null) {
+  const kn = (rd?.dossier as Record<string, any> | undefined)?.karma_now;
+  const verdict: string | null = kn?.scan?.verdict ?? null;
+  const rug = rd?.jev?.rug_1h?.noul as number | undefined, drop = rd?.jev?.drop_1h?.noul as number | undefined;
+  const clean = { verdict, sa_holders: kn?.holders_vs_memory?.sa_holders ?? null, readout: kn?.scan?.readout ?? null, rug_1h: rug ?? null, drop_1h: drop ?? null, top30_bad: kn?.holders_vs_memory?.top30_bad_pct ?? null };
+  const sa = (kn?.holders_vs_memory?.sa_holders ?? []) as { wallet: string; pct: number; tags: string[] }[];
+  const goodCrowd = verdict === "coordinated" && sa.length >= RULES.sa_min && (kn?.holders_vs_memory?.bad_holders ?? 1) === 0;
+  const cleanNo = !verdict || !(RULES.verdicts.includes(verdict) || goodCrowd) ? `karma ${verdict ?? "no scan"}${verdict === "coordinated" ? ` (S/A holders ${sa.length}, bad ${kn?.holders_vs_memory?.bad_holders ?? "?"})` : ""}` : typeof rug !== "number" ? "no jev" : rug > RULES.max_rug ? `rug_1h ${rug}` : null;
+  return { kn, verdict, rug, clean, cleanNo };
+}
+
 async function scan(st: State) {
   const [a, b] = [await trending("5m", 100, RANK_FILTERS).catch(() => []), await trending("1h", 100, RANK_FILTERS).catch(() => [])];
   const all = new Map<string, Trending>();
@@ -203,13 +230,7 @@ async function scan(st: State) {
     if (chartNo) { log({ ev: "pass", stage: "chart", mint: t.address, symbol: t.symbol, reason: chartNo, ichi }); continue; }
     // the full read: Karma's scan leads, Jev's drop / rug odds after it (~2-3 min)
     const rd = await spotRead(t.address, t.symbol).catch((e: Error) => (log({ ev: "error", where: "read", mint: t.address, msg: e.message.slice(0, 200) }), null));
-    const kn = (rd?.dossier as Record<string, any> | undefined)?.karma_now;
-    const verdict: string | null = kn?.scan?.verdict ?? null;
-    const rug = rd?.jev?.rug_1h?.noul as number | undefined, drop = rd?.jev?.drop_1h?.noul as number | undefined;
-    const clean = { verdict, sa_holders: kn?.holders_vs_memory?.sa_holders ?? null, readout: kn?.scan?.readout ?? null, rug_1h: rug ?? null, drop_1h: drop ?? null, top30_bad: kn?.holders_vs_memory?.top30_bad_pct ?? null };
-    const sa = (kn?.holders_vs_memory?.sa_holders ?? []) as { wallet: string; pct: number; tags: string[] }[];
-    const goodCrowd = verdict === "coordinated" && sa.length >= RULES.sa_min && (kn?.holders_vs_memory?.bad_holders ?? 1) === 0;
-    const cleanNo = !verdict || !(RULES.verdicts.includes(verdict) || goodCrowd) ? `karma ${verdict ?? "no scan"}${verdict === "coordinated" ? ` (S/A holders ${sa.length}, bad ${kn?.holders_vs_memory?.bad_holders ?? "?"})` : ""}` : typeof rug !== "number" ? "no jev" : rug > RULES.max_rug ? `rug_1h ${rug}` : null;
+    const { kn, verdict, rug, clean, cleanNo } = karmaGate(rd);
     if (cleanNo) { log({ ev: "pass", stage: "clean", mint: t.address, symbol: t.symbol, reason: cleanNo, ichi, clean }); continue; }
     // the brain: Karma's stored scan in the raw (spotRead just stored it) + the whole read + the plan
     const stored = await import("../../karma/db").then((d) => d.getStoredScan<Record<string, any>>(t.address)).catch(() => null);
@@ -226,8 +247,36 @@ async function scan(st: State) {
     st.orders.push(o);
     log({ ev: "order", ...o });
     const ratio = num(t.market_cap) / px; // mcap per $ of price
-    await say(`📋 SETUP ${t.symbol} · ${o.style} (5m Ichimoku ${(i5.score ?? 0) >= 0 ? "+" : ""}${i5.score}/5, ${i5.position})\nKarma ${verdict} · Jev rug 1h ${(rug! * 100).toFixed(0)}% · brain ${(b.confidence * 100).toFixed(0)}%: ${b.reason}\nage ${o.why.age_h}h · mcap ${usd(num(t.market_cap))}\nentry ${usd(o.entry * ratio)} · SL ${usd(o.sl * ratio)} (${pl!.sl_pct}%) · TP1 ${usd(o.tp1 * ratio)} (${pl!.rr1}R) · TP2 ${usd(o.tp2 * ratio)}\nvalid ${FILL_H}h · ${t.address}`);
+    note(`📋 SETUP ${t.symbol} · ${o.style} (5m Ichimoku ${(i5.score ?? 0) >= 0 ? "+" : ""}${i5.score}/5, ${i5.position})\nKarma ${verdict} · Jev rug 1h ${(rug! * 100).toFixed(0)}% · brain ${(b.confidence * 100).toFixed(0)}%: ${b.reason}\nage ${o.why.age_h}h · mcap ${usd(num(t.market_cap))}\nentry ${usd(o.entry * ratio)} · SL ${usd(o.sl * ratio)} (${pl!.sl_pct}%) · TP1 ${usd(o.tp1 * ratio)} (${pl!.rr1}R) · TP2 ${usd(o.tp2 * ratio)}\nvalid ${FILL_H}h · ${t.address}`);
   }
+}
+
+// ---------- the add ----------
+/** Does conviction remain? A fresh read through Karma's gate, then the brain asked about adding at this price. */
+async function conviction(q: Pos, px: number): Promise<boolean> {
+  const rd = await spotRead(q.mint, q.symbol).catch(() => null);
+  const { cleanNo, clean } = karmaGate(rd);
+  if (cleanNo) { log({ ev: "add_no", mint: q.mint, symbol: q.symbol, stage: "clean", reason: cleanNo }); return false; }
+  const stored = await import("../../karma/db").then((d) => d.getStoredScan<Record<string, any>>(q.mint)).catch(() => null);
+  const b = await brain({
+    symbol: q.symbol, mint: q.mint, age_h: 0, mcap: 0, ichi: {}, karmaScan: stored?.scan ? { summary: stored.scan.summary, market_structure: stored.scan.market_structure, holder_entry: stored.scan.holder_entry, holder_behavior: stored.scan.holder_behavior, holder_clusters: stored.scan.holder_clusters } : null,
+    plan: { first_fill: q.firstFill, avg_entry: q.entry, now: px, stop: q.sl, tp: q.tp1 }, dossier: rd!.dossier, jev: rd!.jev,
+    note: `ADD decision: Dexter already holds $${APE_USD} of this coin, bought at ${q.firstFill}; it is now ${(((px / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}%. Adding $${ADD_USD} lowers the average entry; the stop stays at ${q.sl} (-${SL_PCT * 100}% from the first fill). Say trade:true only if the dip looks like a shakeout and the holders / Karma evidence still hold up; say no if the drop comes from insiders, the dev or a cluster selling.`,
+  });
+  log({ ev: "add_brain", mint: q.mint, symbol: q.symbol, ...b, clean });
+  return b.trade;
+}
+async function addTo(st: State, q: Pos, p: number, sol: number) {
+  const reservedOthers = st.open.filter((x) => x !== q && !x.added && x.addState !== "no").length * ADD_USD;
+  if (existsSync(PAUSE) || st.cash_usd - reservedOthers < ADD_USD) { q.added = true; log({ ev: "add_skip", mint: q.mint, symbol: q.symbol, why: "paused or no cash" }); return; }
+  const r = await buy(st, { mint: q.mint, symbol: q.symbol, at: now(), expires: now(), kind: "now", entry: p, sl: q.sl, tp1: q.tp1, tp2: q.tp2, style: q.style, why: {} }, sol, ADD_USD);
+  q.added = true;
+  if (!r) return;
+  const tokens = q.usd / q.entry + r.usd / p, ratio = q.tp1 / q.entry;
+  q.usd += r.usd; q.entry = q.usd / tokens; q.tp1 = q.entry * ratio;
+  q.raw = (BigInt(q.raw) + BigInt(r.raw)).toString(); q.rawLeft = (BigInt(q.rawLeft) + BigInt(r.raw)).toString(); q.solIn += r.solIn;
+  log({ ev: "add", mint: q.mint, symbol: q.symbol, usd: r.usd, avg_entry: q.entry });
+  await say(`➕ ADDED ${q.symbol} · $${r.usd.toFixed(0)} at ${(((p / (q.firstFill ?? p)) - 1) * 100).toFixed(0)}% · average entry now ${(((q.entry / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}% from the first buy · SL still -${SL_PCT * 100}% from the first`);
 }
 
 // ---------- marks ----------
@@ -255,20 +304,23 @@ async function mark(st: State) {
     if (!hit) continue;
     if (paused) { drop("paused"); continue; }
     if (st.open.length >= MAX_OPEN) { drop("max open"); continue; }
-    if (st.cash_usd < BAG_USD) { drop("no cash"); continue; }
+    // the ape plus the add held back for this coin and for every open coin that hasn't added yet
+    const reserved = st.open.filter((x) => !x.added && !x.addTried).length * ADD_USD;
+    if (st.cash_usd - reserved < APE_USD + ADD_USD) { drop("no cash"); continue; }
     const pos = await buy(st, { ...o, entry: p }, sol);
     drop(pos ? "filled" : "fill failed");
     if (!pos) continue;
     // keep the plan's distances from the real fill
-    pos.sl = p * (o.sl / o.entry); pos.tp1 = p * (o.tp1 / o.entry); pos.tp2 = p * (o.tp2 / o.entry);
+    // the stop is Pedro's fixed -55% from this first fill; TP1 keeps the plan's distance
+    pos.firstFill = p; pos.sl = p * (1 - SL_PCT); pos.tp1 = p * (o.tp1 / o.entry); pos.tp2 = p * (o.tp2 / o.entry);
     st.open.push(pos);
     log({ ev: "open", ...pos });
-    await say(`🟢 BUY ${pos.symbol} · $${pos.usd.toFixed(0)} · ${pos.style}\nSL ${((pos.sl / p - 1) * 100).toFixed(1)}% · TP1 +${((pos.tp1 / p - 1) * 100).toFixed(1)}% (sell half, stop to entry) · TP2 +${((pos.tp2 / p - 1) * 100).toFixed(1)}%\nhttps://gmgn.ai/sol/token/${pos.mint}`);
+    await say(`🟢 APED ${pos.symbol} · $${pos.usd.toFixed(0)} · ${pos.style}\nSL -${SL_PCT * 100}% fixed · add $${ADD_USD} at -${ADD_AT * 100}% if conviction holds · TP +${((pos.tp1 / p - 1) * 100).toFixed(0)}% takes the cost out, the rest runs\nhttps://gmgn.ai/sol/token/${pos.mint}`);
   }
   // open positions
   for (const q of [...st.open]) {
     // no Jupiter price (a coin that rugs drops off the price API first): price it from a sell quote for what's left, so
-    // the stop and the time stop still work exactly when they matter most
+    // the stop still works exactly when it matters most
     let p = px.get(q.mint);
     if (!p) {
       const left = BigInt(q.rawLeft), qt = left > 0n ? await quote(q.mint, WSOL, left) : null;
@@ -284,14 +336,33 @@ async function mark(st: State) {
         q.closed = now(); q.reason = reason; q.pnl_usd = q.solOut * sol - q.usd;
         st.open = st.open.filter((x) => x !== q); st.closed.push(q);
         log({ ev: "close", mint: q.mint, symbol: q.symbol, reason, pnl_usd: q.pnl_usd });
-        await say(`${q.pnl_usd >= 0 ? "✅" : "🔴"} SOLD ${q.symbol} · ${reason} · ${q.pnl_usd >= 0 ? "+" : ""}$${q.pnl_usd.toFixed(2)} (${((q.pnl_usd / q.usd) * 100).toFixed(0)}%)`);
+        note(`${q.pnl_usd >= 0 ? "✅" : "🔴"} SOLD ${q.symbol} · ${reason} · ${q.pnl_usd >= 0 ? "+" : ""}$${q.pnl_usd.toFixed(2)} (${((q.pnl_usd / q.usd) * 100).toFixed(0)}%)`);
       }
       return true;
     };
-    if (p <= q.sl) await exit(1, q.tp1Done ? "stop at entry after TP1" : "stop");
-    else if (p >= q.tp2) await exit(1, "TP2");
-    else if (!q.tp1Done && p >= q.tp1) { if (await exit(0.5, "TP1")) { q.tp1Done = true; q.sl = q.entry; log({ ev: "tp1", mint: q.mint, symbol: q.symbol }); await say(`💰 TP1 ${q.symbol}: half sold, stop moved to entry`); } }
-    else if (now() - q.opened > HOLD_H * 3600) await exit(1, `time stop ${HOLD_H}h`);
+    const first = q.firstFill ?? q.entry;
+    if (p <= q.sl) { await exit(1, q.tp1Done ? "stop after initials out" : "stop -55%"); continue; }
+    // the add: once, ADD_AT under the first fill, when the conviction check (started in the background, since a full
+    // read takes minutes and the stops can't wait on it) came back yes
+    if (!q.added && !q.tp1Done && p <= first * (1 - ADD_AT)) {
+      if (!q.addState) { q.addState = "checking"; q.addCheckAt = now(); void conviction(q, p).then((ok) => { q.addState = ok ? "yes" : "no"; }); }
+      else if (q.addState === "checking" && now() - (q.addCheckAt ?? 0) > 900) q.addState = "no"; // a check lost to a restart
+      else if (q.addState === "yes") await addTo(st, q, p, sol);
+    }
+    if (!q.tp1Done && p >= q.tp1) {
+      // initials out: sell what gives back the cost, the rest is the runner
+      const value = p * (q.usd / q.entry) * (Number(q.rawLeft) / Number(q.raw));
+      const frac = Math.min(1, q.usd / Math.max(value, 1e-9));
+      if (await exit(frac, "initials out")) { q.tp1Done = true; q.peak = p; log({ ev: "tp1", mint: q.mint, symbol: q.symbol, frac }); note(`💰 ${q.symbol}: cost taken out (${(frac * 100).toFixed(0)}% sold), the rest runs`); }
+      continue;
+    }
+    if (q.tp1Done) {
+      // the runner rides until the move is exhausted: out when price falls TRAIL from its high, 20% once it's 2x the
+      // average entry (the 1 Oct degen backtest: a 30% trail tightening after 2x beat fixed targets)
+      q.peak = Math.max(q.peak ?? p, p);
+      const trail = q.peak >= 2 * q.entry ? 0.2 : TRAIL;
+      if (p <= q.peak * (1 - trail)) await exit(1, `runner exhausted (-${trail * 100}% from high)`);
+    }
   }
   // the kill switch
   const eq = await equity(st, px);
@@ -302,7 +373,7 @@ async function mark(st: State) {
   if (now() - (st.lastStatus ?? 0) > 6 * 3600) {
     st.lastStatus = now();
     const c = st.closed, wins = c.filter((x) => (x.pnl_usd ?? 0) > 0).length, pnl = c.reduce((a, x) => a + (x.pnl_usd ?? 0), 0);
-    await say(`📊 equity $${eq.toFixed(0)} of $${BANKROLL_USD} · ${st.open.length} open · ${st.orders.length} pending · ${c.length} closed (${wins} won) · realized ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}${paused ? " · PAUSED" : ""}`);
+    note(`📊 equity $${eq.toFixed(0)} of $${BANKROLL_USD} · ${st.open.length} open · ${st.orders.length} pending · ${c.length} closed (${wins} won) · realized ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}${paused ? " · PAUSED" : ""}`);
   }
 }
 
@@ -310,8 +381,7 @@ async function main() {
   const once = process.argv.includes("once");
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
-  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, $${BAG_USD} bags, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")}`);
-  if (!existsSync(STATE)) await say(`started: $${BANKROLL_USD} bankroll, $${BAG_USD} bags, max ${MAX_OPEN} open, kill at -${KILL_AT * 100}%. Coins ${MIN_AGE_H}-${MAX_AGE_H}h old from GMGN trending, 5m Ichimoku (${RULES.styles.join(", ")}; score >= ${RULES.min_score}), Karma clean, Jev rug 1h <= ${RULES.max_rug * 100}%.`);
+  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${ADD_AT * 100}%, SL -${SL_PCT * 100}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
   let lastScan = 0;
   for (;;) {
     try {
