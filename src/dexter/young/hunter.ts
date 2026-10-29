@@ -65,7 +65,7 @@ const JUP = "https://lite-api.jup.ag/swap/v1";
 const COST = 0.02; // paper: round-trip swap fees + slippage beyond the quote
 
 type Order = { mint: string; symbol: string; at: number; expires: number; kind: "limit" | "stop" | "now"; entry: number; sl: number; tp1: number; tp2: number; style: string; why: Record<string, unknown> };
-type Pos = { mint: string; symbol: string; opened: number; entry: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number };
+type Pos = { mint: string; symbol: string; opened: number; entry: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number; alertAt?: number };
 type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number };
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -115,7 +115,11 @@ async function sell(p: Pos, frac: number, sol: number) {
   let got = 0;
   if (LIVE) {
     const r = await (await live()).liveSell(p.mint, amt).catch((e: Error) => (log({ ev: "error", where: "sell", mint: p.mint, msg: e.message.slice(0, 300) }), null));
-    if (!r) { await say(`⚠️ SELL FAILED ${p.symbol}: check the wallet\n${p.mint}`); return null; }
+    if (!r) {
+      // retried every mark (15 s); Pedro hears about it at most every 10 min
+      if (now() - (p.alertAt ?? 0) > 600) { p.alertAt = now(); await say(`⚠️ SELL FAILED ${p.symbol}: retrying every 15 s, check the wallet\n${p.mint}`); }
+      return null;
+    }
     got = r.solGot;
     log({ ev: "fill", side: "sell", mint: p.mint, sig: r.sig, sol: got });
   } else {
@@ -230,7 +234,9 @@ async function scan(st: State) {
 async function equity(st: State, px: Map<string, number>) {
   const sol = px.get(WSOL) ?? 0;
   let open = 0;
-  for (const p of st.open) open += (px.get(p.mint) ?? p.last ?? 0) * (Number(p.rawLeft) / Number(p.raw)) * (p.usd / p.entry) + p.solOut * sol;
+  // what's left of each bag at its price; proceeds of a partial sale (TP1) are already in cash_usd
+  for (const p of st.open) open += (px.get(p.mint) ?? p.last ?? 0) * (Number(p.rawLeft) / Number(p.raw)) * (p.usd / p.entry);
+  void sol;
   return st.cash_usd + open;
 }
 async function mark(st: State) {
@@ -261,8 +267,14 @@ async function mark(st: State) {
   }
   // open positions
   for (const q of [...st.open]) {
-    const p = px.get(q.mint);
-    if (!p) continue;
+    // no Jupiter price (a coin that rugs drops off the price API first): price it from a sell quote for what's left, so
+    // the stop and the time stop still work exactly when they matter most
+    let p = px.get(q.mint);
+    if (!p) {
+      const left = BigInt(q.rawLeft), qt = left > 0n ? await quote(q.mint, WSOL, left) : null;
+      p = qt ? ((Number(qt.out) / 1e9) * sol) / ((q.usd / q.entry) * (Number(left) / Number(q.raw))) : q.sl * 0.99; // no route at all = treat as stopped
+      log({ ev: "price_fallback", mint: q.mint, symbol: q.symbol, px: p, route: !!qt });
+    }
     q.last = p;
     const exit = async (frac: number, reason: string) => {
       const got = await sell(q, frac, sol);
