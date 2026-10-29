@@ -1062,9 +1062,11 @@ export async function scanCoin(
   // A program's vault authority looks like a plain wallet (system-owned, no data) but trades nonstop. Any big top
   // owner with 100 transactions inside two minutes is infrastructure, whatever launchpad it belongs to. Only owners
   // with 2%+ of supply can distort the book, at most six are checked, and the answer is kept for a day: a signature
-  // lookup is the slowest call on the free RPC, and checking every top owner added ~30-40s to a cold scan.
+  // lookup is the slowest call on the free RPC, and checking every top owner added ~30-40s to a cold scan. A wallet the
+  // registry names is a person, however fast it trades: slingoor (5YRgrP…, 100 txs in 4 s) held 29% of HYPE 8FDW…
+  // on 29 Oct 2026 and vanished into "infra", hiding the coin's biggest risk.
   const busy = new Set<string>();
-  const bigOwners = [...new Set(pool.filter((h) => ownerPrograms.get(h.owner) === SYSTEM_PROGRAM && !INFRA_OWNERS.has(h.owner) && pct(h.amountRaw) >= 2).map((h) => h.owner))].slice(0, 6);
+  const bigOwners = [...new Set(pool.filter((h) => ownerPrograms.get(h.owner) === SYSTEM_PROGRAM && !INFRA_OWNERS.has(h.owner) && !registry.has(h.owner) && pct(h.amountRaw) >= 2).map((h) => h.owner))].slice(0, 6);
   await Promise.all(
     bigOwners.map(async (o) => {
       const key = `busyowner:${o}`;

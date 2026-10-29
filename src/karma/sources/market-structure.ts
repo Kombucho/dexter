@@ -1,7 +1,7 @@
 import { address, isOffCurveAddress } from "@solana/kit";
 import { staircaseText, type ChartShape } from "./chart-shape";
 import type { KV } from "../cache";
-import { WSOL_MINT, realQuotePairs } from "../constants";
+import { WSOL_MINT, realQuotePairs, valuedQuotes } from "../constants";
 import { RateLimiter, fetchJson } from "../http";
 import type { SolanaRpc } from "./solana";
 
@@ -33,6 +33,8 @@ const RAYDIUM_CLMM = "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK";
 const RAYDIUM_LAUNCHLAB = "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj";
 const PUMP_SWAP = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA";
 const PUMP_CURVE = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+/** Every pump.fun coin has 6 decimals. */
+const PUMP_DECIMALS = 6;
 const METEORA_DAMM_V1 = "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB";
 const METEORA_DAMM_V2 = "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG";
 const METEORA_DLMM = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo";
@@ -372,12 +374,18 @@ async function readLp(
   rpc: SolanaRpc,
   mint: string,
   pairs: DexPair[],
+  valued: ReadonlySet<string>,
   count: { rpc: number },
 ): Promise<LpRisk> {
-  const own = realQuotePairs(pairs.filter((p) => p.baseToken.address === mint));
-  const liquidity_usd = own.reduce((s, p) => s + (p.liquidity?.usd ?? 0), 0);
+  const own = realQuotePairs(pairs.filter((p) => p.baseToken.address === mint), valued);
+  let liquidity_usd = own.reduce((s, p) => s + (p.liquidity?.usd ?? 0), 0);
+  // DexScreener gives a pump.fun bonding curve no liquidity figure: unknown until its reserves are read below, not $0.
+  let depthKnown = own.some((p) => p.liquidity?.usd != null);
   const deepest = [...own].sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
-  const mcap_usd = deepest[0]?.marketCap ?? deepest[0]?.fdv ?? null;
+  // Market cap from where the coin actually trades, not from whichever surviving pool is deepest.
+  const busiest = [...own].sort((a, b) => (b.volume?.h24 ?? 0) - (a.volume?.h24 ?? 0))[0];
+  const mcap_usd = busiest?.marketCap ?? busiest?.fdv ?? deepest[0]?.marketCap ?? deepest[0]?.fdv ?? null;
+  const refPrice = Number(busiest?.priceUsd ?? 0);
   const main = deepest
     .filter((p) => (p.liquidity?.usd ?? 0) >= MAIN_POOL_MIN_SHARE * liquidity_usd)
     .slice(0, MAIN_POOLS);
@@ -407,6 +415,7 @@ async function readLp(
   let dlmm: PoolLp | null = null;
   pools.forEach((pool, i) => {
     const a = accts?.value[i];
+    const pair = main[i];
     if (!a) return;
     const buf = Buffer.from(a.data[0], "base64");
     const lay = LP_LAYOUT[a.owner];
@@ -443,6 +452,19 @@ async function readLp(
       pool.locked_share = 1;
       pool.wallet_share = 0;
       pool.note = "bonding curve: reserves belong to the program, no LP to pull";
+      // The curve is the market before graduation, so its reserves are the coin's liquidity: the quote it holds plus
+      // the coins still for sale, both at the coin's price. Valued in coin units (virtual quote / virtual tokens is the
+      // curve price), so a SOL-, PUMP- or coin-quoted curve needs no quote price. CHATCAT, 29 Oct 2026: ~$9.5k.
+      const px = Number(pair?.priceUsd) > 0 ? Number(pair.priceUsd) : refPrice;
+      if (a.owner === PUMP_CURVE && pair?.liquidity?.usd == null && buf.length >= 49 && buf[48] === 0 && px > 0) {
+        const vt = Number(buf.readBigUInt64LE(8)), vq = Number(buf.readBigUInt64LE(16));
+        const rt = Number(buf.readBigUInt64LE(24)), rq = Number(buf.readBigUInt64LE(32));
+        if (vq > 0) {
+          pool.liquidity_usd = (px * ((rq / vq) * vt + rt)) / 10 ** PUMP_DECIMALS;
+          liquidity_usd += pool.liquidity_usd;
+          depthKnown = true;
+        }
+      }
       return;
     }
     pool.note = `unrecognised AMM program ${a.owner.slice(0, 6)}…`;
@@ -495,7 +517,7 @@ async function readLp(
   lpPools.forEach((pool, i) => {
     for (const v of (largest[i]?.value ?? []).slice(0, LP_HOLDERS_READ)) if (BigInt(v.amount) > 0n) tokenAccts.push({ pool, address: v.address, amount: BigInt(v.amount) });
   });
-  if (!lpPools.length) return finishLp(pools, liquidity_usd, mcap_usd);
+  if (!lpPools.length) return finishLp(pools, liquidity_usd, mcap_usd, depthKnown);
   const lpMints = lpPools.map((p) => lpMintOf.get(p)!.mint);
   count.rpc++;
   const parsed = await settle(
@@ -506,7 +528,7 @@ async function readLp(
   );
   if (!parsed) {
     for (const p of lpPools) p.note = "LP holders unreadable";
-    return finishLp(pools, liquidity_usd, mcap_usd);
+    return finishLp(pools, liquidity_usd, mcap_usd, depthKnown);
   }
   const supplyOf = new Map<PoolLp, bigint>();
   lpPools.forEach((p, i) => {
@@ -576,17 +598,17 @@ async function readLp(
     if (pool.unknown_share >= LP_DUST_SHARE) bits.push(`${pct(pool.unknown_share)} held by programs we can't verify`);
     pool.note = bits.join(", ") || "LP fully accounted for";
   }
-  return finishLp(pools, liquidity_usd, mcap_usd);
+  return finishLp(pools, liquidity_usd, mcap_usd, depthKnown);
 }
 
-function finishLp(pools: PoolLp[], liquidity_usd: number, mcap_usd: number | null): LpRisk {
+function finishLp(pools: PoolLp[], liquidity_usd: number, mcap_usd: number | null, depthKnown: boolean): LpRisk {
   const known = pools.filter((p) => p.wallet_share !== null);
   const pullable = known.reduce((s, p) => s + (p.wallet_share ?? 0) * p.liquidity_usd, 0);
   return {
     pools,
     liquidity_usd,
     mcap_usd,
-    liq_to_mcap: mcap_usd ? liquidity_usd / mcap_usd : null,
+    liq_to_mcap: mcap_usd && depthKnown ? liquidity_usd / mcap_usd : null,
     pullable_share: known.length && liquidity_usd > 0 ? pullable / liquidity_usd : null,
   };
 }
@@ -868,12 +890,17 @@ export async function readMarketStructure(
     if (!base) {
       calls.dexscreener++;
       const pairs = (await settle(fetchJson<DexPair[]>(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`, {}, { limiter: dexLimiter }))) ?? [];
-      const own = pairs.filter((p) => p.baseToken.address === mint).sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
+      const mine = pairs.filter((p) => p.baseToken.address === mint);
+      const valued = await valuedQuotes("solana", mine, (url) => {
+        calls.dexscreener++;
+        return fetchJson(url, {}, { limiter: dexLimiter });
+      });
+      const own = realQuotePairs(mine, valued).sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
       // Sample the pool where the volume actually happens (a wash pipe is often NOT the deepest pool).
       const busiest = [...own].sort((a, b) => (b.volume?.h24 ?? 0) - (a.volume?.h24 ?? 0))[0];
       const priceUsd = Number(own[0]?.priceUsd ?? 0);
       const [lp, wash] = await Promise.all([
-        own.length ? settle(readLp(rpc, mint, pairs, calls)) : Promise.resolve(null),
+        own.length ? settle(readLp(rpc, mint, pairs, valued, calls)) : Promise.resolve(null),
         busiest && priceUsd > 0 ? settle(sampleWash(rpc, mint, busiest.pairAddress, priceUsd, calls)) : Promise.resolve(null),
       ]);
       base = { lp, volume: readVolume(mint, pairs), wash, calls };

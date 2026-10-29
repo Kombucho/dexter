@@ -7,7 +7,7 @@ import {
   rsi14, stochRsi, volumeZ, vwapDist,
 } from "./indicators";
 import type { QuantFeatures } from "./types";
-import { realQuotePairs } from "../constants";
+import { realQuotePairs, valuedQuotes } from "../constants";
 
 /** Live market numbers for the snapshot (DexScreener). */
 export interface MarketNow {
@@ -155,7 +155,7 @@ export async function fetchCandlesForMint(network: string, mint: string, cache: 
   return { pool, candles: null };
 }
 
-/** Live price / market cap / liquidity from DexScreener's deepest pair where the mint is the base token. */
+/** Live price / market cap / liquidity from the coin's real market on DexScreener: price and cap from its busiest pool. */
 export async function fetchMarketNow(mint: string, chain = "solana"): Promise<MarketNow | null> {
   try {
     // GeckoTerminal slugs double as DexScreener chain ids except Ethereum; EVM addresses compare case-blind.
@@ -171,13 +171,19 @@ export async function fetchMarketNow(mint: string, chain = "solana"): Promise<Ma
       fdv?: number;
       liquidity?: { usd?: number };
     }>;
-    const mine = realQuotePairs((Array.isArray(pairs) ? pairs : []).filter((p) => p.baseToken?.address?.toLowerCase() === mint.toLowerCase()));
+    const base = (Array.isArray(pairs) ? pairs : []).filter((p) => p.baseToken?.address?.toLowerCase() === mint.toLowerCase());
+    const valued = await valuedQuotes(dexChain, base, async (url) => {
+      const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      return r.ok ? r.json() : null;
+    });
+    const mine = realQuotePairs(base, valued);
     if (!mine.length) return null;
-    const top = mine.reduce((a, b) => ((b.liquidity?.usd ?? 0) > (a.liquidity?.usd ?? 0) ? b : a));
+    const top = mine.reduce((a, b) => ((b.volume?.h24 ?? 0) > (a.volume?.h24 ?? 0) ? b : a));
     return {
       price_usd: finite(Number(top.priceUsd)),
       mcap_usd: finite(top.marketCap ?? top.fdv),
-      liquidity_usd: finite(mine.reduce((x, p) => x + (p.liquidity?.usd ?? 0), 0)),
+      // A pump.fun bonding curve has no DexScreener liquidity figure: unknown depth, not $0.
+      liquidity_usd: mine.some((p) => p.liquidity?.usd != null) ? finite(mine.reduce((x, p) => x + (p.liquidity?.usd ?? 0), 0)) : null,
     };
   } catch {
     return null;
