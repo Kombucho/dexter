@@ -45,7 +45,9 @@ function run(args: string[], weight: number, retries = 2): Promise<unknown> {
  *  tapes, signals and traders stay off it (Gecko, DexScreener and the chain do those), so Karma keeps most of the shared
  *  key and IP. DEXTER_GMGN=on opens everything, =off closes everything. */
 const GMGN_MODE = process.env.DEXTER_GMGN ?? "holders";
-const HOLDER_SIDE = new Set(["token info", "token holders", "token security", "market kline"]);
+// DEXTER_GMGN_ALSO adds endpoints to the holder side: the young hunter opens "market trending" (Pedro, 29 Oct: "monitor
+// GMGN trends with your API key"), 2 calls every 3 min
+const HOLDER_SIDE = new Set(["token info", "token holders", "token security", "market kline", ...(process.env.DEXTER_GMGN_ALSO ?? "").split(",").map((x) => x.trim()).filter(Boolean)]);
 /** Karma's GMGN breakers (wallet_facts gmgn:breaker for production, gmgn:breaker:batch for its re-grade batch): while one
  *  is open the shared key is at its limit, so Dexter stands back too. Dexter's own refusals go under gmgn:breaker:dexter
  *  (read back here too), never production's key (karma-c3, 26 Oct). Read at most every 30 s. */

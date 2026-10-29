@@ -5,6 +5,7 @@ import { ichimoku, plan, type Bar } from "../quant/ichimoku";
 import { spotRead } from "../quant/read";
 import { avoided } from "../quant/floor";
 import { send as tgSend } from "../lp/notify";
+import { brain } from "./brain";
 
 /**
  * DEXTER · YOUNG (Pedro, 29 Oct: "monitor GMGN trends with your API key, see what's clean and if there's a set-up with all
@@ -16,6 +17,7 @@ import { send as tgSend } from "../lp/notify";
  *            scores in RULES pass (set from the 29 Oct young-coin 5m backtest)
  *   clean    the full read (spotRead: every lens, Karma's scan first, then Jev's drop / rug odds): Karma must say clean,
  *            Jev's 1h rug odds under RULES.max_rug
+ *   brain    Sonnet 5.5 with thinking (brain.ts) reads all of it plus Karma's raw scan and says yes / no (Pedro, 29 Oct)
  *   order    the plan's entry as a pending order for FILL_H: a pullback / floor fills when price comes down to it, a
  *            reclaim / breakout when price goes up through it; dropped if price breaks the stop first
  *   exits    every MARK_S on Jupiter's price: stop; TP1 sells half and moves the stop to entry; TP2 sells the rest;
@@ -68,8 +70,8 @@ async function prices(mints: string[]): Promise<Map<string, number>> {
   for (const id of ids) if ((j?.[id]?.usdPrice ?? 0) > 0) m.set(id, j![id].usdPrice!);
   return m;
 }
-async function quote(inMint: string, outMint: string, amount: bigint) {
-  const r = await fetch(`${JUP}/quote?inputMint=${inMint}&outputMint=${outMint}&amount=${amount}&slippageBps=300`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+async function quote(inMint: string, outMint: string, amount: bigint, bps = 300) {
+  const r = await fetch(`${JUP}/quote?inputMint=${inMint}&outputMint=${outMint}&amount=${amount}&slippageBps=${bps}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
   const q = r?.ok ? ((await r.json().catch(() => null)) as { outAmount?: string; priceImpactPct?: string } | null) : null;
   return q?.outAmount ? { out: BigInt(q.outAmount), impact: Number(q.priceImpactPct ?? 0) } : null;
 }
@@ -77,7 +79,7 @@ const live = () => import("../degen/live");
 
 async function buy(st: State, o: Order, sol: number): Promise<Pos | null> {
   const lamports = BigInt(Math.floor((BAG_USD / sol) * 1e9));
-  const q = await quote(WSOL, o.mint, lamports);
+  const q = await quote(WSOL, o.mint, lamports, 100); // buys at 1% like liveBuy (MEV, 619c4ce)
   if (!q || q.out <= 0n) return log({ ev: "skip", mint: o.mint, symbol: o.symbol, reason: "no_buy_route" }), null;
   if (q.impact > 0.03) return log({ ev: "skip", mint: o.mint, symbol: o.symbol, reason: "price_impact", impact: q.impact }), null;
   let raw = q.out, solIn = Number(lamports) / 1e9;
@@ -180,12 +182,20 @@ async function scan(st: State) {
     const clean = { verdict, readout: kn?.scan?.readout ?? null, rug_1h: rug ?? null, drop_1h: drop ?? null, top30_bad: kn?.holders_vs_memory?.top30_bad_pct ?? null };
     const cleanNo = !verdict || !RULES.verdicts.includes(verdict) ? `karma ${verdict ?? "no scan"}` : typeof rug !== "number" ? "no jev" : rug > RULES.max_rug ? `rug_1h ${rug}` : null;
     if (cleanNo) { log({ ev: "pass", stage: "clean", mint: t.address, symbol: t.symbol, reason: cleanNo, ichi, clean }); continue; }
+    // the brain: Karma's stored scan in the raw (spotRead just stored it) + the whole read + the plan
+    const stored = await import("../../karma/db").then((d) => d.getStoredScan<Record<string, any>>(t.address)).catch(() => null);
+    const sc = stored?.scan;
+    const karmaScan = sc ? { summary: sc.summary, market_structure: sc.market_structure, holder_entry: sc.holder_entry, holder_behavior: sc.holder_behavior, holder_clusters: sc.holder_clusters, holder_sample: sc.holder_sample, bundles: sc.bundles, token_safety: sc.token_safety, creator_fanout: sc.creator_fanout, dev: sc.dev, flagged_holders: (sc.holders ?? []).filter((h: any) => h.kind !== "wallet" || h.grade).slice(0, 30) } : null;
+    const age_h = +((now() - num(t.open_timestamp || t.creation_timestamp)) / 3600).toFixed(1);
+    const b = await brain({ symbol: t.symbol, mint: t.address, age_h, mcap: num(t.market_cap), plan: pl!, ichi, karmaScan, dossier: rd!.dossier, jev: rd!.jev });
+    log({ ev: "brain", mint: t.address, symbol: t.symbol, ...b });
+    if (!b.trade) { log({ ev: "pass", stage: "brain", mint: t.address, symbol: t.symbol, reason: b.reason, vetoes: b.vetoes, ichi, clean }); continue; }
     const kind = pl!.entry >= px ? (["pullback", "cloud floor", "deeper pullback"].includes(pl!.style) ? "now" : "stop") : "limit";
-    const o: Order = { mint: t.address, symbol: t.symbol, at: now(), expires: now() + FILL_H * 3600, kind, entry: pl!.entry, sl: pl!.sl, tp1: pl!.tp1, tp2: pl!.tp2, style: pl!.style, why: { ichi, clean, mcap: num(t.market_cap), age_h: +((now() - num(t.open_timestamp || t.creation_timestamp)) / 3600).toFixed(1) } };
+    const o: Order = { mint: t.address, symbol: t.symbol, at: now(), expires: now() + FILL_H * 3600, kind, entry: pl!.entry, sl: pl!.sl, tp1: pl!.tp1, tp2: pl!.tp2, style: pl!.style, why: { ichi, clean, brain: b, mcap: num(t.market_cap), age_h } };
     st.orders.push(o);
     log({ ev: "order", ...o });
     const ratio = num(t.market_cap) / px; // mcap per $ of price
-    await say(`📋 SETUP ${t.symbol} · ${o.style} (5m Ichimoku ${(i5.score ?? 0) >= 0 ? "+" : ""}${i5.score}/5, ${i5.position})\nKarma ${verdict} · Jev rug 1h ${(rug! * 100).toFixed(0)}% · age ${o.why.age_h}h · mcap ${usd(num(t.market_cap))}\nentry ${usd(o.entry * ratio)} · SL ${usd(o.sl * ratio)} (${pl!.sl_pct}%) · TP1 ${usd(o.tp1 * ratio)} (${pl!.rr1}R) · TP2 ${usd(o.tp2 * ratio)}\nvalid ${FILL_H}h · ${t.address}`);
+    await say(`📋 SETUP ${t.symbol} · ${o.style} (5m Ichimoku ${(i5.score ?? 0) >= 0 ? "+" : ""}${i5.score}/5, ${i5.position})\nKarma ${verdict} · Jev rug 1h ${(rug! * 100).toFixed(0)}% · brain ${(b.confidence * 100).toFixed(0)}%: ${b.reason}\nage ${o.why.age_h}h · mcap ${usd(num(t.market_cap))}\nentry ${usd(o.entry * ratio)} · SL ${usd(o.sl * ratio)} (${pl!.sl_pct}%) · TP1 ${usd(o.tp1 * ratio)} (${pl!.rr1}R) · TP2 ${usd(o.tp2 * ratio)}\nvalid ${FILL_H}h · ${t.address}`);
   }
 }
 
