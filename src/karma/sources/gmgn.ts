@@ -373,9 +373,13 @@ export async function gmgnKline(mint: string, from: number, to: number, resoluti
   const key = `gmgn_kline:${mint}:${resolution}:${from}:${Math.floor(to / 60)}`;
   const hit = await cache.get<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>>(key);
   if (hit) return hit;
-  const d = await gmgnGet<{ list?: Array<{ time: number; open: string; high: string; low: string; close: string; volume: string }> }>(
-    "/v1/market/token_kline", { chain: "sol", address: mint, resolution, from: String(from * 1000), to: String(to * 1000) },
-  );
+  // Dexter's copy only: Karma's own key isn't in Dexter's env (and its refusals would trip production's gmgn:breaker),
+  // so candles go through Dexter's GMGN client: its key, its 6 s gap, its own breaker (29 Oct: 8FDW got no chart).
+  const d = KEY()
+    ? await gmgnGet<{ list?: Array<{ time: number; open: string; high: string; low: string; close: string; volume: string }> }>(
+        "/v1/market/token_kline", { chain: "sol", address: mint, resolution, from: String(from * 1000), to: String(to * 1000) },
+      )
+    : await import("../../dexter/feeds/gmgn").then((g) => g.kline(mint, resolution, from, to)).then((list) => ({ list })).catch(() => null);
   const out = (d?.list ?? [])
     .map((r) => ({ t: Math.floor(r.time / 1000), o: Number(r.open), h: Number(r.high), l: Number(r.low), c: Number(r.close), v: Number(r.volume) }))
     .filter((r) => r.o > 0 && r.c > 0)

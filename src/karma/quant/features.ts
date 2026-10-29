@@ -162,6 +162,9 @@ export async function fetchCandlesForMint(network: string, mint: string, cache: 
       const raw = await gmgnKline(mint, now - 300 * 3600, now, "1h", cache).catch(() => []);
       if (raw.length) return { pool: live, candles: fillHourlyGaps(raw).slice(-CHART_WINDOW), source: "gmgn" };
     }
+    // No chart beats another pool's chart: GT's own pick for 8FDW… is a $84/day Meteora pool priced 50% over the
+    // market, and its candle became the read's price when GMGN was unavailable.
+    return { pool: live, candles: null };
   }
   let pool: string | null = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
