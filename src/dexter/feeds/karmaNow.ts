@@ -97,6 +97,10 @@ export function karmaNow(mint: string, top: Top[], dev: string | null, opts: { f
       holders_vs_memory: hn ? {
         top30_bad_pct: r2(hn.bad_pct), top30_good_pct: r2(hn.good_pct), top30_unknown_pct: r2(hn.unknown_pct),
         flagged: hn.rows.filter((r) => r.tags.length).slice(0, 8).map((r) => ({ wallet: short(r.wallet), pct: r2(r.pct), verdict: r.verdict, tags: r.tags })),
+        // Top-20 holders Karma grades S or A as a caller or trader (holders-now tags them "caller A" / "trader S"): the young
+        // hunter lets a coordinated coin through when these are who coordinated it (Pedro, 29 Oct).
+        sa_holders: hn.rows.filter((r) => r.tags.some((t) => /^(caller|trader) [SA]$/.test(t))).map((r) => ({ wallet: short(r.wallet), pct: r2(r.pct), tags: r.tags })),
+        bad_holders: hn.rows.filter((r) => r.verdict === "bad").length,
         since_last_snapshot: hn.since ? { entered: hn.since.entered.length, left: hn.since.left.length, up: hn.since.up.length, down: hn.since.down.length } : null,
       } : null,
       crews_holding: L.crews.crewsAmong(wallets).map(({ crew, here }) => ({ crew: crew.id, tier: crew.tier, together_on_coins: crew.together, wallets_here: here.length, pct_held: r2(here.reduce((a, w) => a + (hold.get(w) ?? 0), 0)) })),

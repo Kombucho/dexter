@@ -55,6 +55,10 @@ const RULES = {
   min_rr: 1,
   max_rug: 0.15,
   verdicts: ["clean"],
+  // Pedro, 29 Oct: "it can be coordinated if the top traders are S or A". A coordinated verdict passes when at least
+  // SA_MIN of the top-20 holders are Karma S/A callers or traders and none is graded bad (D/F, dumping dev, bundler).
+  // danger never passes. The brain still reads the whole scan and can veto.
+  sa_min: 2,
 };
 const WSOL = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag/swap/v1";
@@ -198,8 +202,10 @@ async function scan(st: State) {
     const kn = (rd?.dossier as Record<string, any> | undefined)?.karma_now;
     const verdict: string | null = kn?.scan?.verdict ?? null;
     const rug = rd?.jev?.rug_1h?.noul as number | undefined, drop = rd?.jev?.drop_1h?.noul as number | undefined;
-    const clean = { verdict, readout: kn?.scan?.readout ?? null, rug_1h: rug ?? null, drop_1h: drop ?? null, top30_bad: kn?.holders_vs_memory?.top30_bad_pct ?? null };
-    const cleanNo = !verdict || !RULES.verdicts.includes(verdict) ? `karma ${verdict ?? "no scan"}` : typeof rug !== "number" ? "no jev" : rug > RULES.max_rug ? `rug_1h ${rug}` : null;
+    const clean = { verdict, sa_holders: kn?.holders_vs_memory?.sa_holders ?? null, readout: kn?.scan?.readout ?? null, rug_1h: rug ?? null, drop_1h: drop ?? null, top30_bad: kn?.holders_vs_memory?.top30_bad_pct ?? null };
+    const sa = (kn?.holders_vs_memory?.sa_holders ?? []) as { wallet: string; pct: number; tags: string[] }[];
+    const goodCrowd = verdict === "coordinated" && sa.length >= RULES.sa_min && (kn?.holders_vs_memory?.bad_holders ?? 1) === 0;
+    const cleanNo = !verdict || !(RULES.verdicts.includes(verdict) || goodCrowd) ? `karma ${verdict ?? "no scan"}${verdict === "coordinated" ? ` (S/A holders ${sa.length}, bad ${kn?.holders_vs_memory?.bad_holders ?? "?"})` : ""}` : typeof rug !== "number" ? "no jev" : rug > RULES.max_rug ? `rug_1h ${rug}` : null;
     if (cleanNo) { log({ ev: "pass", stage: "clean", mint: t.address, symbol: t.symbol, reason: cleanNo, ichi, clean }); continue; }
     // the brain: Karma's stored scan in the raw (spotRead just stored it) + the whole read + the plan
     const stored = await import("../../karma/db").then((d) => d.getStoredScan<Record<string, any>>(t.address)).catch(() => null);

@@ -22,6 +22,7 @@ export async function brain(input: { symbol: string; mint: string; age_h: number
 
 Rules:
 - Karma first. Read karma_scan (raw) and dossier.karma_now. Any shape of a FAKE PUMP or ENGINEERED ACCUMULATION is a veto, never a buy reason: wash / self-traded volume, volume far above liquidity, fresh-wallet flow driving the move, identical-amount buys from many wallets (one hand) still holding, an insider-shaped cohort or connected wallets funded by one purse holding meaningful supply, top-20 holders who entered at caps far below now, Sybil / manufactured holder books, crews that travel together, linked sellers, sibling-coin overlap, thin or fake depth in market_structure.
+- Exception, Pedro's rule: a "coordinated" verdict may still trade when the coordinated wallets are Karma S/A callers or traders (dossier.karma_now.holders_vs_memory.sa_holders) and no top holder is graded bad. Judge whether the S/A wallets ARE the coordination (bought together early, still holding) rather than bystanders next to a different cluster; if the purse-funded cluster is someone else, veto.
 - A staircase chart (straight climb, almost no red, low volume vs mcap) is manufactured: veto.
 - The historical base rate is poor: in backtests the Ichimoku plan alone hit TP1 before the stop only ~35% of the time (break-even ~50%). Say yes only if the evidence is genuinely better than that base rate. When unsure, no.
 - Jev's drop/rug odds are inputs, not orders.
