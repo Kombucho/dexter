@@ -15,6 +15,8 @@ const require = createRequire(import.meta.url);
 
 export const LIVE = process.env.DEGEN_LIVE === "1";
 const SLIPPAGE_BPS = 300; // executor's cap: a swap that can't clear 3% waits for the next mark instead of dumping
+// Buys at 1% (Pedro, 29 Oct): a sandwich takes up to the slippage, and a buy that can't clear 1% just waits. Sells keep 3%: a stop has to land.
+const BUY_SLIPPAGE_BPS = 100;
 
 const RPCS = () => [process.env.SOLANA_RPC_URL || (process.env.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : ""), process.env.SOLANA_FALLBACK_RPC_URL || "https://api.mainnet-beta.solana.com"].filter(Boolean);
 async function rpc<T>(method: string, params: unknown[]): Promise<T> {
@@ -72,7 +74,7 @@ export async function liveBuy(mint: string, lamports: bigint) {
   await ensureRpc();
   const kp = bot();
   const [sol0, tok0] = await Promise.all([solBalance(), tokenRaw(mint)]);
-  const sig = await sendSafe(() => swapSolToToken(mint, lamports.toString(), kp.publicKey, SLIPPAGE_BPS), kp, mint);
+  const sig = await sendSafe(() => swapSolToToken(mint, lamports.toString(), kp.publicKey, BUY_SLIPPAGE_BPS), kp, mint);
   await settle();
   const [sol1, tok1] = await Promise.all([solBalance(), tokenRaw(mint)]);
   if (tok1 <= tok0) throw new Error(`buy ${sig} confirmed but no ${mint} arrived`);
