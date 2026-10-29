@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { kline, trending, type Trending } from "../feeds/gmgn";
 import { ichimoku, plan, type Bar } from "../quant/ichimoku";
@@ -40,6 +41,20 @@ import { brain } from "./brain";
 const DIR = process.env.YOUNG_DIR ?? path.join(process.cwd(), "data", "young");
 mkdirSync(DIR, { recursive: true });
 const STATE = path.join(DIR, "state.json"), LOG = path.join(DIR, "log.jsonl"), PAUSE = path.join(DIR, "PAUSE");
+// LOG EVERYTHING (Pedro, 29 Oct: "log everything, we might use for future trading"): every scan's GMGN rows
+// (trending.jsonl), every full read with Karma's raw scan and the brain's answer (reads/<day>/<mint>-<t>.json.gz), and the
+// price 1h / 4h / 12h / 24h after every coin that reached the chart check, bought or not, with the low and high between
+// (outcome events in log.jsonl): the ground truth a future backtest needs
+const TREND = path.join(DIR, "trending.jsonl"), READS = path.join(DIR, "reads");
+const FOLLOW_H = [1, 4, 12, 24];
+const day = () => new Date().toISOString().slice(0, 10);
+function saveRead(mint: string, x: Record<string, unknown>) {
+  try {
+    const d = path.join(READS, day());
+    mkdirSync(d, { recursive: true });
+    writeFileSync(path.join(d, `${mint}-${now()}.json.gz`), gzipSync(JSON.stringify(x)));
+  } catch (e) { log({ ev: "error", where: "save_read", msg: (e as Error).message.slice(0, 160) }); }
+}
 const LIVE = process.env.YOUNG_LIVE === "1";
 const MODE = LIVE ? "LIVE" : "paper";
 const BANKROLL_USD = 300, MAX_OPEN = 6, KILL_AT = 0.5;
@@ -80,7 +95,8 @@ const COST = 0.02; // paper: round-trip swap fees + slippage beyond the quote
 
 type Order = { mint: string; symbol: string; at: number; expires: number; kind: "limit" | "stop" | "now"; entry: number; sl: number; tp1: number; tp2: number; style: string; why: Record<string, unknown> };
 type Pos = { mint: string; symbol: string; opened: number; entry: number; firstFill?: number; added?: boolean; addTried?: boolean; peak?: number; addState?: "checking" | "yes" | "no"; addCheckAt?: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number; alertAt?: number };
-type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number };
+type Follow = { symbol: string; at: number; px0: number; stage: string; lo: number; hi: number; done: number[] };
+type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number; follow?: Record<string, Follow>; lastFollow?: number };
 
 const now = () => Math.floor(Date.now() / 1000);
 const num = (x: unknown) => (x === null || x === undefined || x === "" ? 0 : Number(x));
@@ -219,20 +235,22 @@ async function scan(st: State) {
     return !r;
   }).sort((x, y) => num(y.volume) - num(x.volume)).slice(0, 5);
   log({ ev: "scan", trending: all.size, pass: pass.length, rejected: why });
+  try { appendFileSync(TREND, JSON.stringify({ t: now(), coins: [...all.values()].map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !/logo|image|banner/.test(k)))) }) + "\n"); } catch {}
   for (const t of pass) {
     st.seen[t.address] = now();
     const bars = await bars5m(t.address, num(t.open_timestamp || t.creation_timestamp));
+    if (bars.length) (st.follow ??= {})[t.address] = { symbol: t.symbol, at: now(), px0: bars.at(-1)!.c, stage: "chart", lo: bars.at(-1)!.c, hi: bars.at(-1)!.c, done: [] };
     const i5 = ichimoku(bars, "5m");
     const px = bars.at(-1)?.c ?? 0;
     const pv = pivots(bars);
     const pl = i5.usable && px > 0 ? (plan(px, i5, pv.lo.filter((x) => x < px), pv.hi.filter((x) => x > px)) as Record<string, any> | null) : null;
     const ichi = { score: i5.score, position: i5.position, bars: bars.length, style: pl?.stand_aside ? "stand aside" : pl?.style ?? null, rr1: pl?.rr1, sl_pct: pl?.sl_pct, entry_vs_now: pl?.entry_vs_now_pct };
     const chartNo = !pl || pl.stand_aside ? "no plan" : !RULES.styles.includes(pl.style) ? `style ${pl.style}` : !((i5.score ?? -9) >= RULES.min_score) ? `score ${i5.score}` : !(pl.rr1 >= RULES.min_rr) ? `rr ${pl.rr1}` : null;
-    if (chartNo) { log({ ev: "pass", stage: "chart", mint: t.address, symbol: t.symbol, reason: chartNo, ichi }); continue; }
+    if (chartNo) { if (st.follow?.[t.address]) st.follow[t.address].stage = "chart no"; log({ ev: "pass", stage: "chart", mint: t.address, symbol: t.symbol, reason: chartNo, ichi }); continue; }
     // the full read: Karma's scan leads, Jev's drop / rug odds after it (~2-3 min)
     const rd = await spotRead(t.address, t.symbol).catch((e: Error) => (log({ ev: "error", where: "read", mint: t.address, msg: e.message.slice(0, 200) }), null));
     const { kn, verdict, rug, clean, cleanNo } = karmaGate(rd);
-    if (cleanNo) { log({ ev: "pass", stage: "clean", mint: t.address, symbol: t.symbol, reason: cleanNo, ichi, clean }); continue; }
+    if (cleanNo) { log({ ev: "pass", stage: "clean", mint: t.address, symbol: t.symbol, reason: cleanNo, ichi, clean }); if (st.follow?.[t.address]) st.follow[t.address].stage = "karma no"; if (rd) saveRead(t.address, { t: now(), symbol: t.symbol, trending_row: t, ichi, plan: pl, bars, dossier: rd.dossier, jev: rd.jev, clean, gate: cleanNo }); continue; }
     // the brain: Karma's stored scan in the raw (spotRead just stored it) + the whole read + the plan
     const stored = await import("../../karma/db").then((d) => d.getStoredScan<Record<string, any>>(t.address)).catch(() => null);
     const sc = stored?.scan;
@@ -242,6 +260,8 @@ async function scan(st: State) {
     const gmgn = Object.fromEntries(["bundler_rate", "insider_rate", "rat_trader_amount_rate", "entrapment_ratio", "top70_sniper_hold_rate", "dev_team_hold_rate", "creator_token_status", "dev_token_burn_ratio", "is_wash_trading", "rug_ratio", "bot_degen_rate", "smart_degen_count", "renowned_count", "volume", "gas_fee", "liquidity", "top_10_holder_rate"].map((k) => [k, t[k] ?? null]));
     const b = await brain({ symbol: t.symbol, mint: t.address, age_h, mcap: num(t.market_cap), plan: pl!, ichi, karmaScan, dossier: rd!.dossier, jev: rd!.jev, gmgn });
     log({ ev: "brain", mint: t.address, symbol: t.symbol, ...b });
+    if (st.follow?.[t.address]) st.follow[t.address].stage = b.trade ? "brain yes" : "brain no";
+    saveRead(t.address, { t: now(), symbol: t.symbol, trending_row: t, ichi, plan: pl, bars, karmaScan, dossier: rd!.dossier, jev: rd!.jev, gmgn, brain: b });
     if (!b.trade) { log({ ev: "pass", stage: "brain", mint: t.address, symbol: t.symbol, reason: b.reason, vetoes: b.vetoes, ichi, clean }); continue; }
     const kind = pl!.entry >= px ? (["pullback", "cloud floor", "deeper pullback"].includes(pl!.style) ? "now" : "stop") : "limit";
     const o: Order = { mint: t.address, symbol: t.symbol, at: now(), expires: now() + FILL_H * 3600, kind, entry: pl!.entry, sl: pl!.sl, tp1: pl!.tp1, tp2: pl!.tp2, style: pl!.style, why: { ichi, clean, brain: b, mcap: num(t.market_cap), age_h } };
@@ -290,6 +310,20 @@ async function equity(st: State, px: Map<string, number>) {
   return st.cash_usd + open;
 }
 async function mark(st: State) {
+  // outcomes for every coin looked at (every 5 min: low / high between, a row at each horizon), then dropped after 24h
+  if (st.follow && now() - (st.lastFollow ?? 0) >= 300) {
+    st.lastFollow = now();
+    const fx = await prices(Object.keys(st.follow));
+    for (const [mint, f] of Object.entries(st.follow)) {
+      const p = fx.get(mint);
+      if (p) { f.lo = Math.min(f.lo, p); f.hi = Math.max(f.hi, p); }
+      for (const h of FOLLOW_H) if (!f.done.includes(h) && now() - f.at >= h * 3600) {
+        f.done.push(h);
+        log({ ev: "outcome", mint, symbol: f.symbol, stage: f.stage, h, px0: f.px0, px: p ?? null, ret: p ? +(p / f.px0 - 1).toFixed(4) : null, lo: +(f.lo / f.px0 - 1).toFixed(4), hi: +(f.hi / f.px0 - 1).toFixed(4), priced: !!p });
+      }
+      if (f.done.length >= FOLLOW_H.length) delete st.follow[mint];
+    }
+  }
   const px = await prices([...st.open.map((p) => p.mint), ...st.orders.map((o) => o.mint)]);
   const sol = px.get(WSOL);
   if (!sol) return;
