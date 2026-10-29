@@ -27,7 +27,7 @@ import { brain } from "./brain";
  *              add   once, ADD_USD when price is ADD_AT under the first fill, only if conviction remains: a fresh read
  *                    (Karma's gate again + Jev's rug odds) and the brain says yes to adding; the ADD_USD is held in
  *                    reserve for every open coin that hasn't added yet
- *              TP    at the plan's TP1 (from the average entry) sell what gets the cost back ("initials out")
+ *              TP    at 2x the average entry sell what gets the cost back ("initials out", half the bag)
  *              run   the rest rides until the move is exhausted: sold when price falls TRAIL from its high since TP
  *            no time stop: an aped coin is monitored until it exits
  *   risk     $300 bankroll, MAX_OPEN coins, new buys stop for good when equity falls under half the bankroll (PAUSE
@@ -46,6 +46,7 @@ const BANKROLL_USD = 300, MAX_OPEN = 6, KILL_AT = 0.5;
 // $20 + $20 a coin (6 x $40 = $240 at most in, the rest covers fees and rent); ADD_AT and TRAIL are Dexter's picks for
 // "when the coin goes down" and "until it exhausts", inside Pedro's fixed -55% stop
 const APE_USD = 20, ADD_USD = 20, ADD_AT = 0.25, SL_PCT = 0.55, TRAIL = 0.3;
+const INITIALS_X = 2;
 const SCAN_S = 180, MARK_S = 15, FILL_H = 4, COOLDOWN_H = 2;
 const MIN_AGE_H = 5, MAX_AGE_H = 24;
 // Preset A of Pedro's GMGN filter note (29 Oct, gmgn-trending-filters-2026-10-29.md): GMGN's documented thresholds and
@@ -311,8 +312,9 @@ async function mark(st: State) {
     drop(pos ? "filled" : "fill failed");
     if (!pos) continue;
     // keep the plan's distances from the real fill
-    // the stop is Pedro's fixed -55% from this first fill; TP1 keeps the plan's distance
-    pos.firstFill = p; pos.sl = p * (1 - SL_PCT); pos.tp1 = p * (o.tp1 / o.entry); pos.tp2 = p * (o.tp2 / o.entry);
+    // initials out at 2x the average (Pedro, 29 Oct, picked over the plan's TP1: at ~+9% the cost-back sale took ~91% of the bag,
+    // leaving no runner and needing ~86% winners against a -55% stop; at 2x half rides free, break-even ~35%)
+    pos.firstFill = p; pos.sl = p * (1 - SL_PCT); pos.tp1 = p * INITIALS_X; pos.tp2 = p * (o.tp2 / o.entry);
     st.open.push(pos);
     log({ ev: "open", ...pos });
     await say(`🟢 APED ${pos.symbol} · $${pos.usd.toFixed(0)} · ${pos.style}\nSL -${Math.round(SL_PCT * 100)}% fixed · add $${ADD_USD} at -${Math.round(ADD_AT * 100)}% if conviction holds · TP +${((pos.tp1 / p - 1) * 100).toFixed(0)}% takes the cost out, the rest runs\nhttps://gmgn.ai/sol/token/${pos.mint}`);
