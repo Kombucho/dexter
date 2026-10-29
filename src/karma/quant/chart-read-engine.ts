@@ -1,7 +1,8 @@
 import type { KV } from "../cache";
 import { bollinger, fetchOHLCV, type Candle } from "../sources/ta";
 import type { ChartRead, HypothesisRead, LevelRead, PatternRead, WeekRead } from "./chart-read";
-import { fetchCandlesForMint } from "./features";
+import { gmgnKline } from "../sources/gmgn";
+import { fetchCandlesForMint, type MarketNow } from "./features";
 import { emaSpread, finite, roc, rsi14, volumeZ } from "./indicators";
 import { askJev } from "./jev";
 import { pickLevels, type LevelCandidate, type RawLevel } from "./levels";
@@ -57,14 +58,43 @@ export function fillGaps(candles: Candle[], step: number): Candle[] {
   return out;
 }
 
+/** Candles merged into wider, boundary-aligned buckets (4h → 12h): first open, last close, extremes, summed volume. */
+function rollUp(candles: Candle[], step: number): Candle[] {
+  const out: Candle[] = [];
+  for (const c of candles) {
+    const t = c.t - (c.t % step);
+    const cur = out.at(-1);
+    if (cur && cur.t === t) Object.assign(cur, { h: Math.max(cur.h, c.h), l: Math.min(cur.l, c.l), c: c.c, v: cur.v + c.v });
+    else out.push({ t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v });
+  }
+  return out;
+}
+
 /**
  * Every timeframe the read needs, through one pool, sequentially (GT's free tier 429s on bursts):
  * 1h via the shared quant path, 15m (levels), then 4h (50 days), 12h (150 days) and 1d (180 days, GT's
  * free cap — also the weekly check). Each call is cached by fetchOHLCV; a failed timeframe is just absent.
  */
-export async function fetchChartCandles(network: string, mint: string, cache: KV): Promise<ChartCandles> {
-  const { pool, candles: candles1h } = await fetchCandlesForMint(network, mint, cache, 2);
+export async function fetchChartCandles(network: string, mint: string, cache: KV, market?: MarketNow | null): Promise<ChartCandles> {
+  const { pool, candles: candles1h, source } = await fetchCandlesForMint(network, mint, cache, 2, market);
   if (!pool) return { pool: null, candles15m: null, candles1h: null };
+  if (source === "gmgn") {
+    // GT can't chart the live pool, so every timeframe comes from GMGN by mint (paced inside gmgnGet). GMGN has no
+    // 12h resolution: it's built from 4h candles.
+    const now = Math.floor(Date.now() / 1000);
+    const kl = (res: "15m" | "4h" | "1d", span: number) => gmgnKline(mint, now - span, now, res, cache).catch(() => []);
+    const raw15 = await kl("15m", 300 * 900);
+    const raw4h = await kl("4h", 300 * 4 * 3600);
+    const raw1d = await kl("1d", 180 * 86400);
+    return {
+      pool,
+      candles15m: raw15.length ? fillGaps(raw15, 900).slice(-384) : null,
+      candles1h,
+      candles4h: raw4h.length ? fillGaps(raw4h, 4 * 3600) : null,
+      candles12h: raw4h.length ? fillGaps(rollUp(raw4h, 12 * 3600), 12 * 3600) : null,
+      candles1d: raw1d.length ? fillGaps(raw1d, 86400) : null,
+    };
+  }
   const get = async (tf: "minute" | "hour" | "day", limit: number, agg: number) => {
     await new Promise((r) => setTimeout(r, 1_200)); // space the calls: GT's free tier 429s on bursts
     let raw = await fetchOHLCV(network, pool, tf, limit, cache, mint, agg);

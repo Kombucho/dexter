@@ -25,6 +25,8 @@ export interface AssembleInput {
 }
 
 const settle = <T>(p: Promise<T | null>): Promise<T | null> => p.catch(() => null);
+/** A candle series whose last trade is older than this isn't the live market (15m candles: 8 missed buckets). */
+const CANDLE_STALE_H = 2;
 
 export async function assembleChartRead({ mint, network, symbol, cache }: AssembleInput): Promise<ChartRead | null> {
   const now = Math.floor(Date.now() / 1000);
@@ -55,15 +57,23 @@ export async function assembleChartRead({ mint, network, symbol, cache }: Assemb
 
 /** Candles (15m + 1h, one pool) and live price, then the patterns + levels read. Null without candles. */
 async function chartHalf(mint: string, network: string, cache: KV) {
-  const [c, market] = await Promise.all([fetchChartCandles(network, mint, cache), fetchMarketNow(mint, network).catch(() => null)]);
+  // The live market first: it names the pool the candles should come from.
+  const market = await fetchMarketNow(mint, network).catch(() => null);
+  const c = await fetchChartCandles(network, mint, cache, market);
   if (!c.candles1h?.length && !c.candles15m?.length) return null;
-  const last = (c.candles15m ?? c.candles1h ?? []).at(-1)?.c ?? null;
-  // DexScreener's quote can come from a stray pair ($AGENCY, 6 Oct 2026: $0.00465 while its pool never
-  // traded under $0.00625), which flips every level to the wrong side. Over 20% off the pool's own latest
-  // candle, trust the candle.
+  const lastCandle = (c.candles15m ?? c.candles1h ?? []).at(-1) ?? null;
+  const last = lastCandle?.c ?? null;
+  // DexScreener's quote could come from a stray pair ($AGENCY, 6 Oct 2026: $0.00465 while its pool never traded under
+  // $0.00625), which flips every level to the wrong side; over 20% off a LIVE pool's latest candle, trust the candle.
+  // A stale series is the other way round: a pool that stopped trading (a graduated curve) can't outvote the market.
   const live = market?.price_usd ?? null;
-  const price = live && last && Math.abs(Math.log(live / last)) > Math.log(1.2) ? last : (live ?? last);
+  const ageH = lastCandle ? (Date.now() / 1000 - lastCandle.t) / 3600 : Infinity;
+  const fresh = ageH <= CANDLE_STALE_H;
+  const apart = !!(live && last && Math.abs(Math.log(live / last)) > Math.log(1.2));
+  const price = apart && fresh ? last : (live ?? last);
   const read = await readChartPatternsAndLevels(mint, c, price, cache);
+  if (apart && !fresh && live && last)
+    read.headline = `Chart is stale: its last candle is ${Math.round(ageH)}h old and ${Math.round(Math.abs(live / last - 1) * 100)}% off the live price, so these levels may not hold.`;
   // The last 3 days of 1h candles ride along for the panel's chart (same series the levels came from), the
   // still-open one carried to the price the read used so "now" sits on the chart.
   const candles = (c.candles1h ?? []).slice(-72).map(({ t, o, h, l, c: cl }) => ({ t, o, h, l, c: cl }));

@@ -1,6 +1,7 @@
 import type { KV } from "../cache";
 import type { CoinScan } from "../engine/coin";
 import { coinVerdict } from "../engine/verdict";
+import { gmgnKline } from "../sources/gmgn";
 import { fetchOHLCV, resolveTopPool, type Candle } from "../sources/ta";
 import {
   atrPct, bbPos, bbWidth, drawdownFromHigh, emaSpread, finite, higherLows, macdCross, macdHistPct, obvSlope, rangePos, roc,
@@ -14,6 +15,8 @@ export interface MarketNow {
   price_usd: number | null;
   mcap_usd: number | null;
   liquidity_usd: number | null;
+  /** The busiest trusted pool's address: where the coin trades now. */
+  pool?: string | null;
 }
 
 /** Below this many 1h candles the indicators are noise (MACD 26+9 warm-up is the binding constraint). */
@@ -131,6 +134,8 @@ export interface MintCandles {
   pool: string | null;
   /** Oldest-first 1h candles (gap-filled), at most CHART_WINDOW of them. Null when GeckoTerminal failed or has no pool. */
   candles: Candle[] | null;
+  /** "gmgn": GeckoTerminal had no candles for the live pool, so they came from GMGN by mint (every timeframe should). */
+  source?: "gt" | "gmgn";
 }
 
 /**
@@ -140,7 +145,24 @@ export interface MintCandles {
  * GeckoTerminal's free tier 429s after a handful of calls a minute and ta.ts reads a 429 as null, so a
  * null is retried with backoff. A genuine "no pool" is cached by resolveTopPool, so its retries are free.
  */
-export async function fetchCandlesForMint(network: string, mint: string, cache: KV, retries = 2): Promise<MintCandles> {
+export async function fetchCandlesForMint(network: string, mint: string, cache: KV, retries = 2, market?: MarketNow | null): Promise<MintCandles> {
+  // Chart where the coin trades now: DexScreener's busiest trusted pool. GeckoTerminal's own pick can be a dead
+  // bonding curve (HYPE 8FDW…, 29 Oct 2026: graduated to a HYPE-quoted PumpSwap pool GT doesn't list, so the chart
+  // stopped at a $38k cap on a $140k coin). When GT has no candles for that pool, GMGN has them by mint.
+  const live = (market === undefined ? await fetchMarketNow(mint, network).catch(() => null) : market)?.pool ?? null;
+  if (live) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 5_000 * attempt));
+      const raw = await fetchOHLCV(network, live, "hour", 300, cache, mint);
+      if (raw?.length) return { pool: live, candles: fillHourlyGaps(raw).slice(-CHART_WINDOW), source: "gt" };
+      if (raw) break; // GT answered with nothing: it can't chart this pool
+    }
+    if (network === "solana") {
+      const now = Math.floor(Date.now() / 1000);
+      const raw = await gmgnKline(mint, now - 300 * 3600, now, "1h", cache).catch(() => []);
+      if (raw.length) return { pool: live, candles: fillHourlyGaps(raw).slice(-CHART_WINDOW), source: "gmgn" };
+    }
+  }
   let pool: string | null = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, 5_000 * attempt));
@@ -180,6 +202,7 @@ export async function fetchMarketNow(mint: string, chain = "solana"): Promise<Ma
     if (!mine.length) return null;
     const top = mine.reduce((a, b) => ((b.volume?.h24 ?? 0) > (a.volume?.h24 ?? 0) ? b : a));
     return {
+      pool: (top as { pairAddress?: string }).pairAddress ?? null,
       price_usd: finite(Number(top.priceUsd)),
       mcap_usd: finite(top.marketCap ?? top.fdv),
       // A pump.fun bonding curve has no DexScreener liquidity figure: unknown depth, not $0.

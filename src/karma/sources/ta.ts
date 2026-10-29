@@ -219,7 +219,10 @@ export interface GtPool {
 export function pickTopPool(network: string, pools: GtPool[]): string | null {
   let best: string | null = null;
   let bestKey: [number, number] = [-1, -1];
-  for (const p of pools) {
+  // A pool holding nothing can't be traded: a graduated bonding curve keeps its last day's volume at reserve 0
+  // (HYPE 8FDW…'s curve, $58k "volume", candles frozen at graduation). Only when every pool is empty do they count.
+  const funded = pools.filter((p) => (Number(p.attributes?.reserve_in_usd ?? 0) || 0) > 0);
+  for (const p of funded.length ? funded : pools) {
     const vol = Number(p.attributes?.volume_usd?.h24 ?? 0) || 0;
     const liq = Number(p.attributes?.reserve_in_usd ?? 0) || 0;
     const id = (p.id ?? "").replace(`${network}_`, "");
