@@ -28,6 +28,8 @@ const SERVICES = {
   degen: ["src/dexter/degen/trader.ts"],
   // Robinhood Chain PAPER watcher (Pedro, 1 Oct): the degen's rules on Robinhood memecoins, no wallet, no swaps.
   robinhood: ["src/dexter/degen/robinhood.ts"],
+  // YOUNG (Pedro, 29 Oct): the young-coin hunter, alone on its own app (fly.young.toml). Paper unless YOUNG_LIVE=1.
+  young: ["src/dexter/young/hunter.ts"],
 };
 const wanted = (process.env.DEXTER_SERVICES ?? "paper,notify").split(",").map((s) => s.trim()).filter(Boolean);
 
