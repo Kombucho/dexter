@@ -12,7 +12,7 @@ import { brain } from "./brain";
  * DEXTER · YOUNG (Pedro, 29 Oct: "monitor GMGN trends with your API key, see what's clean and if there's a set-up with all
  * of your tools (adapted ichimoku on clean, newest coins, less than a day old)" ... "I'd go with live trading, YOLO").
  *
- *   scan     every SCAN_S: GMGN trending 5m + 1h, coins 5h-24h old (5m Ichimoku needs 60 bars for its kijun), hard
+ *   scan     every SCAN_S: GMGN trending 5m + 1h, coins 5h-7d old ($80k floor past 24h) (5m Ichimoku needs 60 bars for its kijun), hard
  *            safety (renounced, no honeypot / wash) and GMGN's holder fields (top 10, bundlers, rug ratio, bots)
  *   chart    5m candles from the launch, Ichimoku 20/60/120/30 and plan() (the card's own levels); only the styles and
  *            scores in RULES pass (set from the 29 Oct young-coin 5m backtest)
@@ -28,8 +28,9 @@ import { brain } from "./brain";
  *              add   once, ADD_USD when price is ADD_AT under the first fill, only if conviction remains: a fresh read
  *                    (Karma's gate again + Jev's rug odds) and the brain says yes to adding; the ADD_USD is held in
  *                    reserve for every open coin that hasn't added yet
- *              TP    at 2x the average entry sell what gets the cost back ("initials out", half the bag)
- *              run   the rest rides until the move is exhausted: sold when price falls TRAIL from its high since TP
+ *              TP    quick profit (Pedro, 30 Oct: "tp at 20-40% instead of waiting for a 2x, that never happens and the
+ *                    bot is born to do quick profit trades not hold and hope" ... "TP1 hits and we take everything
+ *                    out"): the whole bag sells at +TP_PCT from the average entry
  *            no time stop: an aped coin is monitored until it exits
  *   risk     $300 bankroll, MAX_OPEN coins, new buys stop for good when equity falls under half the bankroll (PAUSE
  *            file, only Pedro deletes it). Exits keep running when paused.
@@ -58,17 +59,24 @@ function saveRead(mint: string, x: Record<string, unknown>) {
 const LIVE = process.env.YOUNG_LIVE === "1";
 const MODE = LIVE ? "LIVE" : "paper";
 const BANKROLL_USD = 300, MAX_OPEN = 6, KILL_AT = 0.5;
-// $20 + $20 a coin (6 x $40 = $240 at most in, the rest covers fees and rent); ADD_AT and TRAIL are Dexter's picks for
-// "when the coin goes down" and "until it exhausts", inside Pedro's fixed -55% stop
-const APE_USD = 20, ADD_USD = 20, ADD_AT = 0.25, SL_PCT = 0.55, TRAIL = 0.3;
-const INITIALS_X = 2;
+// $30 ape + $20 rescue a coin (Pedro, 30 Oct: "we ape 30$ in and reserve 20$ to rescue a drawback"); 6 x $50 is the
+// whole $300, so with fees and rent the 6th rarely fits: ~5 open in practice; ADD_AT is Dexter's pick for
+// "when the coin goes down", inside Pedro's fixed -55% stop
+const APE_USD = 30, ADD_USD = 20, ADD_AT = 0.25, SL_PCT = 0.55;
+const TP_PCT = 0.2;
 const SCAN_S = 180, MARK_S = 15, FILL_H = 4, COOLDOWN_H = 2;
-const MIN_AGE_H = 5, MAX_AGE_H = 24;
+// Pedro, 30 Oct: "older coins in a good spot are good to consider as well": up to a week old. Past 24h the coin also
+// needs Pedro's $80k floor (floor.ts ACT). The 5m chart only reads the last ~25h, so an older coin is judged on its
+// recent setup, the same as a young one.
+const MIN_AGE_H = 5, MAX_AGE_H = 7 * 24, OLD_H = 24, OLD_MIN_MCAP = 80_000;
 // Preset A of Pedro's GMGN filter note (29 Oct, gmgn-trending-filters-2026-10-29.md): GMGN's documented thresholds and
 // the X consensus, tighter of the two. Sent to GMGN as server-side rank filters (so the 100 coins back are already in
 // the age window and past the floor: 127 of 135 were dropped here on age alone) and re-checked here, since GMGN
 // silently ignores a filter it doesn't know. Rate filters also drop coins GMGN has no data for: fine, safety first.
-const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.3, max_bundler: 0.15, max_insider: 0.1, max_dev: 0.05, max_sniper70: 0.1, max_entrapment: 0.1, max_rat: 0.3, max_rug_ratio: 0.2, max_bot_rate: 0.8 };
+// Loosened 30 Oct (Pedro: "we might loosen the filters a bit"): the night of 29-30 Oct GMGN sent 10 coins in 9.5h and
+// rug_ratio > 0.2 dropped 8 (median 0.33); HYPER INU never arrived on entrapment 0.19. Karma, Jev and the brain still
+// gate every coin after this, so a wider front door costs reads, not safety.
+const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.3, max_bundler: 0.15, max_insider: 0.1, max_dev: 0.05, max_sniper70: 0.1, max_entrapment: 0.2, max_rat: 0.3, max_rug_ratio: 0.4, max_bot_rate: 0.8 };
 const RANK_FILTERS = [
   "--filter", "renounced", "frozen", "not_wash_trading",
   "--min-created", `${MIN_AGE_H}h`, "--max-created", `${MAX_AGE_H}h`,
@@ -172,6 +180,7 @@ function safeReason(t: Trending): string | null {
   if (num(t.is_honeypot) === 1 || t.is_wash_trading === true) return "honeypot_or_wash";
   if (num(t.liquidity) < SAFE.min_liq) return "liquidity";
   if (num(t.market_cap) < SAFE.min_mcap || num(t.market_cap) > SAFE.max_mcap) return "mcap";
+  if (age > OLD_H && num(t.market_cap) < OLD_MIN_MCAP) return "mcap_old";
   if (num(t.holder_count) < SAFE.min_holders) return "holders";
   if (num(t.top_10_holder_rate) > SAFE.max_top10) return "top10";
   if (num(t.bundler_rate) > SAFE.max_bundler) return "bundled";
@@ -293,8 +302,8 @@ async function addTo(st: State, q: Pos, p: number, sol: number) {
   const r = await buy(st, { mint: q.mint, symbol: q.symbol, at: now(), expires: now(), kind: "now", entry: p, sl: q.sl, tp1: q.tp1, tp2: q.tp2, style: q.style, why: {} }, sol, ADD_USD);
   q.added = true;
   if (!r) return;
-  const tokens = q.usd / q.entry + r.usd / p, ratio = q.tp1 / q.entry;
-  q.usd += r.usd; q.entry = q.usd / tokens; q.tp1 = q.entry * ratio;
+  const tokens = q.usd / q.entry + r.usd / p;
+  q.usd += r.usd; q.entry = q.usd / tokens; q.tp1 = q.entry * (1 + TP_PCT); q.tp2 = q.tp1;
   q.raw = (BigInt(q.raw) + BigInt(r.raw)).toString(); q.rawLeft = (BigInt(q.rawLeft) + BigInt(r.raw)).toString(); q.solIn += r.solIn;
   log({ ev: "add", mint: q.mint, symbol: q.symbol, usd: r.usd, avg_entry: q.entry });
   await say(`➕ ADDED ${q.symbol} · $${r.usd.toFixed(0)} at ${(((p / (q.firstFill ?? p)) - 1) * 100).toFixed(0)}% · average entry now ${(((q.entry / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}% from the first buy · SL still -${Math.round(SL_PCT * 100)}% from the first`);
@@ -346,12 +355,11 @@ async function mark(st: State) {
     drop(pos ? "filled" : "fill failed");
     if (!pos) continue;
     // keep the plan's distances from the real fill
-    // initials out at 2x the average (Pedro, 29 Oct, picked over the plan's TP1: at ~+9% the cost-back sale took ~91% of the bag,
-    // leaving no runner and needing ~86% winners against a -55% stop; at 2x half rides free, break-even ~35%)
-    pos.firstFill = p; pos.sl = p * (1 - SL_PCT); pos.tp1 = p * INITIALS_X; pos.tp2 = p * (o.tp2 / o.entry);
+    // one quick TP from the real fill (Pedro, 30 Oct; 2x never came): everything out at +TP_PCT
+    pos.firstFill = p; pos.sl = p * (1 - SL_PCT); pos.tp1 = p * (1 + TP_PCT); pos.tp2 = pos.tp1;
     st.open.push(pos);
     log({ ev: "open", ...pos });
-    await say(`🟢 APED ${pos.symbol} · $${pos.usd.toFixed(0)} · ${pos.style}\nSL -${Math.round(SL_PCT * 100)}% fixed · add $${ADD_USD} at -${Math.round(ADD_AT * 100)}% if conviction holds · TP +${((pos.tp1 / p - 1) * 100).toFixed(0)}% takes the cost out, the rest runs\nhttps://gmgn.ai/sol/token/${pos.mint}`);
+    await say(`🟢 APED ${pos.symbol} · $${pos.usd.toFixed(0)} · ${pos.style}\nSL -${Math.round(SL_PCT * 100)}% fixed · add $${ADD_USD} at -${Math.round(ADD_AT * 100)}% if conviction holds · TP +${Math.round(TP_PCT * 100)}% from the average, all out\nhttps://gmgn.ai/sol/token/${pos.mint}`);
   }
   // open positions
   for (const q of [...st.open]) {
@@ -377,7 +385,7 @@ async function mark(st: State) {
       return true;
     };
     const first = q.firstFill ?? q.entry;
-    if (p <= q.sl) { await exit(1, q.tp1Done ? "stop after initials out" : "stop -55%"); continue; }
+    if (p <= q.sl) { await exit(1, "stop -55%"); continue; }
     // the add: once, ADD_AT under the first fill, when the conviction check (started in the background, since a full
     // read takes minutes and the stops can't wait on it) came back yes
     if (!q.added && !q.tp1Done && p <= first * (1 - ADD_AT)) {
@@ -385,20 +393,7 @@ async function mark(st: State) {
       else if (q.addState === "checking" && now() - (q.addCheckAt ?? 0) > 900) q.addState = "no"; // a check lost to a restart
       else if (q.addState === "yes") await addTo(st, q, p, sol);
     }
-    if (!q.tp1Done && p >= q.tp1) {
-      // initials out: sell what gives back the cost, the rest is the runner
-      const value = p * (q.usd / q.entry) * (Number(q.rawLeft) / Number(q.raw));
-      const frac = Math.min(1, q.usd / Math.max(value, 1e-9));
-      if (await exit(frac, "initials out")) { q.tp1Done = true; q.peak = p; log({ ev: "tp1", mint: q.mint, symbol: q.symbol, frac }); note(`💰 ${q.symbol}: cost taken out (${(frac * 100).toFixed(0)}% sold), the rest runs`); }
-      continue;
-    }
-    if (q.tp1Done) {
-      // the runner rides until the move is exhausted: out when price falls TRAIL from its high, 20% once it's 2x the
-      // average entry (the 1 Oct degen backtest: a 30% trail tightening after 2x beat fixed targets)
-      q.peak = Math.max(q.peak ?? p, p);
-      const trail = q.peak >= 2 * q.entry ? 0.2 : TRAIL;
-      if (p <= q.peak * (1 - trail)) await exit(1, `runner exhausted (-${trail * 100}% from high)`);
-    }
+    if (p >= q.tp1) await exit(1, `TP +${Math.round(TP_PCT * 100)}%`);
   }
   // the kill switch
   const eq = await equity(st, px);
@@ -417,7 +412,7 @@ async function main() {
   const once = process.argv.includes("once");
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
-  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
+  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, TP +${Math.round(TP_PCT * 100)}% all out, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
   let lastScan = 0;
   for (;;) {
     try {
