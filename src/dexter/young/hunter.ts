@@ -37,7 +37,7 @@ import { brain } from "./brain";
  *   telegram only when Dexter apes or adds (Pedro: "just tell on telegram if Dexter aped"), plus the two emergencies:
  *            a sell that keeps failing and the kill switch
  *   mode     PAPER unless YOUNG_LIVE=1 (live sends also need LIVE=1 and data/lp/LIVE_ARMED, lp/live/send.ts)
- * State: data/young/{state.json, log.jsonl, PAUSE}.   npm run young [-- once]
+ * State: data/young/{state.json, log.jsonl, PAUSE}.   npm run young [-- once | status]
  */
 const DIR = process.env.YOUNG_DIR ?? path.join(process.cwd(), "data", "young");
 mkdirSync(DIR, { recursive: true });
@@ -104,7 +104,7 @@ const COST = 0.02; // paper: round-trip swap fees + slippage beyond the quote
 type Order = { mint: string; symbol: string; at: number; expires: number; kind: "limit" | "stop" | "now"; entry: number; sl: number; tp1: number; tp2: number; style: string; why: Record<string, unknown> };
 type Pos = { mint: string; symbol: string; opened: number; entry: number; firstFill?: number; added?: boolean; addTried?: boolean; peak?: number; addState?: "checking" | "yes" | "no"; addCheckAt?: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number; alertAt?: number };
 type Follow = { symbol: string; at: number; px0: number; stage: string; lo: number; hi: number; done: number[] };
-type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number; follow?: Record<string, Follow>; lastFollow?: number };
+type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number; follow?: Record<string, Follow>; lastFollow?: number; tgUpdate?: number };
 
 const now = () => Math.floor(Date.now() / 1000);
 const num = (x: unknown) => (x === null || x === undefined || x === "" ? 0 : Number(x));
@@ -309,6 +309,46 @@ async function addTo(st: State, q: Pos, p: number, sol: number) {
   await say(`➕ ADDED ${q.symbol} · $${r.usd.toFixed(0)} at ${(((p / (q.firstFill ?? p)) - 1) * 100).toFixed(0)}% · average entry now ${(((q.entry / (q.firstFill ?? q.entry)) - 1) * 100).toFixed(0)}% from the first buy · SL still -${Math.round(SL_PCT * 100)}% from the first`);
 }
 
+// ---------- Pedro asks in the chat ----------
+// Pedro, 30 Oct: "Can I ask 'updates?' in telegram and get some kind of response?". Polled every mark (15 s), only
+// Pedro's chat, old messages skipped on the first poll. Any message gets the status: money, open bags, pending
+// orders, the last 24h funnel and the last decisions.
+const TG = process.env.TELEGRAM_BOT_TOKEN, TG_CHAT = process.env.TELEGRAM_CHAT_ID;
+async function status(st: State): Promise<string> {
+  const px = await prices([...st.open.map((p) => p.mint), ...st.orders.map((o) => o.mint)]);
+  const eq = await equity(st, px);
+  const c = st.closed, wins = c.filter((x) => (x.pnl_usd ?? 0) > 0).length, pnl = c.reduce((a, x) => a + (x.pnl_usd ?? 0), 0);
+  const ago = (t: number) => (now() - t < 3600 ? `${Math.round((now() - t) / 60)}m` : `${((now() - t) / 3600).toFixed(1)}h`);
+  const L = [`📊 Dexter young · ${MODE}${existsSync(PAUSE) ? " · PAUSED" : ""}`, `equity $${eq.toFixed(0)} of $${BANKROLL_USD} · cash $${st.cash_usd.toFixed(0)} · ${c.length} closed (${wins} won) · realized ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`];
+  L.push(st.open.length ? `\nopen ${st.open.length}/${MAX_OPEN}:` : `\nopen 0/${MAX_OPEN}`);
+  for (const q of st.open) {
+    const p = px.get(q.mint) ?? q.last ?? q.entry, chg = (p / q.entry - 1) * 100;
+    const val = p * (q.usd / q.entry) * (Number(q.rawLeft) / Number(q.raw));
+    L.push(`${chg >= 0 ? "🟢" : "🔴"} ${q.symbol} ${chg >= 0 ? "+" : ""}${chg.toFixed(0)}% · $${val.toFixed(0)} of $${q.usd.toFixed(0)}${q.added ? " (added)" : ""} · TP +${((q.tp1 / q.entry - 1) * 100).toFixed(0)}% · SL ${((q.sl / q.entry - 1) * 100).toFixed(0)}% · ${ago(q.opened)}`);
+  }
+  for (const o of st.orders) L.push(`⏳ ${o.symbol} ${o.style} order, ${Math.max(0, Math.round((o.expires - now()) / 60))}m left`);
+  const day: Record<string, any>[] = existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").map((l) => { try { return JSON.parse(l); } catch { return {}; } }).filter((e) => e.t >= now() - 86400) : [];
+  const n = (f: (e: Record<string, any>) => boolean) => day.filter(f).length;
+  const scans = day.filter((e) => e.ev === "scan");
+  L.push(`\nlast 24h: ${scans.length} scans · ${scans.reduce((a, e) => a + (e.trending ?? 0), 0)} GMGN rows · ${scans.reduce((a, e) => a + (e.pass ?? 0), 0)} past the filters\nchart no ${n((e) => e.ev === "pass" && e.stage === "chart")} · Karma/Jev no ${n((e) => e.ev === "pass" && e.stage === "clean")} · brain no ${n((e) => e.ev === "pass" && e.stage === "brain")} · orders ${n((e) => e.ev === "order")} · apes ${n((e) => e.ev === "open")} · sells ${n((e) => e.ev === "close")}`);
+  const last = day.filter((e) => ["pass", "order", "open", "close"].includes(e.ev)).slice(-5).reverse();
+  if (last.length) L.push(`\nlast calls:\n${last.map((e) => `${e.symbol} · ${e.ev === "pass" ? `no: ${e.reason}` : e.ev === "close" ? `sold, ${e.reason}, ${(e.pnl_usd ?? 0) >= 0 ? "+" : ""}$${(e.pnl_usd ?? 0).toFixed(2)}` : e.ev} · ${ago(e.t)} ago`).join("\n")}`);
+  const lastScan = scans.at(-1);
+  L.push(`\nlast scan ${lastScan ? `${ago(lastScan.t)} ago (${lastScan.trending} coins, ${lastScan.pass} passed)` : "none"}`);
+  return L.join("\n");
+}
+async function inbox(st: State) {
+  if (!TG || !TG_CHAT) return;
+  const r = await fetch(`https://api.telegram.org/bot${TG}/getUpdates?timeout=0&offset=${(st.tgUpdate ?? 0) + 1}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  if (!r?.ok) return;
+  const first = st.tgUpdate === undefined;
+  for (const u of ((await r.json()) as { result?: { update_id: number; message?: { chat?: { id: number }; text?: string } }[] }).result ?? []) {
+    st.tgUpdate = u.update_id;
+    if (first || String(u.message?.chat?.id) !== String(TG_CHAT) || !u.message?.text) continue;
+    await tgSend(await status(st)).catch(() => {});
+  }
+}
+
 // ---------- marks ----------
 async function equity(st: State, px: Map<string, number>) {
   const sol = px.get(WSOL) ?? 0;
@@ -410,6 +450,7 @@ async function mark(st: State) {
 
 async function main() {
   const once = process.argv.includes("once");
+  if (process.argv.includes("status")) { console.log(await status(load())); return; } // what Pedro gets on Telegram
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
   console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, TP +${Math.round(TP_PCT * 100)}% all out, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
@@ -424,6 +465,7 @@ async function main() {
         if (once) await run;
       }
       await mark(st);
+      await inbox(st).catch(() => {});
       save(st);
     } catch (e) {
       log({ ev: "error", where: "loop", msg: (e as Error).message.slice(0, 300) });
