@@ -96,7 +96,14 @@ const RULES = {
   // SA_MIN of the top-20 holders are Karma S/A callers or traders and none is graded bad (D/F, dumping dev, bundler).
   // danger never passes. The brain still reads the whole scan and can veto.
   sa_min: 2,
+  // Pedro, 30 Oct: "let caution coins with small clusters through". A caution verdict passes when every one-purse cluster
+  // Karma found (scan.connected_wallets) holds <= small_cluster_pct of supply and all of them together <= small_total_pct.
+  // The first caution coins read 0-5% in all (WALT: 3.1% + 1.9%). Jev's rug odds and the brain still apply after it.
+  small_cluster_pct: 3.5,
+  small_total_pct: 6,
 };
+// purses that fund many wallets for reasons that aren't one hand (memory: pump.fun's DistributeFeeToHolders crank)
+const NOT_ONE_HAND = new Set(["HckQ93Xqjjo8mwt5pNPWvyCTZXQZ858rvzmm7ZRrZg9t"]);
 const WSOL = "So11111111111111111111111111111111111111112";
 const JUP = "https://lite-api.jup.ag/swap/v1";
 const COST = 0.02; // paper: round-trip swap fees + slippage beyond the quote
@@ -227,7 +234,11 @@ function karmaGate(rd: Awaited<ReturnType<typeof spotRead>> | null) {
   const clean = { verdict, sa_holders: kn?.holders_vs_memory?.sa_holders ?? null, readout: kn?.scan?.readout ?? null, rug_1h: rug ?? null, drop_1h: drop ?? null, top30_bad: kn?.holders_vs_memory?.top30_bad_pct ?? null };
   const sa = (kn?.holders_vs_memory?.sa_holders ?? []) as { wallet: string; pct: number; tags: string[] }[];
   const goodCrowd = verdict === "coordinated" && sa.length >= RULES.sa_min && (kn?.holders_vs_memory?.bad_holders ?? 1) === 0;
-  const cleanNo = !verdict || !(RULES.verdicts.includes(verdict) || goodCrowd) ? `karma ${verdict ?? "no scan"}${verdict === "coordinated" ? ` (S/A holders ${sa.length}, bad ${kn?.holders_vs_memory?.bad_holders ?? "?"})` : ""}` : typeof rug !== "number" ? "no jev" : rug > RULES.max_rug ? `rug_1h ${rug}` : null;
+  const clusters = ((kn?.scan?.connected_wallets ?? []) as { purse: string; pct_supply: number }[]).filter((c) => !NOT_ONE_HAND.has(c.purse));
+  const biggest = Math.max(0, ...clusters.map((c) => c.pct_supply)), together = clusters.reduce((a, c) => a + c.pct_supply, 0);
+  const smallCaution = verdict === "caution" && Array.isArray(kn?.scan?.connected_wallets) && biggest <= RULES.small_cluster_pct && together <= RULES.small_total_pct;
+  Object.assign(clean, { clusters_pct: +together.toFixed(2), biggest_cluster_pct: +biggest.toFixed(2) });
+  const cleanNo = !verdict || !(RULES.verdicts.includes(verdict) || goodCrowd || smallCaution) ? `karma ${verdict ?? "no scan"}${verdict === "coordinated" ? ` (S/A holders ${sa.length}, bad ${kn?.holders_vs_memory?.bad_holders ?? "?"})` : verdict === "caution" ? ` (clusters ${together.toFixed(1)}%, biggest ${biggest.toFixed(1)}%)` : ""}` : typeof rug !== "number" ? "no jev" : rug > RULES.max_rug ? `rug_1h ${rug}` : null;
   return { kn, verdict, rug, clean, cleanNo };
 }
 
@@ -453,7 +464,7 @@ async function main() {
   if (process.argv.includes("status")) { console.log(await status(load())); return; } // what Pedro gets on Telegram
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
-  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, TP +${Math.round(TP_PCT * 100)}% all out, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
+  console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, TP +${Math.round(TP_PCT * 100)}% all out, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")}, coordinated by S/A or caution with small clusters`);
   let lastScan = 0, scanning = false;
   for (;;) {
     try {
