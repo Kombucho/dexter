@@ -1,13 +1,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import path from "node:path";
-import { kline, trending, type Trending } from "../feeds/gmgn";
+import { kline, security, tokenInfo, trending, type Trending } from "../feeds/gmgn";
 import { ichimoku, plan, type Bar } from "../quant/ichimoku";
 import { spotRead } from "../quant/read";
 import { avoided } from "../quant/floor";
 import { send as tgSend } from "../lp/notify";
 import { brain } from "./brain";
-import { bestPool, closeLp, LP, lpMarks, openLp, type LpPos } from "./lp";
+import { bestPool, closeLp, LP, lpMarks, openLp, poolCandidates, type LpPos } from "./lp";
 
 /**
  * DEXTER · YOUNG (Pedro, 29 Oct: "monitor GMGN trends with your API key, see what's clean and if there's a set-up with all
@@ -38,7 +38,7 @@ import { bestPool, closeLp, LP, lpMarks, openLp, type LpPos } from "./lp";
  *   telegram only when Dexter apes or adds (Pedro: "just tell on telegram if Dexter aped"), plus the two emergencies:
  *            a sell that keeps failing and the kill switch
  *   mode     PAPER unless YOUNG_LIVE=1 (live sends also need LIVE=1 and data/lp/LIVE_ARMED, lp/live/send.ts)
- * State: data/young/{state.json, log.jsonl, PAUSE}.   npm run young [-- once | status | lp-sim <mint>]
+ * State: data/young/{state.json, log.jsonl, PAUSE}.   npm run young [-- once | status | lp-funnel | lp-sim <mint>]
  */
 const DIR = process.env.YOUNG_DIR ?? path.join(process.cwd(), "data", "young");
 mkdirSync(DIR, { recursive: true });
@@ -187,9 +187,9 @@ async function sell(p: Pos, frac: number, sol: number) {
 }
 
 // ---------- scan ----------
-function safeReason(t: Trending): string | null {
+function safeReason(t: Trending, anyAge = false): string | null {
   const age = (now() - num(t.open_timestamp || t.creation_timestamp)) / 3600;
-  if (!(age >= MIN_AGE_H && age <= MAX_AGE_H)) return "age";
+  if (!anyAge && !(age >= MIN_AGE_H && age <= MAX_AGE_H)) return "age";
   if (num(t.renounced_mint) !== 1 || num(t.renounced_freeze_account) !== 1) return "not_renounced";
   if (num(t.is_honeypot) === 1 || t.is_wash_trading === true) return "honeypot_or_wash";
   if (num(t.liquidity) < SAFE.min_liq) return "liquidity";
@@ -249,7 +249,44 @@ function karmaGate(rd: Awaited<ReturnType<typeof spotRead>> | null) {
   return { kn, verdict, rug, clean, cleanNo };
 }
 
+/** GMGN's single-coin view shaped like a trending row, so the same safety checks run on a pool's coin. Rug ratio and
+ *  insider rate exist only on trending rows: they are left out here (Karma's gate and Jev's rug odds cover that ground). */
+async function gmgnRow(mint: string): Promise<Trending | null> {
+  const i = (await tokenInfo(mint).catch(() => null)) as Record<string, any> | null;
+  if (!i) return null;
+  const sec = (await security(mint).catch(() => ({}))) as Record<string, any>;
+  const st = i.stat ?? {}, px = num(i.price?.price);
+  return {
+    address: mint, symbol: i.symbol, open_timestamp: i.open_timestamp, creation_timestamp: i.creation_timestamp,
+    renounced_mint: sec.renounced_mint === true ? 1 : 0, renounced_freeze_account: sec.renounced_freeze_account === true ? 1 : 0, is_honeypot: num(sec.honeypot),
+    liquidity: i.liquidity, market_cap: px * num(i.circulating_supply), holder_count: i.holder_count, volume: i.price?.volume_1h,
+    top_10_holder_rate: st.top_10_holder_rate, bundler_rate: st.top_bundler_trader_percentage, dev_team_hold_rate: st.dev_team_hold_rate,
+    top70_sniper_hold_rate: st.top70_sniper_hold_rate, entrapment_ratio: st.top_entrapment_trader_percentage, rat_trader_amount_rate: st.top_rat_trader_percentage, bot_degen_rate: st.bot_degen_rate,
+  } as unknown as Trending;
+}
+
+/** LP mode's scan: Meteora's pools by score first, then the coin (GMGN safety, Karma, Jev), then the position. */
+async function lpScan(st: State) {
+  const pools = await poolCandidates();
+  const held = new Set((st.lp ?? []).map((p) => p.mint));
+  const why: Record<string, number> = {};
+  const fresh = pools.filter((p) => !held.has(p.token_x.address) && now() - (st.seen[p.token_x.address] ?? 0) >= COOLDOWN_H * 3600);
+  log({ ev: "scan", source: "meteora", pools: pools.length, fresh: fresh.length, top: pools.slice(0, 5).map((p) => `${p.name} ${p.rank.score}`) });
+  try { appendFileSync(TREND, JSON.stringify({ t: now(), source: "meteora", pools: pools.map((p) => ({ address: p.address, name: p.name, mint: p.token_x.address, tvl: Math.round(p.tvl), base_fee: p.pool_config.base_fee_pct, bin_step: p.pool_config.bin_step, ...p.rank, vol_1h: p.volume["1h"], vol_24h: p.volume["24h"] })) }) + "\n"); } catch {}
+  for (const p of fresh.slice(0, 5)) {
+    if ((st.lp ?? []).length >= LP.maxOpen || existsSync(PAUSE)) break;
+    const mint = p.token_x.address;
+    st.seen[mint] = now();
+    const t = await gmgnRow(mint);
+    const r = t ? safeReason(t, true) : "no gmgn data";
+    if (r) { why[r] = (why[r] ?? 0) + 1; log({ ev: "pass", stage: "gmgn", mint, symbol: p.name.split("-")[0], reason: r, pool: p.name, rank: p.rank }); continue; }
+    await lpCandidate(st, t!, p);
+  }
+  if (Object.keys(why).length) log({ ev: "scan_done", source: "meteora", rejected: why });
+}
+
 async function scan(st: State) {
+  if (STRATEGY === "lp") return lpScan(st);
   const [a, b] = [await trending("5m", 100, RANK_FILTERS).catch(() => []), await trending("1h", 100, RANK_FILTERS).catch(() => [])];
   const all = new Map<string, Trending>();
   for (const t of [...a, ...b]) all.set(t.address, t);
@@ -302,15 +339,15 @@ async function scan(st: State) {
 
 // ---------- LP ----------
 /** A coin past the safety filters: pool first (cheap), then the full read and Karma's gate, then the position. */
-async function lpCandidate(st: State, t: Trending) {
-  const { pool, why } = await bestPool(t.address);
+async function lpCandidate(st: State, t: Trending, given?: Awaited<ReturnType<typeof poolCandidates>>[number]) {
+  const { pool, why } = given ? { pool: given, why: "ok" } : await bestPool(t.address);
   if (!pool) { log({ ev: "pass", stage: "pool", mint: t.address, symbol: t.symbol, reason: why }); return; }
   const fx = await prices([t.address]);
   const px0 = fx.get(t.address);
   if (px0) (st.follow ??= {})[t.address] = { symbol: t.symbol, at: now(), px0, stage: "lp pool", lo: px0, hi: px0, done: [] };
   const rd = await spotRead(t.address, t.symbol).catch((e: Error) => (log({ ev: "error", where: "read", mint: t.address, msg: e.message.slice(0, 200) }), null));
   const { clean, cleanNo } = karmaGate(rd);
-  const poolInfo = { pool: pool.address, name: pool.name, tvl: Math.round(pool.tvl), base_fee: pool.pool_config.base_fee_pct, bin_step: pool.pool_config.bin_step, fee_tvl_1h: pool.fee_tvl_ratio["1h"], fee_tvl_24h: pool.fee_tvl_ratio["24h"], vol_24h: Math.round(pool.volume["24h"] ?? 0) };
+  const poolInfo = { pool: pool.address, name: pool.name, tvl: Math.round(pool.tvl), base_fee: pool.pool_config.base_fee_pct, bin_step: pool.pool_config.bin_step, fee_tvl_1h: pool.fee_tvl_ratio["1h"], fee_tvl_24h: pool.fee_tvl_ratio["24h"], vol_24h: Math.round(pool.volume["24h"] ?? 0), rank: given?.rank ?? null };
   if (rd) saveRead(t.address, { t: now(), symbol: t.symbol, trending_row: t, dossier: rd.dossier, jev: rd.jev, clean, gate: cleanNo, pool: poolInfo });
   if (cleanNo) { log({ ev: "pass", stage: "clean", mint: t.address, symbol: t.symbol, reason: cleanNo, clean, pool: poolInfo }); if (st.follow?.[t.address]) st.follow[t.address].stage = "karma no"; return; }
   if (existsSync(PAUSE) || (st.lp ?? []).length >= LP.maxOpen) return;
@@ -430,11 +467,11 @@ LP ${(st.lp ?? []).length}/${LP.maxOpen}${(st.lp ?? []).length ? ":" : ""}`);
   const day: Record<string, any>[] = existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").map((l) => { try { return JSON.parse(l); } catch { return {}; } }).filter((e) => e.t >= now() - 86400) : [];
   const n = (f: (e: Record<string, any>) => boolean) => day.filter(f).length;
   const scans = day.filter((e) => e.ev === "scan");
-  L.push(`\nlast 24h: ${scans.length} scans · ${scans.reduce((a, e) => a + (e.trending ?? 0), 0)} GMGN rows · ${scans.reduce((a, e) => a + (e.pass ?? 0), 0)} past the filters\n${STRATEGY === "lp" ? `no pool ${n((e) => e.ev === "pass" && e.stage === "pool")} · ` : ""}chart no ${n((e) => e.ev === "pass" && e.stage === "chart")} · Karma/Jev no ${n((e) => e.ev === "pass" && e.stage === "clean")} · brain no ${n((e) => e.ev === "pass" && e.stage === "brain")} · orders ${n((e) => e.ev === "order")} · apes ${n((e) => e.ev === "open")} · sells ${n((e) => e.ev === "close")} · LP in ${n((e) => e.ev === "lp_open")} · LP out ${n((e) => e.ev === "lp_close")}`);
+  L.push(`\nlast 24h: ${scans.length} scans · ${scans.reduce((a, e) => a + (e.trending ?? 0), 0)} GMGN rows · ${scans.reduce((a, e) => a + (e.pass ?? 0), 0)} past the filters\n${STRATEGY === "lp" ? `no pool ${n((e) => e.ev === "pass" && e.stage === "pool")} · GMGN no ${n((e) => e.ev === "pass" && e.stage === "gmgn")} · ` : ""}chart no ${n((e) => e.ev === "pass" && e.stage === "chart")} · Karma/Jev no ${n((e) => e.ev === "pass" && e.stage === "clean")} · brain no ${n((e) => e.ev === "pass" && e.stage === "brain")} · orders ${n((e) => e.ev === "order")} · apes ${n((e) => e.ev === "open")} · sells ${n((e) => e.ev === "close")} · LP in ${n((e) => e.ev === "lp_open")} · LP out ${n((e) => e.ev === "lp_close")}`);
   const last = day.filter((e) => ["pass", "order", "open", "close", "lp_open", "lp_close"].includes(e.ev)).slice(-5).reverse();
   if (last.length) L.push(`\nlast calls:\n${last.map((e) => `${e.symbol} · ${e.ev === "pass" ? `no: ${e.reason}` : e.ev === "close" ? `sold, ${e.reason}, ${(e.pnl_usd ?? 0) >= 0 ? "+" : ""}$${(e.pnl_usd ?? 0).toFixed(2)}` : e.ev === "lp_close" ? `LP out, ${e.reason}, ${(e.pnl_sol ?? 0) >= 0 ? "+" : ""}${(e.pnl_sol ?? 0).toFixed(4)} SOL` : e.ev === "lp_open" ? "LP in" : e.ev} · ${ago(e.t)} ago`).join("\n")}`);
   const lastScan = scans.at(-1);
-  L.push(`\nlast scan ${lastScan ? `${ago(lastScan.t)} ago (${lastScan.trending} coins, ${lastScan.pass} passed)` : "none"}`);
+  L.push(`\nlast scan ${lastScan ? `${ago(lastScan.t)} ago (${lastScan.source === "meteora" ? `${lastScan.pools} Meteora pools qualify, ${lastScan.fresh} not checked in 2h; top: ${(lastScan.top ?? []).join(", ")}` : `${lastScan.trending} coins, ${lastScan.pass} passed`})` : "none"}`);
   return L.join("\n");
 }
 async function inbox(st: State) {
@@ -553,6 +590,10 @@ async function mark(st: State) {
 async function main() {
   const once = process.argv.includes("once");
   if (process.argv.includes("status")) { console.log(await status(load())); return; } // what Pedro gets on Telegram
+  if (process.argv.includes("lp-funnel")) { // the pool-first funnel up to GMGN safety, nothing read or opened: npm run young -- lp-funnel
+    for (const p of await poolCandidates()) { const t = await gmgnRow(p.token_x.address); console.log(p.name.padEnd(16), JSON.stringify(p.rank), "->", t ? safeReason(t, true) ?? "PASS (next: Karma + Jev)" : "no gmgn data", t ? `bundlers ${num(t.bundler_rate).toFixed(2)} top10 ${num(t.top_10_holder_rate).toFixed(2)} mcap $${Math.round(num(t.market_cap) / 1e3)}k` : ""); }
+    process.exit(0);
+  }
   if (process.argv.includes("lp-sim")) { // build + simulate an LP open for one coin, nothing signed: npm run young -- lp-sim <mint>
     const mint = process.argv.at(-1)!, { pool, why } = await bestPool(mint);
     if (!pool) { console.log(`no pool: ${why}`); return; }

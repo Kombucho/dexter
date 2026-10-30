@@ -64,6 +64,36 @@ export async function bestPool(mint: string): Promise<{ pool: Pool | null; why: 
   return { pool: ok.sort((a, b) => (b.fee_tvl_ratio["1h"] ?? 0) - (a.fee_tvl_ratio["1h"] ?? 0))[0], why: "ok" };
 }
 
+/**
+ * THE FLIPPED FUNNEL (Pedro, 30 Oct: "flipped funnel it is"): young trending coins almost never have a usable DLMM pool
+ * (checked 30 Oct: SENSE, OREN, PARANOID, STANK, WALT, SI: none), so LP mode starts from Meteora's own pools, ranked
+ * by the last hour's fees, and checks the coin after. One pool per coin (its best score).
+ *
+ * SCORE (Pedro: "borrow Fabriq's idea of a ranking score ... Don't forget to add this"): fees an hour (% of tvl) x
+ * volume trend (last hour against the 24h hourly average, held to 0.5-2: a pool waking up beats one fading) x age
+ * (a pool younger than SCORE_FULL_AGE_H counts in proportion: hours-old pools have no fee record yet).
+ */
+type PoolRow = Pool & { created_at: number };
+const SCORE_FULL_AGE_H = 6;
+export function poolScore(p: PoolRow) {
+  const fee = p.fee_tvl_ratio["1h"] ?? 0;
+  const trend = Math.min(2, Math.max(0.5, (p.volume["1h"] ?? 0) / Math.max((p.volume["24h"] ?? 0) / 24, 1)));
+  const ageH = (Date.now() - p.created_at) / 3600_000;
+  return { score: +(fee * trend * Math.min(1, ageH / SCORE_FULL_AGE_H)).toFixed(4), fee_1h: +fee.toFixed(3), trend: +trend.toFixed(2), pool_age_h: Math.round(ageH) };
+}
+export async function poolCandidates(): Promise<(PoolRow & { rank: ReturnType<typeof poolScore> })[]> {
+  const r = await fetch(`${API}/pools?sort_by=fee_tvl_ratio_1h:desc&filter_by=tvl%3E%3D${LP.minTvl}&page_size=100`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!r?.ok) return [];
+  const best = new Map<string, PoolRow & { rank: ReturnType<typeof poolScore> }>();
+  for (const p of ((await r.json()) as { data?: PoolRow[] }).data ?? []) {
+    if (p.token_y.address !== WSOL || p.is_blacklisted || p.pool_config.base_fee_pct < LP.minBaseFeePct || (p.fee_tvl_ratio["1h"] ?? 0) < LP.minFeeTvl1h) continue;
+    const q = { ...p, rank: poolScore(p) };
+    const had = best.get(p.token_x.address);
+    if (!had || q.rank.score > had.rank.score) best.set(p.token_x.address, q);
+  }
+  return [...best.values()].sort((a, b) => b.rank.score - a.rank.score);
+}
+
 /** Bins from the price down to RANGE_DOWN under it: (1 + step)^-n = 1 - RANGE_DOWN. */
 export const binsFor = (binStep: number) => Math.min(LP.maxBins, Math.max(10, Math.ceil(Math.log(1 - LP.rangeDown) / -Math.log(1 + binStep / 1e4))));
 
