@@ -413,10 +413,16 @@ async function main() {
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
   console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, TP +${Math.round(TP_PCT * 100)}% all out, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")} or coordinated by S/A`);
-  let lastScan = 0;
+  let lastScan = 0, scanning = false;
   for (;;) {
     try {
-      if (now() - lastScan >= SCAN_S && !existsSync(PAUSE)) { lastScan = now(); await scan(st); save(st); }
+      // the scan runs beside the marks, one at a time: up to 5 full reads (~3-4 min each under Gecko's 429s) must never
+      // hold a stop or a TP for 15+ minutes (30 Oct, the wider funnel made 5 reads a scan the norm)
+      if (!scanning && now() - lastScan >= SCAN_S && !existsSync(PAUSE)) {
+        lastScan = now(); scanning = true;
+        const run = scan(st).catch((e: Error) => log({ ev: "error", where: "scan", msg: e.message.slice(0, 300) })).finally(() => { scanning = false; lastScan = now(); save(st); });
+        if (once) await run;
+      }
       await mark(st);
       save(st);
     } catch (e) {
