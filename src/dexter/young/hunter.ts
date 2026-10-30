@@ -563,7 +563,7 @@ async function main() {
   }
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
-  if (STRATEGY === "lp") console.log(`young hunter ${MODE} LP: $${LP.usd} SOL-only bid-ask, ${LP.maxOpen} open, range -${LP.rangeDown * 100}%, round trip or stop -${LP.sl * 100}%, pools fee >= ${LP.minBaseFeePct}% tvl >= $${LP.minTvl / 1e3}k 1h fees >= ${LP.minFeeTvl1h}%, rug <= ${RULES.max_rug}, bundlers <= ${SAFE.max_bundler}`);
+  if (STRATEGY === "lp") console.log(`young hunter ${MODE} LP: $${LP.usd} SOL-only bid-ask, ${LP.maxOpen} open, range -${Math.round(LP.rangeDown * 100)}%, round trip or stop -${Math.round(LP.sl * 100)}%, pools fee >= ${LP.minBaseFeePct}% tvl >= $${LP.minTvl / 1e3}k 1h fees >= ${LP.minFeeTvl1h}%, rug <= ${RULES.max_rug}, bundlers <= ${SAFE.max_bundler}`);
   console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, TP +${Math.round(TP_PCT * 100)}% all out, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")}, coordinated by S/A or caution with small clusters`);
   let lastScan = 0, scanning = false;
   for (;;) {
