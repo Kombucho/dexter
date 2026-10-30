@@ -24,6 +24,12 @@ primary_region = "iad"
   # 29 Oct 5m young-coin backtest (36 coins, 420 trades): every style negative; pullback least bad (-0.29R).
   YOUNG_STYLES = "pullback"
   YOUNG_MIN_SCORE = "-5"
+  # LP since 30 Oct (Pedro: "$50 with 4 positions open", src/dexter/young/lp.ts). The executor's size guard: one
+  # position <= 30% of equity (0.5 SOL of ~3.1), 4 open. The Meteora SDK needs an RPC that batches accounts.
+  YOUNG_STRATEGY = "lp"
+  LP_POSITION_SHARE = "0.3"
+  LP_MAX_OPEN = "4"
+  DLMM_RPC_URL = "https://api.mainnet-beta.solana.com"
 
 [[mounts]]
   source = "young_data"

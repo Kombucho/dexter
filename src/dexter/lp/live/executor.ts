@@ -28,7 +28,9 @@ export function connection(): ConnectionT {
   // Helius first; while its plan is exhausted (the shared rpc client saw "max usage reached"), the public RPC.
   // Back to Helius by itself once it answers again (Pedro, 28 Sep: "we'll wait for it to reset and use it again").
   if (rpc.exhaustedUntil > Date.now()) return (fallbackConn ??= new Connection(process.env.SOLANA_FALLBACK_RPC_URL || "https://api.mainnet-beta.solana.com", "confirmed"));
-  conn ??= new Connection(process.env.SOLANA_RPC_URL || `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, "confirmed");
+  // DLMM_RPC_URL (30 Oct): the Meteora SDK batches getMultipleAccounts past what free plans allow (QuickNode discover:
+  // 5 accounts), so the young hunter's LP path points this at an RPC that serves them
+  conn ??= new Connection(process.env.DLMM_RPC_URL || process.env.SOLANA_RPC_URL || `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}`, "confirmed");
   return conn;
 }
 

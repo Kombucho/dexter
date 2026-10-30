@@ -7,6 +7,7 @@ import { spotRead } from "../quant/read";
 import { avoided } from "../quant/floor";
 import { send as tgSend } from "../lp/notify";
 import { brain } from "./brain";
+import { bestPool, closeLp, LP, lpMarks, openLp, type LpPos } from "./lp";
 
 /**
  * DEXTER · YOUNG (Pedro, 29 Oct: "monitor GMGN trends with your API key, see what's clean and if there's a set-up with all
@@ -37,7 +38,7 @@ import { brain } from "./brain";
  *   telegram only when Dexter apes or adds (Pedro: "just tell on telegram if Dexter aped"), plus the two emergencies:
  *            a sell that keeps failing and the kill switch
  *   mode     PAPER unless YOUNG_LIVE=1 (live sends also need LIVE=1 and data/lp/LIVE_ARMED, lp/live/send.ts)
- * State: data/young/{state.json, log.jsonl, PAUSE}.   npm run young [-- once | status]
+ * State: data/young/{state.json, log.jsonl, PAUSE}.   npm run young [-- once | status | lp-sim <mint>]
  */
 const DIR = process.env.YOUNG_DIR ?? path.join(process.cwd(), "data", "young");
 mkdirSync(DIR, { recursive: true });
@@ -76,7 +77,11 @@ const MIN_AGE_H = 5, MAX_AGE_H = 7 * 24, OLD_H = 24, OLD_MIN_MCAP = 80_000;
 // Loosened 30 Oct (Pedro: "we might loosen the filters a bit"): the night of 29-30 Oct GMGN sent 10 coins in 9.5h and
 // rug_ratio > 0.2 dropped 8 (median 0.33); HYPER INU never arrived on entrapment 0.19. Karma, Jev and the brain still
 // gate every coin after this, so a wider front door costs reads, not safety.
-const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.3, max_bundler: 0.15, max_insider: 0.1, max_dev: 0.05, max_sniper70: 0.1, max_entrapment: 0.2, max_rat: 0.3, max_rug_ratio: 0.4, max_bot_rate: 0.8 };
+// STRATEGY lp (Pedro, 30 Oct, see lp.ts): every coin that passes the funnel and Karma's gate gets a SOL-only Meteora
+// position instead of a buy; the chart check and the brain are skipped (an LP harvests the swings, it doesn't need a
+// direction). YOUNG_STRATEGY=ape brings the buy path back.
+const STRATEGY = process.env.YOUNG_STRATEGY ?? "lp";
+const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.3, max_bundler: 0.3, max_insider: 0.1, max_dev: 0.05, max_sniper70: 0.1, max_entrapment: 0.2, max_rat: 0.3, max_rug_ratio: 0.4, max_bot_rate: 0.8 };
 const RANK_FILTERS = [
   "--filter", "renounced", "frozen", "not_wash_trading",
   "--min-created", `${MIN_AGE_H}h`, "--max-created", `${MAX_AGE_H}h`,
@@ -90,7 +95,9 @@ const RULES = {
   styles: (process.env.YOUNG_STYLES ?? "pullback,cloud floor,kijun reclaim").split(","),
   min_score: Number(process.env.YOUNG_MIN_SCORE ?? 3),
   min_rr: 1,
-  max_rug: 0.15,
+  // Pedro, 30 Oct: "bundler will always hold coins, put it at 30% and rug risk at 25% (the market is cancer, we are
+  // trying to profit from the volatility of a coin not trying to find the next PEPE)"
+  max_rug: 0.25,
   verdicts: ["clean"],
   // Pedro, 29 Oct: "it can be coordinated if the top traders are S or A". A coordinated verdict passes when at least
   // SA_MIN of the top-20 holders are Karma S/A callers or traders and none is graded bad (D/F, dumping dev, bundler).
@@ -111,7 +118,7 @@ const COST = 0.02; // paper: round-trip swap fees + slippage beyond the quote
 type Order = { mint: string; symbol: string; at: number; expires: number; kind: "limit" | "stop" | "now"; entry: number; sl: number; tp1: number; tp2: number; style: string; why: Record<string, unknown> };
 type Pos = { mint: string; symbol: string; opened: number; entry: number; firstFill?: number; added?: boolean; addTried?: boolean; peak?: number; addState?: "checking" | "yes" | "no"; addCheckAt?: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number; alertAt?: number };
 type Follow = { symbol: string; at: number; px0: number; stage: string; lo: number; hi: number; done: number[] };
-type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number; follow?: Record<string, Follow>; lastFollow?: number; tgUpdate?: number };
+type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number; follow?: Record<string, Follow>; lastFollow?: number; tgUpdate?: number; lp?: LpPos[]; lpClosed?: LpPos[]; lpEquityAt?: number };
 
 const now = () => Math.floor(Date.now() / 1000);
 const num = (x: unknown) => (x === null || x === undefined || x === "" ? 0 : Number(x));
@@ -246,7 +253,7 @@ async function scan(st: State) {
   const [a, b] = [await trending("5m", 100, RANK_FILTERS).catch(() => []), await trending("1h", 100, RANK_FILTERS).catch(() => [])];
   const all = new Map<string, Trending>();
   for (const t of [...a, ...b]) all.set(t.address, t);
-  const held = new Set([...st.open.map((p) => p.mint), ...st.orders.map((o) => o.mint)]);
+  const held = new Set([...st.open.map((p) => p.mint), ...st.orders.map((o) => o.mint), ...(st.lp ?? []).map((p) => p.mint)]);
   const why: Record<string, number> = {};
   const pass = [...all.values()].filter((t) => {
     if (held.has(t.address) || now() - (st.seen[t.address] ?? 0) < COOLDOWN_H * 3600) return false;
@@ -257,6 +264,7 @@ async function scan(st: State) {
   log({ ev: "scan", trending: all.size, pass: pass.length, rejected: why });
   try { appendFileSync(TREND, JSON.stringify({ t: now(), coins: [...all.values()].map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !/logo|image|banner/.test(k)))) }) + "\n"); } catch {}
   for (const t of pass) {
+    if (STRATEGY === "lp") { if ((st.lp ?? []).length >= LP.maxOpen) break; st.seen[t.address] = now(); await lpCandidate(st, t); continue; }
     st.seen[t.address] = now();
     const bars = await bars5m(t.address, num(t.open_timestamp || t.creation_timestamp));
     if (bars.length) (st.follow ??= {})[t.address] = { symbol: t.symbol, at: now(), px0: bars.at(-1)!.c, stage: "chart", lo: bars.at(-1)!.c, hi: bars.at(-1)!.c, done: [] };
@@ -289,6 +297,78 @@ async function scan(st: State) {
     log({ ev: "order", ...o });
     const ratio = num(t.market_cap) / px; // mcap per $ of price
     note(`📋 SETUP ${t.symbol} · ${o.style} (5m Ichimoku ${(i5.score ?? 0) >= 0 ? "+" : ""}${i5.score}/5, ${i5.position})\nKarma ${verdict} · Jev rug 1h ${(rug! * 100).toFixed(0)}% · brain ${(b.confidence * 100).toFixed(0)}%: ${b.reason}\nage ${o.why.age_h}h · mcap ${usd(num(t.market_cap))}\nentry ${usd(o.entry * ratio)} · SL ${usd(o.sl * ratio)} (${pl!.sl_pct}%) · TP1 ${usd(o.tp1 * ratio)} (${pl!.rr1}R) · TP2 ${usd(o.tp2 * ratio)}\nvalid ${FILL_H}h · ${t.address}`);
+  }
+}
+
+// ---------- LP ----------
+/** A coin past the safety filters: pool first (cheap), then the full read and Karma's gate, then the position. */
+async function lpCandidate(st: State, t: Trending) {
+  const { pool, why } = await bestPool(t.address);
+  if (!pool) { log({ ev: "pass", stage: "pool", mint: t.address, symbol: t.symbol, reason: why }); return; }
+  const fx = await prices([t.address]);
+  const px0 = fx.get(t.address);
+  if (px0) (st.follow ??= {})[t.address] = { symbol: t.symbol, at: now(), px0, stage: "lp pool", lo: px0, hi: px0, done: [] };
+  const rd = await spotRead(t.address, t.symbol).catch((e: Error) => (log({ ev: "error", where: "read", mint: t.address, msg: e.message.slice(0, 200) }), null));
+  const { clean, cleanNo } = karmaGate(rd);
+  const poolInfo = { pool: pool.address, name: pool.name, tvl: Math.round(pool.tvl), base_fee: pool.pool_config.base_fee_pct, bin_step: pool.pool_config.bin_step, fee_tvl_1h: pool.fee_tvl_ratio["1h"], fee_tvl_24h: pool.fee_tvl_ratio["24h"], vol_24h: Math.round(pool.volume["24h"] ?? 0) };
+  if (rd) saveRead(t.address, { t: now(), symbol: t.symbol, trending_row: t, dossier: rd.dossier, jev: rd.jev, clean, gate: cleanNo, pool: poolInfo });
+  if (cleanNo) { log({ ev: "pass", stage: "clean", mint: t.address, symbol: t.symbol, reason: cleanNo, clean, pool: poolInfo }); if (st.follow?.[t.address]) st.follow[t.address].stage = "karma no"; return; }
+  if (existsSync(PAUSE) || (st.lp ?? []).length >= LP.maxOpen) return;
+  const sol = (await prices([WSOL])).get(WSOL);
+  if (!sol) return;
+  const eqSol = (await lpEquityUsd(st)) / sol;
+  const p = await openLp(t.address, t.symbol, pool, sol, eqSol, (st.lp ?? []).length).catch((e: Error) => (log({ ev: "error", where: "lp_open", mint: t.address, msg: e.message.slice(0, 300) }), null));
+  if (!p) return;
+  p.why = { clean, pool: poolInfo, age_h: +((now() - num(t.open_timestamp || t.creation_timestamp)) / 3600).toFixed(1), mcap: num(t.market_cap) };
+  (st.lp ??= []).push(p);
+  if (st.follow?.[t.address]) st.follow[t.address].stage = "lp open";
+  log({ ev: "lp_open", ...p });
+  save(st);
+  await say(`🌊 LP ${t.symbol} · ${p.solIn.toFixed(3)} SOL ($${LP.usd}) SOL-only bid-ask, ${p.bins} bins down to -${Math.round(LP.rangeDown * 100)}%\npool ${pool.name} · fee ${pool.pool_config.base_fee_pct}% · tvl $${Math.round(pool.tvl / 1e3)}k · last hour fees ${(pool.fee_tvl_ratio["1h"] ?? 0).toFixed(2)}% of tvl\nKarma ${clean.verdict} · Jev rug 1h ${((clean.rug_1h ?? 0) * 100).toFixed(0)}% · closes on the round trip, stop -${Math.round(LP.sl * 100)}%\nhttps://gmgn.ai/sol/token/${t.address}`);
+}
+
+/** Wallet SOL + every open LP position, in USD (the kill switch's equity in LP mode). */
+async function lpEquityUsd(st: State): Promise<number> {
+  const fx = await prices([WSOL, ...(st.lp ?? []).map((p) => p.mint)]);
+  const sol = fx.get(WSOL) ?? 0;
+  const { solBalance } = await import("../degen/live");
+  const free = await solBalance().catch(() => null);
+  if (free === null) return BANKROLL_USD; // can't read the wallet: never trip the kill switch on a blind read
+  const marks = await lpMarks(st.lp ?? [], fx).catch(() => new Map());
+  return (free + (st.lp ?? []).reduce((a, p) => a + (marks.get(p.position)?.value ?? p.last?.value ?? p.solIn), 0)) * sol;
+}
+
+async function lpMark(st: State) {
+  const open = st.lp ?? [];
+  if (!open.length) return;
+  const fx = await prices([WSOL, ...open.map((p) => p.mint)]);
+  const marks = await lpMarks(open, fx).catch((e: Error) => (log({ ev: "error", where: "lp_marks", msg: e.message.slice(0, 200) }), null));
+  if (!marks) return;
+  for (const p of [...open]) {
+    const m = marks.get(p.position);
+    if (!m) continue;
+    p.last = { value: m.value, tokenShare: m.tokenShare, feesSol: m.feesSol, at: now() };
+    p.filled = Math.max(p.filled, m.tokenShare);
+    p.aboveSince = m.tokenShare === 0 ? (p.aboveSince ?? now()) : undefined;
+    const reason =
+      m.value <= (p.sizeSol ?? p.solIn) * (1 - LP.sl) ? `stop -${Math.round(LP.sl * 100)}%`
+      : p.filled >= LP.filled && m.tokenShare <= 1 - LP.roundTripSol ? "round trip"
+      : p.filled < LP.filled && p.aboveSince && now() - p.aboveSince >= LP.idleMin * 60 ? "idle above the range"
+      : null;
+    if (!reason) continue;
+    const got = await closeLp(p).catch((e: Error) => { log({ ev: "error", where: "lp_close", mint: p.mint, msg: e.message.slice(0, 300) }); return null; });
+    if (got === null) {
+      if (now() - ((p as LpPos & { alertAt?: number }).alertAt ?? 0) > 600) { (p as LpPos & { alertAt?: number }).alertAt = now(); await say(`⚠️ LP CLOSE FAILED ${p.symbol} (${reason}); retrying every mark`); }
+      continue;
+    }
+    p.closed = now(); p.reason = reason; p.solOut = got; p.pnl_sol = got - p.solIn;
+    st.lp = (st.lp ?? []).filter((x) => x !== p); (st.lpClosed ??= []).push(p);
+    // over and over: after a round trip or an idle close the coin may be picked again at the next scan; a stop keeps it out a day
+    if (reason.startsWith("stop")) st.seen[p.mint] = now() + 22 * 3600; else delete st.seen[p.mint];
+    log({ ev: "lp_close", mint: p.mint, symbol: p.symbol, reason, sol_in: p.solIn, sol_out: got, pnl_sol: p.pnl_sol, fees_sol: m.feesSol, filled: p.filled, hours: +((now() - p.opened) / 3600).toFixed(1) });
+    save(st);
+    const sol = fx.get(WSOL) ?? 0;
+    await say(`${p.pnl_sol >= 0 ? "✅" : "🔴"} LP OUT ${p.symbol} · ${reason} · ${p.pnl_sol >= 0 ? "+" : ""}${p.pnl_sol.toFixed(4)} SOL (${p.pnl_sol * sol >= 0 ? "+" : ""}$${(p.pnl_sol * sol).toFixed(2)}, ${((p.pnl_sol / p.solIn) * 100).toFixed(1)}%) · fees ${m.feesSol.toFixed(4)} SOL · ${((now() - p.opened) / 3600).toFixed(1)}h`);
   }
 }
 
@@ -338,12 +418,21 @@ async function status(st: State): Promise<string> {
     L.push(`${chg >= 0 ? "🟢" : "🔴"} ${q.symbol} ${chg >= 0 ? "+" : ""}${chg.toFixed(0)}% · $${val.toFixed(0)} of $${q.usd.toFixed(0)}${q.added ? " (added)" : ""} · TP +${((q.tp1 / q.entry - 1) * 100).toFixed(0)}% · SL ${((q.sl / q.entry - 1) * 100).toFixed(0)}% · ${ago(q.opened)}`);
   }
   for (const o of st.orders) L.push(`⏳ ${o.symbol} ${o.style} order, ${Math.max(0, Math.round((o.expires - now()) / 60))}m left`);
+  if (STRATEGY === "lp") {
+    const sol = (await prices([WSOL])).get(WSOL) ?? 0, lc = st.lpClosed ?? [], lpnl = lc.reduce((a, x) => a + (x.pnl_sol ?? 0), 0);
+    L.splice(1, 2, `wallet + LPs $${(await lpEquityUsd(st)).toFixed(0)} of $${BANKROLL_USD} · ${lc.length} closed (${lc.filter((x) => (x.pnl_sol ?? 0) > 0).length} won) · realized ${lpnl >= 0 ? "+" : ""}${lpnl.toFixed(4)} SOL ($${(lpnl * sol).toFixed(2)})`, `
+LP ${(st.lp ?? []).length}/${LP.maxOpen}${(st.lp ?? []).length ? ":" : ""}`);
+    for (const p of st.lp ?? []) {
+      const v = p.last?.value ?? p.solIn, chg = (v / p.solIn - 1) * 100;
+      L.push(`${chg >= 0 ? "🟢" : "🔴"} ${p.symbol} ${chg >= 0 ? "+" : ""}${chg.toFixed(1)}% · ${v.toFixed(3)} of ${p.solIn.toFixed(3)} SOL · fees ${(p.last?.feesSol ?? 0).toFixed(4)} · ${Math.round((p.last?.tokenShare ?? 0) * 100)}% in coin (max ${Math.round(p.filled * 100)}%) · ${ago(p.opened)}`);
+    }
+  }
   const day: Record<string, any>[] = existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").map((l) => { try { return JSON.parse(l); } catch { return {}; } }).filter((e) => e.t >= now() - 86400) : [];
   const n = (f: (e: Record<string, any>) => boolean) => day.filter(f).length;
   const scans = day.filter((e) => e.ev === "scan");
-  L.push(`\nlast 24h: ${scans.length} scans · ${scans.reduce((a, e) => a + (e.trending ?? 0), 0)} GMGN rows · ${scans.reduce((a, e) => a + (e.pass ?? 0), 0)} past the filters\nchart no ${n((e) => e.ev === "pass" && e.stage === "chart")} · Karma/Jev no ${n((e) => e.ev === "pass" && e.stage === "clean")} · brain no ${n((e) => e.ev === "pass" && e.stage === "brain")} · orders ${n((e) => e.ev === "order")} · apes ${n((e) => e.ev === "open")} · sells ${n((e) => e.ev === "close")}`);
-  const last = day.filter((e) => ["pass", "order", "open", "close"].includes(e.ev)).slice(-5).reverse();
-  if (last.length) L.push(`\nlast calls:\n${last.map((e) => `${e.symbol} · ${e.ev === "pass" ? `no: ${e.reason}` : e.ev === "close" ? `sold, ${e.reason}, ${(e.pnl_usd ?? 0) >= 0 ? "+" : ""}$${(e.pnl_usd ?? 0).toFixed(2)}` : e.ev} · ${ago(e.t)} ago`).join("\n")}`);
+  L.push(`\nlast 24h: ${scans.length} scans · ${scans.reduce((a, e) => a + (e.trending ?? 0), 0)} GMGN rows · ${scans.reduce((a, e) => a + (e.pass ?? 0), 0)} past the filters\n${STRATEGY === "lp" ? `no pool ${n((e) => e.ev === "pass" && e.stage === "pool")} · ` : ""}chart no ${n((e) => e.ev === "pass" && e.stage === "chart")} · Karma/Jev no ${n((e) => e.ev === "pass" && e.stage === "clean")} · brain no ${n((e) => e.ev === "pass" && e.stage === "brain")} · orders ${n((e) => e.ev === "order")} · apes ${n((e) => e.ev === "open")} · sells ${n((e) => e.ev === "close")} · LP in ${n((e) => e.ev === "lp_open")} · LP out ${n((e) => e.ev === "lp_close")}`);
+  const last = day.filter((e) => ["pass", "order", "open", "close", "lp_open", "lp_close"].includes(e.ev)).slice(-5).reverse();
+  if (last.length) L.push(`\nlast calls:\n${last.map((e) => `${e.symbol} · ${e.ev === "pass" ? `no: ${e.reason}` : e.ev === "close" ? `sold, ${e.reason}, ${(e.pnl_usd ?? 0) >= 0 ? "+" : ""}$${(e.pnl_usd ?? 0).toFixed(2)}` : e.ev === "lp_close" ? `LP out, ${e.reason}, ${(e.pnl_sol ?? 0) >= 0 ? "+" : ""}${(e.pnl_sol ?? 0).toFixed(4)} SOL` : e.ev === "lp_open" ? "LP in" : e.ev} · ${ago(e.t)} ago`).join("\n")}`);
   const lastScan = scans.at(-1);
   L.push(`\nlast scan ${lastScan ? `${ago(lastScan.t)} ago (${lastScan.trending} coins, ${lastScan.pass} passed)` : "none"}`);
   return L.join("\n");
@@ -446,8 +535,10 @@ async function mark(st: State) {
     }
     if (p >= q.tp1) await exit(1, `TP +${Math.round(TP_PCT * 100)}%`);
   }
-  // the kill switch
-  const eq = await equity(st, px);
+  await lpMark(st);
+  // the kill switch (LP mode: wallet SOL + open positions, read once a minute)
+  let eq = await equity(st, px);
+  if (STRATEGY === "lp") { if (now() - (st.lpEquityAt ?? 0) < 60) return; st.lpEquityAt = now(); eq = await lpEquityUsd(st); }
   if (!paused && eq < BANKROLL_USD * KILL_AT) {
     writeFileSync(PAUSE, `${new Date().toISOString()} equity $${eq.toFixed(2)} < $${BANKROLL_USD * KILL_AT}\n`);
     await say(`🛑 KILL SWITCH: equity $${eq.toFixed(0)} is under half the $${BANKROLL_USD} bankroll. No new buys; open positions keep their exits. Pedro restarts by deleting ${PAUSE}.`);
@@ -462,8 +553,17 @@ async function mark(st: State) {
 async function main() {
   const once = process.argv.includes("once");
   if (process.argv.includes("status")) { console.log(await status(load())); return; } // what Pedro gets on Telegram
+  if (process.argv.includes("lp-sim")) { // build + simulate an LP open for one coin, nothing signed: npm run young -- lp-sim <mint>
+    const mint = process.argv.at(-1)!, { pool, why } = await bestPool(mint);
+    if (!pool) { console.log(`no pool: ${why}`); return; }
+    const sol = (await prices([WSOL])).get(WSOL)!;
+    const p = await openLp(mint, "?", pool, sol, 3, 0, true);
+    console.log(JSON.stringify({ pool: pool.name, address: pool.address, base_fee: pool.pool_config.base_fee_pct, bin_step: pool.pool_config.bin_step, tvl: Math.round(pool.tvl), fee_tvl_1h: pool.fee_tvl_ratio["1h"], sol_size: p.solIn, bins: p.bins, range: [p.minBin, p.maxBin], simulation: (p.why as any)?.simulation }, null, 1));
+    process.exit(0);
+  }
   if (LIVE && process.env.LIVE !== "1") throw new Error("YOUNG_LIVE=1 needs LIVE=1 too (and data/lp/LIVE_ARMED)");
   const st = load();
+  if (STRATEGY === "lp") console.log(`young hunter ${MODE} LP: $${LP.usd} SOL-only bid-ask, ${LP.maxOpen} open, range -${LP.rangeDown * 100}%, round trip or stop -${LP.sl * 100}%, pools fee >= ${LP.minBaseFeePct}% tvl >= $${LP.minTvl / 1e3}k 1h fees >= ${LP.minFeeTvl1h}%, rug <= ${RULES.max_rug}, bundlers <= ${SAFE.max_bundler}`);
   console.log(`young hunter ${MODE}: $${BANKROLL_USD} bankroll, ape $${APE_USD} + add $${ADD_USD} at -${Math.round(ADD_AT * 100)}%, TP +${Math.round(TP_PCT * 100)}% all out, SL -${Math.round(SL_PCT * 100)}% from the first fill, ${MAX_OPEN} open, kill at -${KILL_AT * 100}%, styles ${RULES.styles.join("/")}, score >= ${RULES.min_score}, Karma ${RULES.verdicts.join("/")}, coordinated by S/A or caution with small clusters`);
   let lastScan = 0, scanning = false;
   for (;;) {
