@@ -77,11 +77,14 @@ const MIN_AGE_H = 5, MAX_AGE_H = 7 * 24, OLD_H = 24, OLD_MIN_MCAP = 80_000;
 // Loosened 30 Oct (Pedro: "we might loosen the filters a bit"): the night of 29-30 Oct GMGN sent 10 coins in 9.5h and
 // rug_ratio > 0.2 dropped 8 (median 0.33); HYPER INU never arrived on entrapment 0.19. Karma, Jev and the brain still
 // gate every coin after this, so a wider front door costs reads, not safety.
+// Entrapment 0.2 -> 0.35 (Pedro, 30 Oct: "can we have a looser entrapment rule though?"): it blocked 11 of 23 GMGN
+// rejections on day one; the 30 Oct replay of the 7 blocked pools found no blow-up (worst about -1%). At 0.35 HI 0.21,
+// BORDR 0.24, pill 0.32, CODEC 0.32 get through; EXFIL 0.44, KNOTS 0.45, INVERSE 0.41, GTA6 0.40 stay out.
 // STRATEGY lp (Pedro, 30 Oct, see lp.ts): every coin that passes the funnel and Karma's gate gets a SOL-only Meteora
 // position instead of a buy; the chart check and the brain are skipped (an LP harvests the swings, it doesn't need a
 // direction). YOUNG_STRATEGY=ape brings the buy path back.
 const STRATEGY = process.env.YOUNG_STRATEGY ?? "lp";
-const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.3, max_bundler: 0.3, max_insider: 0.1, max_dev: 0.05, max_sniper70: 0.1, max_entrapment: 0.2, max_rat: 0.3, max_rug_ratio: 0.4, max_bot_rate: 0.8 };
+const SAFE = { min_liq: 15_000, min_mcap: 50_000, max_mcap: 20_000_000, min_holders: 150, max_top10: 0.3, max_bundler: 0.3, max_insider: 0.1, max_dev: 0.05, max_sniper70: 0.1, max_entrapment: 0.35, max_rat: 0.3, max_rug_ratio: 0.4, max_bot_rate: 0.8 };
 const RANK_FILTERS = [
   "--filter", "renounced", "frozen", "not_wash_trading",
   "--min-created", `${MIN_AGE_H}h`, "--max-created", `${MAX_AGE_H}h`,
