@@ -118,7 +118,7 @@ const COST = 0.02; // paper: round-trip swap fees + slippage beyond the quote
 type Order = { mint: string; symbol: string; at: number; expires: number; kind: "limit" | "stop" | "now"; entry: number; sl: number; tp1: number; tp2: number; style: string; why: Record<string, unknown> };
 type Pos = { mint: string; symbol: string; opened: number; entry: number; firstFill?: number; added?: boolean; addTried?: boolean; peak?: number; addState?: "checking" | "yes" | "no"; addCheckAt?: number; sl: number; tp1: number; tp2: number; usd: number; raw: string; rawLeft: string; solIn: number; solOut: number; tp1Done: boolean; style: string; why: Record<string, unknown>; closed?: number; reason?: string; pnl_usd?: number; last?: number; alertAt?: number };
 type Follow = { symbol: string; at: number; px0: number; stage: string; lo: number; hi: number; done: number[] };
-type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number; follow?: Record<string, Follow>; lastFollow?: number; tgUpdate?: number; lp?: LpPos[]; lpClosed?: LpPos[]; lpEquityAt?: number };
+type State = { started: number; cash_usd: number; orders: Order[]; open: Pos[]; closed: Pos[]; seen: Record<string, number>; lastStatus?: number; follow?: Record<string, Follow>; lastFollow?: number; tgUpdate?: number; lp?: LpPos[]; lpClosed?: LpPos[]; lpEquityAt?: number; lpFails?: Record<string, { n: number; day: string }> };
 
 const now = () => Math.floor(Date.now() / 1000);
 const num = (x: unknown) => (x === null || x === undefined || x === "" ? 0 : Number(x));
@@ -354,8 +354,14 @@ async function lpCandidate(st: State, t: Trending, given?: Awaited<ReturnType<ty
   const sol = (await prices([WSOL])).get(WSOL);
   if (!sol) return;
   const eqSol = (await lpEquityUsd(st)) / sol;
-  const p = await openLp(t.address, t.symbol, pool, sol, eqSol, (st.lp ?? []).length).catch((e: Error) => (log({ ev: "error", where: "lp_open", mint: t.address, msg: e.message.slice(0, 300) }), null));
-  if (!p) return;
+  const p = await openLp(t.address, t.symbol, pool, sol, eqSol, (st.lp ?? []).length).catch((e: Error) => (log({ ev: "error", where: "lp_open", mint: t.address, msg: e.message.slice(0, 900) }), null));
+  if (!p) {
+    // a failed open (rolled back, ~0.0015 SOL in fees) may retry at the next scans, twice a day per coin
+    const f = ((st.lpFails ??= {})[t.address] ??= { n: 0, day: new Date().toISOString().slice(0, 10) });
+    if (f.day !== new Date().toISOString().slice(0, 10)) { f.n = 0; f.day = new Date().toISOString().slice(0, 10); }
+    if (++f.n <= 2) delete st.seen[t.address];
+    return;
+  }
   p.why = { clean, pool: poolInfo, age_h: +((now() - num(t.open_timestamp || t.creation_timestamp)) / 3600).toFixed(1), mcap: num(t.market_cap) };
   (st.lp ??= []).push(p);
   if (st.follow?.[t.address]) st.follow[t.address].stage = "lp open";

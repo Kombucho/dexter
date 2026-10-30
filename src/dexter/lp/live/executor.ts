@@ -221,7 +221,7 @@ export async function planWideSpot(poolAddr: string, sizeSol: number, bot: Publi
 export type ShapeStrategy = "spot" | "curve" | "bidask";
 const STRATEGY_TYPE = (s: ShapeStrategy) => (s === "curve" ? DLMM.StrategyType.Curve : s === "bidask" ? DLMM.StrategyType.BidAsk : DLMM.StrategyType.Spot);
 
-export async function planPosition(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, shape: { strategy: ShapeStrategy; tokenShare: number; bins: number; range?: { minBinId: number; maxBinId: number } }) {
+export async function planPosition(poolAddr: string, sizeSol: number, bot: PublicKeyT, ctx: { equitySol: number; openCount: number; test?: boolean }, shape: { strategy: ShapeStrategy; tokenShare: number; bins: number; range?: { minBinId: number; maxBinId: number }; gapBins?: number }) {
   // range (copy mode, 29 Sep): the copied wallet's exact bins; tokenShare = the share of those bins above the active
   // bin when the plan is made (the caller measures it), so the token swap matches the range's token side.
   checkSize(sizeSol, ctx.equitySol, ctx.openCount, { test: ctx.test });
@@ -237,9 +237,11 @@ export async function planPosition(poolAddr: string, sizeSol: number, bot: Publi
   const finish = async (tokenRaw: bigint) => {
     const fresh = await DLMM.create(connection(), new PublicKey(poolAddr));
     const active = await fresh.getActiveBin();
+    // gapBins (30 Oct, NIO): a SOL-only range that starts AT the active bin breaks when price ticks down between the
+    // chunked adds (its top bins end up above the price, where only the token can sit); a gap under the price absorbs that
     const [minBinId, maxBinId] = shape.range
       ? [shape.range.minBinId, shape.range.maxBinId]
-      : ts === 0 ? [active.binId - shape.bins + 1, active.binId] : ts === 1 ? [active.binId + 1, active.binId + shape.bins] : [active.binId - binsBelow, active.binId + binsAbove - 1];
+      : ts === 0 ? [active.binId - (shape.gapBins ?? 0) - shape.bins + 1, active.binId - (shape.gapBins ?? 0)] : ts === 1 ? [active.binId + 1, active.binId + shape.bins] : [active.binId - binsBelow, active.binId + binsAbove - 1];
     const position = Keypair.generate();
     const createTx: TransactionT = await fresh.createExtendedEmptyPosition(minBinId, maxBinId, position.publicKey, bot);
     await finalizeLegacy(createTx, bot);

@@ -33,6 +33,7 @@ export const LP = {
   maxBins: 140,
   filled: 0.2,
   roundTripSol: 0.97,
+  gapBins: 2, // the range starts 2 bins under the price (see executor planPosition)
   idleMin: 30,
   minTvl: 20_000,
   minBaseFeePct: 1,
@@ -110,7 +111,7 @@ export function openLp(mint: string, symbol: string, pool: Pool, solUsd: number,
     const sizeSol = +(LP.usd / solUsd).toFixed(4);
     const bins = binsFor(pool.pool_config.bin_step);
     const pub = dry ? botPubkey() : kp().publicKey;
-    const plan = await planPosition(pool.address, sizeSol, pub, { equitySol, openCount }, { strategy: "bidask", tokenShare: 0, bins });
+    const plan = await planPosition(pool.address, sizeSol, pub, { equitySol, openCount }, { strategy: "bidask", tokenShare: 0, bins, gapBins: LP.gapBins });
     const { create, addLiquidity, detail } = await plan.finish(0n);
     if (dry) {
       const s = await simulate(create);
@@ -123,7 +124,8 @@ export function openLp(mint: string, symbol: string, pool: Pool, solUsd: number,
     } catch (e) {
       await settle();
       for (const b of await closePosition(pool.address, String(detail.position), kp().publicKey).catch(() => [] as Built[])) await send(b, kp(), null, [mint]).catch(() => null);
-      throw new Error(`add liquidity failed, position rolled back: ${(e as Error).message.slice(0, 200)}`);
+      const logs = (e as { logs?: string[]; transactionLogs?: string[] }).logs ?? (e as { transactionLogs?: string[] }).transactionLogs ?? [];
+      throw new Error(`add liquidity failed, position rolled back: ${(e as Error).message.slice(0, 160)} | logs: ${logs.slice(-6).join(" / ").slice(0, 600)}`);
     }
     await settle();
     const solIn = sol0 - (await solBalance()); // size + rent + fees: the rent comes back on close
