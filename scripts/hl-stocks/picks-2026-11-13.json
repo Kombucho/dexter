@@ -1,16 +1,128 @@
-{"date":"2026-11-13","grade_on":"2026-11-20","revised":"15:00 CET after playbook + x-catalysts-2026-11-13.md",
- "marks_1458cet":{"AAPL":356.35,"LLY":1433.8,"AMZN":269.8,"AMD":570.15,"AVGO":356.11,"GOOGL":302.87,"META":625.71,"MRNA":230.21,"MSTR":113.33,"TSLA":402.24},
- "trades":[
-  {"coin":"xyz:AAPL","side":"long","setup":"TAT 52w high LIVE + Minervini/Weinstein ARMED (ALIGNED)","x":"supports","entry":[350,354],"stop":334,"tp":[365,380,426],"risk_pct_account":1.0,"note":"limit, don't chase into the 360/365 call wall; stop under SMA50 338.5, not on it; AI rotation risk 17-19 Nov"},
-  {"coin":"xyz:LLY","side":"long","setup":"TAT 52w high LIVE + Minervini/Weinstein ARMED (ALIGNED)","x":"supports","entry":[1415,1440],"when":"Mon 16 Nov cash open 15:30 CET (no weekend entry on a $2M/day perp)","stop":1330,"tp":[1560,1700],"risk_pct_account":1.0,"note":"funding negative pays the long; skip if Monday opens below EMA9 ~1,401"}],
- "conditional":[
-  {"coin":"xyz:MSTR","side":"short","setup":"Luk weak-bounce short ARMED","x":"supports (MSCI deletion 30 Nov close)","trigger":"bounce into 126-134 then a daily close back under EMA9","stop":137,"cover_by":"Mon 30 Nov 21:30 CET","risk_pct_account":1.0}],
- "wait":[
-  {"coin":"xyz:AMD","why":"Minervini entry one day before NVDA (+-9.7%, CEO just resigned)","revisit":"Wed 18 Nov"},
-  {"coin":"xyz:AMZN","why":"morning limit 263-266 never filled; X neutral, 275 call wall over the 273.23 weekly trigger","revisit":"Fri 20 Nov weekly close"},
-  {"coin":"xyz:TSLA","why":"weekly trigger 414 above the 400/405 walls, merger headline undated","revisit":"Fri 20 Nov weekly close"}],
- "dropped":[
-  {"coin":"xyz:AVGO","why":"RSI(2) short averages -0.3% in the backtest, downgrade already priced (mark 356 vs 364), 2 sessions before NVDA"},
-  {"coin":"xyz:GOOGL","why":"X contradicts: ANT listing 19 Nov marks up the stake, price above entry"},
-  {"coin":"xyz:META","why":"short interest +166% in one report, stop inside the expected move"},
-  {"coin":"xyz:MRNA","why":"stop 0.7% away vs +-9.6% implied, guidance-driven drop"}]}
+{
+ "date": "2026-11-13",
+ "grade_on": "2026-11-20",
+ "revised": "15:00 CET after playbook + x-catalysts-2026-11-13.md",
+ "marks_1458cet": {
+  "AAPL": 356.35,
+  "LLY": 1433.8,
+  "AMZN": 269.8,
+  "AMD": 570.15,
+  "AVGO": 356.11,
+  "GOOGL": 302.87,
+  "META": 625.71,
+  "MRNA": 230.21,
+  "MSTR": 113.33,
+  "TSLA": 402.24
+ },
+ "trades": [
+  {
+   "coin": "xyz:AAPL",
+   "side": "long",
+   "setup": "TAT 52w high LIVE + Minervini/Weinstein ARMED (ALIGNED)",
+   "x": "supports",
+   "entry": [
+    350,
+    354
+   ],
+   "stop": 334,
+   "tp": [
+    365,
+    380,
+    426
+   ],
+   "risk_pct_account": 1.0,
+   "note": "limit, don't chase into the 360/365 call wall; stop under SMA50 338.5, not on it; AI rotation risk 17-19 Nov"
+  },
+  {
+   "coin": "xyz:LLY",
+   "side": "long",
+   "setup": "TAT 52w high LIVE + Minervini/Weinstein ARMED (ALIGNED)",
+   "x": "supports",
+   "entry": [
+    1415,
+    1440
+   ],
+   "when": "Mon 16 Nov cash open 15:30 CET (no weekend entry on a $2M/day perp)",
+   "stop": 1330,
+   "tp": [
+    1560,
+    1700
+   ],
+   "risk_pct_account": 1.0,
+   "note": "funding negative pays the long; skip if Monday opens below EMA9 ~1,401"
+  }
+ ],
+ "conditional": [
+  {
+   "coin": "xyz:MSTR",
+   "side": "short",
+   "setup": "Luk weak-bounce short ARMED",
+   "x": "supports (MSCI deletion 30 Nov close)",
+   "trigger": "bounce into 126-134 then a daily close back under EMA9",
+   "stop": 137,
+   "cover_by": "Mon 30 Nov 21:30 CET",
+   "risk_pct_account": 1.0
+  },
+  {
+   "coin": "xyz:ORCL",
+   "side": "short",
+   "setup": "downtrend retest of falling EMA21 (125.4), below SMA200, -49% off high",
+   "x": "not checked yet",
+   "entry": [
+    125,
+    128
+   ],
+   "stop": 133,
+   "tp": [
+    115,
+    108
+   ],
+   "risk_pct_account": 1.0,
+   "note": "funding +11%/yr paid to the short; AI-beta: cut or skip if NVDA 17 Nov rips"
+  }
+ ],
+ "wait": [
+  {
+   "coin": "xyz:AMD",
+   "why": "Minervini entry one day before NVDA (+-9.7%, CEO just resigned)",
+   "revisit": "Wed 18 Nov"
+  },
+  {
+   "coin": "xyz:AMZN",
+   "why": "morning limit 263-266 never filled; X neutral, 275 call wall over the 273.23 weekly trigger",
+   "revisit": "Fri 20 Nov weekly close"
+  },
+  {
+   "coin": "xyz:TSLA",
+   "why": "weekly trigger 414 above the 400/405 walls, merger headline undated",
+   "revisit": "Fri 20 Nov weekly close"
+  },
+  {
+   "coin": "xyz:MU / xyz:SNDK / xyz:SMH",
+   "why": "semis shorts before NVDA 17 Nov are a coin flip; if NVDA disappoints, short failed bounces into EMA21 (MU 829, SNDK 1,097, SMH 514); if it beats, they become long candidates",
+   "revisit": "Wed 18 Nov"
+  }
+ ],
+ "dropped": [
+  {
+   "coin": "xyz:AVGO",
+   "why": "RSI(2) short averages -0.3% in the backtest, downgrade already priced (mark 356 vs 364), 2 sessions before NVDA"
+  },
+  {
+   "coin": "xyz:GOOGL",
+   "why": "X contradicts: ANT listing 19 Nov marks up the stake, price above entry"
+  },
+  {
+   "coin": "xyz:META",
+   "why": "short interest +166% in one report, stop inside the expected move"
+  },
+  {
+   "coin": "xyz:MRNA",
+   "why": "stop 0.7% away vs +-9.6% implied, guidance-driven drop"
+  },
+  {
+   "coin": "xyz:SKHX / xyz:SMSN",
+   "why": "funding flipped to -168% / -152%/yr: a short pays ~0.45%/day"
+  }
+ ]
+}
