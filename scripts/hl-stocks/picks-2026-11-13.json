@@ -68,6 +68,24 @@
    "risk_pct_account": 0.5,
    "add": "+0.5% risk Wed 18 Nov if NVDA fails to lift it back over 130",
    "note": "stop above max pain 135 / EMA50 132, not inside the +-7.2% expected move; mark 124.30 15:49 CET, funding +10%/yr paid to short"
+  },
+  {
+   "coin": "xyz:GOOGL",
+   "side": "long",
+   "setup": "Pedro's call: catalyst dip-buy into the Anthropic IPO (prices 18 Nov, trades 19 Nov), not a playbook setup; daily trend still down (under SMA50 329 / SMA200 339)",
+   "x": "ANT listing marks up the ~13.7% stake; max pain 305 into 20 Nov OPEX",
+   "entry": [
+    291,
+    296
+   ],
+   "stop": 281,
+   "tp": [
+    304.5,
+    321
+   ],
+   "time_exit": "close by Thu 19 Nov 22:00 CET (sell-the-news)",
+   "risk_pct_account": 0.5,
+   "note": "mark 295.55 16:34 CET after -2.5% at the cash open; below EMA9 ~293 it's still fine, a daily close under 283 kills it"
   }
  ],
  "conditional": [
@@ -121,10 +139,6 @@
   {
    "coin": "xyz:AVGO",
    "why": "RSI(2) short averages -0.3% in the backtest, downgrade already priced (mark 356 vs 364), 2 sessions before NVDA"
-  },
-  {
-   "coin": "xyz:GOOGL",
-   "why": "X contradicts: ANT listing 19 Nov marks up the stake, price above entry"
   },
   {
    "coin": "xyz:META",
