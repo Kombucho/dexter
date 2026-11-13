@@ -1,0 +1,5 @@
+{ "watchlist": true, "note": "Re-read after Karma 9d319da liquidity fix, 29 Oct 2026", "coins": [
+  { "coin": "CPU", "ca": "5JbRYEz844bwnKbGx4dRHhrJ6zjrJ194CKdDXtzwgaXo" },
+  { "coin": "HYPE-MttS", "ca": "MttS6Hi6CrxN2xk8QGqUCKsEh3UsZjX9LpVm9s3pump" },
+  { "coin": "HYPE-8FDW", "ca": "8FDW22Dov1Q2hrmb64uPKqyuFKfpGJRQvm9JGsuLpump" },
+  { "coin": "Chameleon", "ca": "Exv4ix6ZjWXexSkf4ZUvUbMcXCoGMksTp1NDG74wpump" } ] }

@@ -54,6 +54,15 @@ export function sigPage(rpc: SolanaRpc, wallet: string, cache: KV): Promise<SigP
   }) as Promise<SigPage>;
 }
 
+/**
+ * A crank, not a person: a full signature page inside an hour (pump.fun's fee-to-holders payer HckQ93… signs 1,000
+ * in under two minutes). Its transactions land in every holder's history, so it is never anyone's funder.
+ */
+export async function isCrank(rpc: SolanaRpc, wallet: string, cache: KV): Promise<boolean> {
+  const p = await sigPage(rpc, wallet, cache).catch(() => null);
+  return !!p && p.count >= 1000 && p.newest_t !== null && p.oldest_t !== null && p.newest_t - p.oldest_t < 3600;
+}
+
 /** The oldest signature one page further back than `before`. For walking a busy wallet toward its birth. */
 export function olderPage(rpc: SolanaRpc, wallet: string, before: string, cache: KV): Promise<{ count: number; oldest_sig: string | null } | null> {
   return once(cache, `sigolder:${wallet}:${before}`, undefined, async () => {

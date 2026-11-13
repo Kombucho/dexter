@@ -17,7 +17,9 @@ export class HttpError extends Error {
  * throws on the first response instead of burning ~60s of backoff per call (Helius sends "max usage reached").
  */
 export class QuotaError extends HttpError {}
-const QUOTA_BODY = /max usage|quota|credits? (exhausted|exceeded)|monthly limit|upgrade your plan/i;
+// QuickNode free, 26 Oct 2026: HTTP 429 with -32003 "daily request limit reached" for the rest of the day.
+// Alchemy, 28 Oct 2026: HTTP 429 "Monthly capacity limit exceeded".
+const QUOTA_BODY = /max usage|quota|credits? (exhausted|exceeded)|monthly (capacity )?limit|daily (request )?limit|upgrade your plan/i;
 
 const redact = (url: string) => url.replace(/api-key=[^&]+/, "api-key=***");
 

@@ -18,6 +18,8 @@ export interface PumpIdentity {
   banned: boolean;
   is_pump_user: boolean;
   checked_at: number;
+  /** "pump": read from pump.fun's Developer API (kept with the report since 3 Nov 2026). */
+  source?: "pump" | "gmgn";
 }
 
 /** An X handle the profile's bio points at ("x.com/Name", "twitter.com/Name"), or null. */
@@ -38,7 +40,7 @@ async function gmgnIdentity(wallet: string, prior: PumpIdentity | null): Promise
   const x = c?.twitter_bind && c.twitter_username ? c.twitter_username : null;
   if (!x) return prior;
   const base: PumpIdentity = prior ?? { username: null, x_username: null, followers: null, bio: null, avatar_url: null, banned: false, is_pump_user: false, checked_at: 0 };
-  return { ...base, x_username: base.x_username ?? x, followers: base.followers ?? c?.twitter_fans_num ?? null, avatar_url: base.avatar_url ?? c?.avatar ?? null, checked_at: Math.floor(Date.now() / 1000) };
+  return { ...base, source: base.source === "pump" ? "pump" : "gmgn", x_username: base.x_username ?? x, followers: base.followers ?? c?.twitter_fans_num ?? null, avatar_url: base.avatar_url ?? c?.avatar ?? null, checked_at: Math.floor(Date.now() / 1000) };
 }
 
 export async function fetchPumpProfile(wallet: string, prior: PumpIdentity | null = null): Promise<PumpIdentity | null> {
@@ -54,8 +56,10 @@ export async function fetchPumpProfile(wallet: string, prior: PumpIdentity | nul
     bio: ((j.bio as string) ?? "").trim() || null,
     x_in_bio: xFromBio(j.bio as string),
     avatar_url: (j.profile_image as string) ?? null,
-    banned: !!j.is_banned,
+    // pump.fun's API terms (8.6) forbid showing that pump.fun restricted an account: the ban flag is no longer shown.
+    banned: false,
     is_pump_user: !!j.is_pump_user,
     checked_at: Math.floor(Date.now() / 1000),
+    source: "pump",
   };
 }

@@ -31,21 +31,27 @@ const CHECK_EVERY_MS = 10 * 60_000;
 
 let proOff = false;
 let checkedAt = 0;
-
-// Dexter's copy (28 Oct): with GECKO_OVERAGE_OK=1 a refusal pauses the paid API for a minute instead of the whole run;
-// one transient 401 mid-sweep sent every later trade tape to the keyless API and its 429s
-let proOffUntil = 0;
-const refuse = () => { if (process.env.GECKO_OVERAGE_OK === "1") proOffUntil = Date.now() + 60_000; else proOff = true; };
+// CoinGecko sends sporadic 401s on endpoints that answer 200 a moment later (28 Oct 2026: 21 in one run),
+// so a refusal pauses the paid API for a minute rather than for the rest of the process.
+const REFUSED_PAUSE_MS = 60_000;
+let pausedUntil = 0;
 
 async function proUsable(): Promise<boolean> {
-  if (proOff || Date.now() < proOffUntil || !apiKey() || !paidRequest()) return false;
+  if (proOff || Date.now() < pausedUntil || !apiKey() || !paidRequest()) return false;
   if (Date.now() - checkedAt > CHECK_EVERY_MS) {
     checkedAt = Date.now();
     try {
       const k = (await fetch(`${PRO}/key`, { headers: { "x-cg-pro-api-key": apiKey()! }, signal: AbortSignal.timeout(5000) }).then((r) => r.json())) as {
         monthly_call_credit?: number;
         current_remaining_monthly_calls?: number;
+        status?: { error_code?: number; error_message?: string };
       };
+      // The month's credits gone (error 10006, overage off): keyless until the next check.
+      if (k.status?.error_code) {
+        console.warn(`[geckoterminal] CoinGecko key unusable (${k.status.error_code}): keyless API for ${CHECK_EVERY_MS / 60_000} min`);
+        pausedUntil = Date.now() + CHECK_EVERY_MS;
+        return false;
+      }
       // Dexter's copy only (28 Oct): GECKO_OVERAGE_OK=1 keeps the paid API past the floor, Pedro turned the overage on for
       // full-data sweeps; Karma production keeps the floor
       if (process.env.GECKO_OVERAGE_OK !== "1" && k.monthly_call_credit && (k.current_remaining_monthly_calls ?? 0) < k.monthly_call_credit * CREDIT_FLOOR) {
@@ -59,7 +65,11 @@ async function proUsable(): Promise<boolean> {
   return !proOff;
 }
 
-const proRefused = (e: unknown) => e instanceof QuotaError || (e instanceof HttpError && (e.status === 401 || e.status === 403));
+/** The paid API turned the call away for the key's sake (bad key, plan, a spent month: 10006 comes as 429), not the
+ *  call's: the keyless API takes it. A spent month was a hard error until 30 Oct 2026, so every paid read failed in ~2 s
+ *  and calls the keyless tier prices came out "no price data". */
+const REFUSED = new Set([401, 402, 403, 429]);
+const proRefused = (e: unknown) => e instanceof QuotaError || (e instanceof HttpError && REFUSED.has(e.status));
 
 /** JSON from a GeckoTerminal path (e.g. "/networks/solana/pools/<pool>/ohlcv/minute?…"), keyed when possible. */
 export async function gtJson<T>(path: string, opts: { retries?: number; timeoutMs?: number } = {}): Promise<T> {
@@ -68,8 +78,8 @@ export async function gtJson<T>(path: string, opts: { retries?: number; timeoutM
       return await fetchJson<T>(`${PRO}/onchain${path}`, { headers: { "x-cg-pro-api-key": apiKey()! } }, { limiter: proLimiter, ...opts });
     } catch (e) {
       if (!proRefused(e)) throw e;
-      console.warn(`[geckoterminal] CoinGecko key refused (${(e as Error).message.slice(0, 400)}): back on the keyless API`);
-      refuse();
+      console.warn(`[geckoterminal] CoinGecko key refused (${(e as Error).message.slice(0, 400)}): keyless API for ${REFUSED_PAUSE_MS / 1000}s`);
+      pausedUntil = Date.now() + REFUSED_PAUSE_MS;
     }
   }
   return fetchJson<T>(`${FREE}${path}`, {}, { limiter: freeLimiter, ...opts });
@@ -81,14 +91,14 @@ export async function gtFetch(path: string, init: { timeoutMs?: number } = {}): 
   if (await proUsable()) {
     await proLimiter.take();
     const res = await fetch(`${PRO}/onchain${path}`, { headers: { accept: "application/json", "x-cg-pro-api-key": apiKey()! }, signal: signal() });
-    if (res.status !== 401 && res.status !== 403) return res;
-    refuse();
+    if (!REFUSED.has(res.status)) return res;
+    pausedUntil = Date.now() + REFUSED_PAUSE_MS;
   }
   return fetch(`${FREE}${path}`, { headers: { accept: "application/json" }, signal: signal() });
 }
 
 /** True when calls are going to the paid API (for logs and pacing decisions). */
-export const gtKeyed = () => !proOff && !!apiKey();
+export const gtKeyed = () => !proOff && Date.now() >= pausedUntil && !!apiKey();
 
 const BASE = "/networks/solana";
 const PAGE = 1000;

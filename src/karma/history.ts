@@ -247,14 +247,3 @@ export async function walletHistory(wallet: string, limit = 400): Promise<Wallet
   }
 }
 
-/** Delete history older than `days` (cascades to sightings). Run by the daily warm cron. */
-export async function trimWalletHistory(days = 90): Promise<number> {
-  const c = db();
-  if (!c) return 0;
-  try {
-    const { data } = await c.rpc("trim_wallet_history", { p_days: days });
-    return typeof data === "number" ? data : 0;
-  } catch {
-    return 0;
-  }
-}

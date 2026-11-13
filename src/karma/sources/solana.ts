@@ -52,6 +52,7 @@ const FALLBACKS: { url: string; label: string; rps: number; archival: boolean }[
 
 /** A provider whose quota is spent sits out this long, process-wide, instead of failing every call slowly. */
 const DEAD_FOR_MS = 10 * 60_000;
+const DAILY_DEAD_FOR_MS = 60 * 60_000;
 const UNREACHABLE_FOR_MS = 2 * 60_000;
 const deadUntil = new Map<string, number>();
 /** Failures in a row per endpoint. A secondary that fails FLAKY_AFTER calls running sits out FLAKY_FOR_MS: on
@@ -246,9 +247,11 @@ export class SolanaRpc {
   }
 
   private markIfSpent(e: unknown) {
-    if (e instanceof QuotaError || (e instanceof Error && /max usage|quota/i.test(e.message))) {
-      if (!this.isDead()) console.warn(`[rpc] ${this.label} out of quota, skipping it for ${DEAD_FOR_MS / 60_000} min`);
-      deadUntil.set(this.url, Date.now() + DEAD_FOR_MS);
+    if (e instanceof QuotaError || (e instanceof Error && /max usage|quota|daily (request )?limit/i.test(e.message))) {
+      // A daily cap doesn't lift in minutes: retest once an hour rather than every 10 minutes.
+      const ms = e instanceof Error && /daily/i.test(e.message) ? DAILY_DEAD_FOR_MS : DEAD_FOR_MS;
+      if (!this.isDead()) console.warn(`[rpc] ${this.label} out of quota, skipping it for ${ms / 60_000} min`);
+      deadUntil.set(this.url, Date.now() + ms);
     }
   }
 
@@ -289,6 +292,8 @@ export class SolanaRpc {
         { limiter: this.limiterFor(method), retries: this.maxRetries, timeoutMs: this.maxRetries < 6 ? 8_000 : undefined },
       );
       if (!res.error) return res.result as T;
+      // -32003 alone also means a bad signature on sendTransaction: match the message, not the code.
+      if (/daily (request )?limit/i.test(res.error.message)) throw new QuotaError(429, res.error.message, method);
       const retryable = res.error.code === -32429 || /rate|too many/i.test(res.error.message);
       if (!retryable || attempt >= this.maxRetries) throw new Error(`${method}: ${res.error.message}`);
       const wait = Math.min(30_000, 1000 * 2 ** attempt);

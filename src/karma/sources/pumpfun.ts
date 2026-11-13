@@ -601,8 +601,19 @@ export async function pumpFunBoard(
  * pool, and the curve pool's creation is the launch; up to 30 curves a call. The creator from the curve account.
  * Neither ever changes, so each is kept for good (`launcht:`, durable). A coin GeckoTerminal doesn't know is left out.
  */
-export async function pumpLaunchTimes(mints: string[], cache: KV): Promise<Map<string, { created: number; creator: string | null }>> {
+export async function pumpLaunchTimes(mints: string[], cache: KV, opts: { budgetMs?: number } = {}): Promise<Map<string, { created: number; creator: string | null }>> {
   const out = new Map<string, { created: number; creator: string | null }>();
+  // With a budget, hand back whatever was found when it runs out; the lookup carries on filling the cache.
+  if (opts.budgetMs != null) {
+    const work = launchTimesInto(out, mints, cache).catch(() => {});
+    await Promise.race([work, new Promise((r) => setTimeout(r, opts.budgetMs))]);
+    return new Map(out);
+  }
+  await launchTimesInto(out, mints, cache);
+  return out;
+}
+
+async function launchTimesInto(out: Map<string, { created: number; creator: string | null }>, mints: string[], cache: KV): Promise<void> {
   const todo: string[] = [];
   for (const m of mints) {
     const hit = await cache.get<{ created: number; creator: string | null }>(`launcht:${m}`);
@@ -625,5 +636,4 @@ export async function pumpLaunchTimes(mints: string[], cache: KV): Promise<Map<s
       if (chain) await cache.set(`launcht:${mint}`, v);
     }));
   }
-  return out;
 }

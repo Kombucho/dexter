@@ -7,6 +7,7 @@ import { xFromBio } from "./sources/pump-profile";
 import { getSightings, type Sighting } from "./wallet-memory";
 import { dominantPlatform, platformLabel, type PlatformTally } from "./platform-memory";
 import { nearestPerRung } from "./coin-ladder";
+import { labelTags, labelsFor, type WalletLabels } from "./wallet-labels";
 
 /**
  * Who holds it now, and what's their record. The launch lenses describe minute one; by day two the risk is the
@@ -69,6 +70,8 @@ interface Facts {
   seen?: { sightings?: Sighting[] };
   style?: StyleFact;
   plat?: PlatformTally;
+  /** What coins' holder lists labelled the wallet (gtag:, wallet-labels.ts). */
+  labels?: WalletLabels;
 }
 
 async function factsFor(wallets: string[]): Promise<Map<string, Facts>> {
@@ -76,6 +79,7 @@ async function factsFor(wallets: string[]): Promise<Map<string, Facts>> {
   const c = db();
   if (!c || !wallets.length) return out;
   const keys = wallets.flatMap((w) => [`callrep:${w}`, `devrep:${w}`, `style:${w}`, `plat:${w}`]);
+  const labels = labelsFor(wallets);
   try {
     for (let i = 0; i < keys.length; i += 150) {
       const { data } = await c.from("wallet_facts").select("key, v").in("key", keys.slice(i, i + 150));
@@ -88,6 +92,7 @@ async function factsFor(wallets: string[]): Promise<Map<string, Facts>> {
     }
   } catch {}
   for (const [wallet, sightings] of await getSightings(wallets)) out.set(wallet, { ...out.get(wallet), seen: { sightings } });
+  for (const [wallet, l] of await labels) out.set(wallet, { ...out.get(wallet), labels: l });
   return out;
 }
 
@@ -112,6 +117,13 @@ function judge(h: CoinHolder, f: Facts | undefined): HolderRecord {
   // Trading style: a dumper or a sniper is a bad record; the rest describe how they trade.
   const st = f?.style ? STYLE_TAG[f.style.klass] : undefined;
   if (st) (st.bad ? bad : neutral).push(st.tag);
+  // Labels from coins' holder lists: a bundler or insider counts against the wallet, the rest describe it.
+  const lt = labelTags(f?.labels);
+  // "sniper on 2 coins" says nothing the trading style's "sniper" hasn't.
+  const said = new Set([...bad, ...neutral]);
+  const fresh = (t: string) => !said.has(t.split(" on ")[0]);
+  bad.push(...lt.bad.filter(fresh));
+  neutral.push(...lt.other.filter(fresh));
   const sybil = sybilFor(h.wallet);
   if (sybil) bad.push(`sybil ${sybil.role}`);
   const tags = [...bad, ...neutral, ...good];

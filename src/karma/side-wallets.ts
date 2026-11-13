@@ -4,6 +4,7 @@ import type { SolanaRpc } from "./sources/solana";
 import { walletFunder } from "./engine/coin";
 import { pumpFrontFetch } from "./sources/pump-http";
 import { txBalances } from "./sources/wallet-history";
+import { extractWalletDelta, type RpcTransaction, type SignatureInfo } from "./sources/solana";
 
 /**
  * Side wallets: the lazy larper's other hands. A caller posts a call; the people who believe it buy; someone sells
@@ -98,14 +99,124 @@ export interface FrontRun {
   lag_vs_caller: number | null;
 }
 
-/** Both sides of a call, read separately (see the header). Null when either side can't be read. */
+/** Both sides of a call, read separately (see the header). Null when either side can't be read. pump.fun's feed
+ *  refusing (Cloudflare since 22 Oct 2026) falls back to the chain (chainAroundCall). */
 export async function tradesAroundCall(mint: string, callAt: number, anchor: { slot: number; at: number }, cache?: KV): Promise<CoinTrade[] | null> {
   const before = await tradesBetween(mint, callAt - PRE_S, callAt, anchor, cache);
-  if (!before) return null;
+  if (!before) return chainAroundCall(mint, callAt, cache);
   // Nobody held before the call: nothing to front-run, skip the after side.
   if (!before.some((t) => t.buy)) return before;
   const after = await tradesBetween(mint, callAt + 1, callAt + POST_S, anchor, cache);
   return after ? [...after, ...before] : null;
+}
+
+// ── the same read from the chain ──────────────────────────────────────────────
+
+/** The transactions read before the call, newest first: about what the feed's 10 pages gave on a busy coin. */
+const CHAIN_PRE_TXS = 600;
+/** Buyers before the call whose own token account is then read for sales after it, biggest first. */
+const CHAIN_BUYERS = 60;
+const CHAIN_MIN_BUY_SOL = 0.1;
+const MIN_LEG_SOL = 0.005;
+
+let chainRpcP: Promise<SolanaRpc> | null = null;
+const chainRpc = () => (chainRpcP ??= import("./registry").then((m) => m.serverRpc));
+const getTx = (r: SolanaRpc, sig: string) =>
+  r.call<RpcTransaction | null>("getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "finalized" }]).catch(() => null);
+
+/** A signature from the block nearest time `t`: getSignaturesForAddress pages back from any signature, so this is
+ *  the cursor that aims a coin's history at a moment. Slots don't tick at a fixed rate, so the slot is found by
+ *  secant steps on getBlockTime. */
+export async function signatureAt(r: SolanaRpc, t: number): Promise<string | null> {
+  let hi: [number, number] = [await r.call<number>("getSlot", [{ commitment: "finalized" }]), Math.floor(Date.now() / 1000)];
+  let slot = Math.round(hi[0] - (hi[1] - t) / 0.4);
+  for (let k = 0; k < 10; k++) {
+    const bt = await r.call<number | null>("getBlockTime", [slot]).catch(() => null);
+    if (bt == null) { slot++; continue; }
+    if (Math.abs(bt - t) <= 3) break;
+    const rate = (hi[1] - bt) / (hi[0] - slot) || 0.4;
+    hi = [slot, bt];
+    slot -= Math.round((bt - t) / rate);
+  }
+  for (let k = 0; k < 5; k++, slot++) {
+    const b = await r.call<{ signatures?: string[] } | null>("getBlock", [slot, { transactionDetails: "signatures", rewards: false, maxSupportedTransactionVersion: 1, commitment: "finalized" }]).catch(() => null);
+    if (b?.signatures?.length) return b.signatures.at(-1)!;
+  }
+  return null;
+}
+
+/** The buyer of `mint` in a transaction, its SOL and its token account: the owner whose balance of the coin rose,
+ *  paying SOL itself (signer) or through a relayer that paid the fee and holds none of the coin. Pools never sign. */
+function buyIn(tx: RpcTransaction, mint: string): { wallet: string; sol: number; ata: string } | null {
+  const meta = tx.meta;
+  if (!meta || meta.err) return null;
+  const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === "string" ? k : k.pubkey));
+  if (meta.loadedAddresses && keys.length < meta.preBalances.length) keys.push(...meta.loadedAddresses.writable, ...meta.loadedAddresses.readonly);
+  const signers = new Set(keys.slice(0, tx.transaction.message.header?.numRequiredSignatures ?? 1));
+  const pre = new Map((meta.preTokenBalances ?? []).filter((b) => b.mint === mint).map((b) => [b.accountIndex, Number(b.uiTokenAmount.amount)]));
+  for (const b of meta.postTokenBalances ?? []) {
+    if (b.mint !== mint || !b.owner || Number(b.uiTokenAmount.amount) <= (pre.get(b.accountIndex) ?? 0)) continue;
+    const d = extractWalletDelta(tx, b.owner);
+    let sol = d ? -d.solDelta : 0;
+    if (!signers.has(b.owner)) {
+      const p = extractWalletDelta(tx, keys[0]);
+      if (!p || p.tokenDeltas[mint] || -p.solDelta < MIN_LEG_SOL) continue;
+      sol = Math.max(sol, -p.solDelta);
+    }
+    if (sol >= MIN_LEG_SOL) return { wallet: b.owner, sol, ata: keys[b.accountIndex] };
+  }
+  return null;
+}
+
+/**
+ * tradesAroundCall from the chain. Before the call: the coin's last CHAIN_PRE_TXS transactions (paged back from a
+ * signature at the call), every buy in them. After it, only what a front-run needs: each sizeable buyer's own token
+ * account (it outlives a close, unlike a balance lookup) read for sales in the POST_S after the call. A busy coin's
+ * whole window is tens of thousands of transactions (measured 26 Oct: 5,000 in 3 minutes on one called coin), so
+ * this reads the buyers closest to the call, as the feed's page cap did. Cached for good once the window is past.
+ */
+export async function chainAroundCall(mint: string, callAt: number, cache?: KV): Promise<CoinTrade[] | null> {
+  const key = `chainaround:${mint}:${callAt}`;
+  const hit = cache ? await cache.get<CoinTrade[]>(key) : undefined;
+  if (hit) return hit;
+  const r = await chainRpc();
+  const at = await signatureAt(r, callAt).catch(() => null);
+  if (!at) return null;
+  const sigs: SignatureInfo[] = [];
+  for (let before = at, p = 0; p < 3 && sigs.length < CHAIN_PRE_TXS; p++) {
+    const page = await r.call<SignatureInfo[]>("getSignaturesForAddress", [mint, { before, limit: 1000 }]).catch(() => null);
+    if (!page) return null;
+    sigs.push(...page.filter((s) => !s.err && (s.blockTime ?? 0) >= callAt - PRE_S && (s.blockTime ?? 0) <= callAt));
+    if (page.length < 1000 || (page.at(-1)!.blockTime ?? 0) < callAt - PRE_S) break;
+    before = page.at(-1)!.signature;
+  }
+  const buys: Array<CoinTrade & { ata: string }> = [];
+  const pre = sigs.slice(0, CHAIN_PRE_TXS);
+  for (let i = 0; i < pre.length; i += 50) {
+    const txs = await Promise.all(pre.slice(i, i + 50).map((s) => getTx(r, s.signature)));
+    for (const tx of txs) {
+      const b = tx && buyIn(tx, mint);
+      if (b) buys.push({ wallet: b.wallet, buy: true, at: tx.blockTime ?? 0, sol: b.sol, sig: tx.transaction.signatures[0], ata: b.ata });
+    }
+  }
+  const byWallet = new Map<string, { sol: number; ata: string }>();
+  for (const b of buys) byWallet.set(b.wallet, { sol: (byWallet.get(b.wallet)?.sol ?? 0) + b.sol, ata: b.ata });
+  const buyers = [...byWallet].filter(([, v]) => v.sol >= CHAIN_MIN_BUY_SOL).sort((a, b) => b[1].sol - a[1].sol).slice(0, CHAIN_BUYERS);
+  const sells: CoinTrade[] = [];
+  for (let i = 0; i < buyers.length; i += 10) {
+    await Promise.all(buyers.slice(i, i + 10).map(async ([wallet, { ata }]) => {
+      const list = await r.call<SignatureInfo[]>("getSignaturesForAddress", [ata, { limit: 50 }]).catch(() => []);
+      const after = list.filter((s) => !s.err && (s.blockTime ?? 0) > callAt && (s.blockTime ?? 0) <= callAt + POST_S);
+      for (const tx of await Promise.all(after.map((s) => getTx(r, s.signature)))) {
+        const d = tx && extractWalletDelta(tx, wallet);
+        const q = d?.tokenDeltas[mint] ?? 0;
+        if (d && q < 0 && d.solDelta >= MIN_LEG_SOL) sells.push({ wallet, buy: false, at: d.timestamp, sol: d.solDelta, sig: d.signature, tokens: -q });
+      }
+    }));
+  }
+  const out = [...sells, ...buys.map((b): CoinTrade => ({ wallet: b.wallet, buy: true, at: b.at, sol: b.sol, sig: b.sig }))].sort((a, b) => b.at - a.at);
+  if (cache && callAt + POST_S < Math.floor(Date.now() / 1000)) await cache.set(key, out);
+  return out;
 }
 
 /** The front-runs on one call: bought in [call − PRE_S, call), sold in (call, call + POST_S]. */

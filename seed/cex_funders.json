@@ -35,6 +35,11 @@
       "address": "iGdFcQoyR2MwbXMHQskhmNsqddZ6rinsipHc4TNSdwu",
       "label": "Bybit Wallet 10",
       "source": "solscan label 2026-09-25; only 132 SOL, which is why balance can't be the gate"
+    },
+    {
+      "address": "HckQ93Xqjjo8mwt5pNPWvyCTZXQZ858rvzmm7ZRrZg9t",
+      "label": "pump.fun fee-to-holders crank",
+      "source": "on-chain 2026-10-27: system account, 1,000 txs in 105 s, every sampled tx is pump.fun DistributeFeeToHolders; holders' oldest tx is its payout (0 SOL to them)"
     }
   ]
 }

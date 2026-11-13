@@ -54,6 +54,40 @@ async function add(wallet: string, n: number): Promise<number> {
   return next.credits;
 }
 
+/**
+ * Promo codes: free credits for the first `wallets` signed-in wallets that enter the code, once per wallet. The cap is
+ * held by numbered slot rows (`promoslot:<CODE>:<n>`, n < wallets): inserting one is atomic, so two claims racing for
+ * the last slot can't both win. `promo:<CODE>:<wallet>` marks a wallet that claimed. Sign-in proves the wallet.
+ */
+export const PROMOS: Record<string, { credits: number; wallets: number }> = {
+  KARMA50: { credits: 50, wallets: 200 },
+};
+
+export async function claimPromo(wallet: string, input: string): Promise<{ credits: number; added: number; left: number }> {
+  const code = input.trim().toUpperCase();
+  const promo = PROMOS[code];
+  if (!promo) throw new PromoError("that code doesn't exist");
+  const c = db();
+  if (!c) throw new Error("credits: no store configured");
+  if (await get(`promo:${code}:${wallet}`)) throw new PromoError("this wallet already claimed that code");
+  const { count } = await c.from("wallet_facts").select("key", { count: "exact", head: true }).like("key", `promoslot:${code}:%`);
+  let slot = -1;
+  for (let n = count ?? 0; n < promo.wallets; n++) {
+    if (await lock(`promoslot:${code}:${n}`, { wallet, at: Date.now() })) { slot = n; break; }
+  }
+  if (slot < 0) throw new PromoError(`all ${promo.wallets} spots for that code are taken`);
+  if (!(await lock(`promo:${code}:${wallet}`, { slot, credits: promo.credits, at: Date.now() }))) {
+    await c.from("wallet_facts").delete().eq("key", `promoslot:${code}:${slot}`);
+    throw new PromoError("this wallet already claimed that code");
+  }
+  const b = (await get<Balance & { gifted?: number }>(`credits:${wallet}`)) ?? { wallet, credits: 0, bought: 0, spent: 0 };
+  await put(`credits:${wallet}`, { ...b, credits: b.credits + promo.credits, gifted: (b.gifted ?? 0) + promo.credits });
+  return { credits: b.credits + promo.credits, added: promo.credits, left: promo.wallets - slot - 1 };
+}
+
+/** A refusal the person should read (bad code, already claimed, none left), not a server failure. */
+export class PromoError extends Error {}
+
 /** One fresh scan paid. Best effort: a failed write lets the scan through rather than failing it. */
 export async function spendCredit(wallet: string): Promise<void> {
   await add(wallet, -1).catch(() => undefined);
@@ -130,7 +164,7 @@ async function rows<T>(keys: string[]): Promise<Map<string, T>> {
 
 /** The sender and size of one transfer into the treasury, read off the chain once and kept (`xfer:<sig>`). */
 async function readTransfer(sig: string): Promise<Transfer | null> {
-  const tx = await serverRpc.call<ParsedTx | null>("getTransaction", [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]).catch(() => null);
+  const tx = await serverRpc.call<ParsedTx | null>("getTransaction", [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "confirmed" }]).catch(() => null);
   if (!tx?.meta) return null; // not visible yet: try on the next claim
   const sums = (xs: TokenBal[] | undefined) => {
     const m = new Map<string, number>();

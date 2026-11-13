@@ -3,7 +3,7 @@ import type { KV } from "./cache";
 import { getLeaderboard, identityFor, type BoardRow } from "./data";
 import { getStoredBoardReportsFor } from "./caller-store";
 import { rowFromReport } from "./board";
-import { PUMP_HEADERS } from "./sources/pumpfun";
+import { pumpFrontFetch } from "./sources/pump-http";
 import { db } from "./db";
 
 /**
@@ -50,7 +50,7 @@ export interface CoinCaller {
   calls: number;
 }
 
-interface PumpCoinCallout {
+export interface PumpCoinCallout {
   userId: string;
   createdAt: number;
   marketCap?: number | null;
@@ -60,15 +60,12 @@ interface PumpCoinCallout {
 }
 
 const PAGE = 100;
-const MAX_PAGES = 3;
+const MAX_PAGES = 1; // the API serves a coin's top 100 and has no paging
 
 async function fetchCoinCallouts(mint: string): Promise<PumpCoinCallout[] | null> {
   const all: PumpCoinCallout[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await fetch(`https://frontend-api-v3.pump.fun/callout/coin/${mint}?limit=${PAGE}&offset=${page * PAGE}`, {
-      headers: PUMP_HEADERS,
-      signal: AbortSignal.timeout(8000),
-    }).catch(() => null);
+    const res = await pumpFrontFetch(`https://frontend-api-v3.pump.fun/callout/coin/${mint}?limit=${PAGE}&offset=${page * PAGE}`, 8000).catch(() => null);
     if (!res?.ok) return page === 0 ? null : all;
     const batch = ((await res.json().catch(() => ({}))) as { callouts?: PumpCoinCallout[] }).callouts ?? [];
     all.push(...batch);
@@ -83,7 +80,7 @@ const MAX_REMEMBERED = 5000;
  * Merge this look's callouts into the coin's remembered ones (wallet_facts `coincalls:<mint>`), newest numbers winning
  * for a callout seen before. Returns the union. Best effort: a store failure returns just this look.
  */
-async function rememberCallouts(mint: string, fresh: PumpCoinCallout[]): Promise<PumpCoinCallout[]> {
+export async function rememberCallouts(mint: string, fresh: PumpCoinCallout[]): Promise<PumpCoinCallout[]> {
   const c = db();
   if (!c) return fresh;
   try {
@@ -99,6 +96,7 @@ async function rememberCallouts(mint: string, fresh: PumpCoinCallout[]): Promise
       byId.set(id(x), { userId: x.userId, createdAt: x.createdAt, marketCap: x.marketCap ?? null, multiple: x.multiple ?? null, maxMultiplier: x.maxMultiplier ?? null, thesis: x.thesis ?? null });
     }
     const all = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_REMEMBERED);
+    // Callouts read through pump.fun's Developer API are kept too (since 3 Nov 2026), so the list only grows.
     if (added || !data) await c.from("wallet_facts").upsert({ key, v: { callouts: all }, exp: null, updated_at: new Date().toISOString() }, { onConflict: "key" });
     return all;
   } catch {

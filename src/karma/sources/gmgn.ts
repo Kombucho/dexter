@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { KV } from "../cache";
 import { db } from "../db";
+import { rememberLabels } from "../wallet-labels";
 
 /**
  * GMGN's OpenAPI (openapi.gmgn.ai, key from gmgn.ai/ai): tagged holders, wallet ages, named first funders, P&L per
@@ -18,7 +19,10 @@ import { db } from "../db";
 const HOST = "https://openapi.gmgn.ai";
 const KEY = () => process.env.GMGN_API_KEY ?? "";
 // 20 Oct 2026: 2 calls 0.6 s apart drew RATE_LIMIT_EXCEEDED; calls 3 s apart never did.
-const LIVE_GAP_MS = 2500;
+// A bulk job can slow itself down (GMGN_GAP_MS) and trip its own breaker (GMGN_BREAKER_KEY) instead of production's:
+// the breaker row is shared through the database, and a batch's 429 shouldn't switch GMGN off for live pages.
+const LIVE_GAP_MS = Number(process.env.GMGN_GAP_MS ?? 2500);
+const BREAKER_KEY = process.env.GMGN_BREAKER_KEY ?? "gmgn:breaker";
 const BREAKER_MS = 10 * 60_000;
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -30,7 +34,7 @@ async function breakerOpen(): Promise<boolean> {
   if (Date.now() < breakerUntil) return true;
   const c = db();
   if (!c) return false;
-  const { data } = await c.from("wallet_facts").select("v").eq("key", "gmgn:breaker").maybeSingle();
+  const { data } = await c.from("wallet_facts").select("v").eq("key", BREAKER_KEY).maybeSingle();
   const until = Number((data?.v as { until?: number } | undefined)?.until ?? 0);
   if (until > Date.now()) breakerUntil = until;
   return until > Date.now();
@@ -38,12 +42,13 @@ async function breakerOpen(): Promise<boolean> {
 
 async function tripBreaker(resetAt: number | null, why: string) {
   breakerUntil = Math.max(Date.now() + BREAKER_MS, resetAt ? resetAt * 1000 + 60_000 : 0);
-  await db()?.from("wallet_facts").upsert({ key: "gmgn:breaker", v: { until: breakerUntil, why }, exp: null, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  await db()?.from("wallet_facts").upsert({ key: BREAKER_KEY, v: { until: breakerUntil, why }, exp: null, updated_at: new Date().toISOString() }, { onConflict: "key" });
 }
 
 /** A person is scanning: background GMGN jobs check this and stand back for a minute. Written at most every 30 s. */
 async function markLive() {
-  if (Date.now() - liveMarkedAt < 30_000) return;
+  // A bulk job is background work itself: it must not make the other background jobs stand back.
+  if (process.env.KARMA_BATCH === "1" || Date.now() - liveMarkedAt < 30_000) return;
   liveMarkedAt = Date.now();
   await db()?.from("wallet_facts").upsert({ key: "gmgn:live", v: { at: Date.now() }, exp: null, updated_at: new Date().toISOString() }, { onConflict: "key" });
 }
@@ -321,6 +326,8 @@ export async function gmgnCoinRead(mint: string, cache: KV, top: GmgnHolderRow[]
     origins: originsOf([...holders, ...smart]),
   };
   await cache.set(key, read, 300);
+  // Every label read is kept per wallet and coin, so the next coin they turn up in can say so (wallet-labels.ts).
+  await rememberLabels(mint, [...holders, ...smart]).catch(() => undefined);
   return read;
 }
 
@@ -370,7 +377,10 @@ export type GmgnResolution = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
  */
 export async function gmgnKline(mint: string, from: number, to: number, resolution: GmgnResolution, cache: KV): Promise<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>> {
   // The window's end is part of the key (to the minute): a second page ends where the first began.
-  const key = `gmgn_kline:${mint}:${resolution}:${from}:${Math.floor(to / 60)}`;
+  // A window that closed over an hour ago never changes: kept for good (gkline:, durable), so a re-grade or a later
+  // look at the same call costs no call at all.
+  const settled = to < Date.now() / 1000 - 3600;
+  const key = `${settled ? "gkline" : "gmgn_kline"}:${mint}:${resolution}:${from}:${Math.floor(to / 60)}`;
   const hit = await cache.get<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>>(key);
   if (hit) return hit;
   // Dexter's copy only: Karma's own key isn't in Dexter's env (and its refusals would trip production's gmgn:breaker),
@@ -384,6 +394,6 @@ export async function gmgnKline(mint: string, from: number, to: number, resoluti
     .map((r) => ({ t: Math.floor(r.time / 1000), o: Number(r.open), h: Number(r.high), l: Number(r.low), c: Number(r.close), v: Number(r.volume) }))
     .filter((r) => r.o > 0 && r.c > 0)
     .sort((a, b) => a.t - b.t);
-  if (d) await cache.set(key, out, 300);
+  if (d) await cache.set(key, out, settled ? undefined : 300);
   return out;
 }

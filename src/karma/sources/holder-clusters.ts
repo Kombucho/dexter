@@ -1,7 +1,7 @@
 import type { KV } from "../cache";
 import type { ScoringConfig } from "../scoring.config";
 import type { SolanaRpc } from "./solana";
-import { NON_WALLET_ACCOUNTS, funderGate, olderPage, sigPage, txBalances } from "./wallet-history";
+import { NON_WALLET_ACCOUNTS, funderGate, isCrank, olderPage, sigPage, txBalances } from "./wallet-history";
 
 /**
  * An insider cluster among a coin's holders: several holder wallets that all trace back to ONE
@@ -78,6 +78,10 @@ async function clusterFunder(rpc: SolanaRpc, wallet: string, cache: KV): Promise
     }
     // A wallet that funds itself, or whose first counterparty is a bare program, is not a purse.
     if (funder && (funder === wallet || NON_WALLET_ACCOUNTS.has(funder))) funder = null;
+    // Nor is a crank that paid the fee and sent it nothing (pump.fun's DistributeFeeToHolders, HckQ93…, 27 Oct:
+    // one "purse" of every holder of FAUCET, ANT, CATE and Kimchi). A person doing that is an operator opening
+    // a fresh wallet's token account before funding it, and stays.
+    if (funder && funder === tx.keys[0] && tx.post[wIdx] - tx.pre[wIdx] <= 0 && (await isCrank(rpc, funder, cache))) funder = null;
   }
   await cache.set(key, { funder });
   return funder;

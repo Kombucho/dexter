@@ -51,7 +51,8 @@
     "lab:export-loading": "uv run -q --with scikit-learn --with pandas python src/dexter/lab/export_loading.py",
     "full-sweep": "npm run -s market-sweep",
     "callsweep": "npm run -s quant -- callsweep",
-    "market-sweep": "npm run -s quant -- model && npm run -s quant -- sweep && npm run -s quant -- rank && npm run -s quant -- rank more && npm run -s quant -- lookout && npm run -s quant -- outcomes && npm run -s quant -- score",
+    "quick-sweep": "DEXTER_GMGN_ALSO=\"market trending,market trenches\" npm run -s quant -- quick",
+    "market-sweep": "npm run -s quant -- model && DEXTER_GMGN_ALSO=\"market trending,market trenches\" npm run -s quant -- sweep && npm run -s quant -- rank && npm run -s quant -- rank more && npm run -s quant -- lookout && npm run -s quant -- outcomes && npm run -s quant -- score",
     "young": "tsx --no-warnings --env-file=.env.local --env-file-if-exists=$HOME/.config/dexter/rpc.env --env-file-if-exists=$HOME/.config/dexter/anthropic.env src/dexter/young/hunter.ts",
     "young-report": "tsx --no-warnings src/dexter/young/report.ts"
   },

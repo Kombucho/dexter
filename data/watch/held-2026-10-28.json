@@ -1,0 +1,10 @@
+{
+  "watchlist": true,
+  "note": "Pedro's open positions, 28 Oct 2026 16:00 CET (avg entry mcap from his wallet app)",
+  "coins": [
+    { "coin": "baton", "ca": "Hg5Ja55T5wESq4vyFoiVCMeHXtGyVA69X2UHq8hgpump", "mcap_usd": 6500000, "held": { "spent_usd": 360, "position_usd": 87.44, "avg_entry_mcap": 7430000 } },
+    { "coin": "SI", "ca": "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP", "mcap_usd": 14100000, "held": { "spent_usd": 50, "position_usd": 49.86, "avg_entry_mcap": 14200000 } },
+    { "coin": "GTA", "ca": "2wMTr4ZttVr5tmS4wLStee59wi8f9QQfMtT2Hoispump", "mcap_usd": 215000, "held": { "spent_usd": 57, "position_usd": 38.86, "avg_entry_mcap": 258000 } },
+    { "coin": "DOPE", "ca": "33jENUQnjoitkMFpvNJcSHyLAHFWJuHwT6E3E8CNpump", "mcap_usd": 2260000, "held": { "spent_usd": 124, "position_usd": 28.75, "avg_entry_mcap": 2340000 } }
+  ]
+}

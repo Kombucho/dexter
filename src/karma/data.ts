@@ -136,6 +136,8 @@ export interface TokenReceipt {
   price_24h?: number | null;
   /** The caller's own exit timed against the call (engine/exit.ts). Absent when their trades couldn't be read. */
   caller_exit?: { act: string; first_buy_s: number | null; half_out_s: number | null; sell_vs_buy: number | null };
+  /** A wallet the caller paid that bought before the call and sold into it (linked-wallets.ts): counts as the caller's sale. */
+  linked_exit?: { act: string; first_buy_s: number | null; half_out_s: number | null; sell_vs_buy: number | null; wallet: string; how: "sent" | "funded"; sent_sol: number; sent_tx: string | null };
   /** Traders only: copying them in and out, from their own trades. */
   trade_copy?: number | null;
 }

@@ -12,7 +12,7 @@ import { db } from "./db";
  * Table: wallet_facts (db/schema.sql). Missing table or any DB error turns the durable tier off for the
  * process and the cache behaves exactly like MemoryCache.
  */
-const DURABLE = /^(origin|funder|clfunder|entrytx|hbledger1|delta2|wtrades|launcht):/;
+const DURABLE = /^(wsetup|origin|funder|clfunder|entrytx|hbledger1|delta2|wtrades|launcht|gkline|gtag|dexread|wsends|lcoin):/;
 
 /** Reads and writes arriving within BATCH_MS go to the table as one query: a coin scan asks for a few hundred facts
  *  at once (measured 23 Oct 2026: 328 one-row reads, 60-70 in flight, the scan's first 45 s gone before any RPC). */
@@ -114,17 +114,18 @@ export class FactCache implements KV {
   }
 }
 
-/** Drop facts not touched in `days` (the cron runs it). 0 on no-op/error. */
-export async function trimWalletFacts(days = 60): Promise<number> {
+/**
+ * Karma remembers: no fact ages out, and an old holder ledger (hbledger1:) is kept even past its exp. Only the
+ * throwaway caches go once expired: 5-minute coin snapshots (coinnow:) and read markers (read:). A grading round's
+ * scratch rows (wsetup:) are trimExpiredPumpRows' job. For the daily cron; 0 on no-op/error.
+ */
+export async function trimExpiredFacts(): Promise<number> {
   const c = db();
   if (!c) return 0;
-  try {
-    const { count } = await c
-      .from("wallet_facts")
-      .delete({ count: "exact" })
-      .lt("updated_at", new Date(Date.now() - days * 86400_000).toISOString());
-    return count ?? 0;
-  } catch {
-    return 0;
+  let n = 0;
+  for (const prefix of ["coinnow:%", "read:%"]) {
+    const { count } = await c.from("wallet_facts").delete({ count: "exact" }).like("key", prefix).lt("exp", new Date().toISOString()).then((r) => r, () => ({ count: 0 }));
+    n += count ?? 0;
   }
+  return n;
 }

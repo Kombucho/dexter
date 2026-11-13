@@ -107,7 +107,7 @@ let dexNext = 0;
 /** The coin's deepest pair. DexScreener first (paced, one retry: 3 Oct, a throttled DexScreener read as "$0, no
  *  pair" and silently dropped 40 of 50 coins), then GMGN's own biggest pool, price and supply as the fallback. */
 export async function dexPair(mint: string, chain = "solana"): Promise<Pair | null> {
-  for (let a = 0; a < 2; a++) {
+  for (let a = 0; a < 4; a++) { // 2 Nov: 2 tries lost 14 of 17 deep-dive coins in one DexScreener blip, GMGN fallback missed too
     const wait = dexNext - Date.now();
     dexNext = Math.max(dexNext, Date.now()) + 400;
     if (wait > 0) await sleep(wait);
@@ -118,7 +118,7 @@ export async function dexPair(mint: string, chain = "solana"): Promise<Pair | nu
       if (best) return { ...best, source: "dexscreener" };
       break; // DexScreener answered and doesn't know the coin
     }
-    dexNext = Math.max(dexNext, Date.now() + 2_000); // one short retry, then GMGN: a long backoff per coin stalled discovery for 99 min (3 Oct)
+    dexNext = Math.max(dexNext, Date.now() + 2_000 * 2 ** a); // short retries (2/4/8 s), then GMGN: a long backoff per coin stalled discovery for 99 min (3 Oct)
   }
   if (chain !== "solana") return null; // GMGN's fallback below is Solana-only
   const i = (await tokenInfo(mint, "sol", 60).catch(() => null)) as Record<string, any> | null;
@@ -641,7 +641,9 @@ export function notAMeme(mint: string, symbol: string) {
 /** A discovery source that fails says so (3 Oct: GMGN errors were swallowed and a sweep showed "trenches 0, signals 0" with no reason). */
 const logged = (what: string) => (e: unknown) => (console.log(`discovery: ${what} failed: ${(e as Error)?.message ?? e}`), [] as never[]);
 
-async function sweep(n = 50, withLp = true) {
+// quick (Pedro, 3 Nov: "pick few coins with volume and do a deep read on them ... the top 5"): the same discovery, deep
+// reads for only the top `deepN` by 1h volume (Karma-called coins aren't forced in), no pool board
+async function sweep(n = 50, withLp = true, deepN = DEEP) {
   // 28 Oct: the rug track record (score, Gecko 1m candles, ~40 min keyless) moved to the end of market-sweep, after the
   // cards (Pedro: "you start from today and do the other read once you finished"); `quant -- sweep` alone skips it
   const t0 = Date.now();
@@ -750,10 +752,10 @@ async function sweep(n = 50, withLp = true) {
   // stage 2: deep dives for the top DEEP by 1h volume, plus every coin a Karma top caller called in the window
   // (fake markets never got this far: the gate drops them)
   const quiet = (f: { row: Record<string, unknown> }) => { const l = f.row._live as Pair | undefined; return num(l?.marketCap) > 2000 * Math.max(1, num(l?.volume?.h1)); };
-  const deep = new Set(spot.filter(([, f]) => !quiet(f)).slice(0, DEEP).map(([m]) => m));
-  for (const [m] of spot) if (karmaCalls.has(m)) deep.add(m);
+  const deep = new Set(spot.filter(([, f]) => !quiet(f)).slice(0, deepN).map(([m]) => m));
+  if (deepN === DEEP) for (const [m] of spot) if (karmaCalls.has(m)) deep.add(m);
   const queue = spot.filter(([m]) => deep.has(m));
-  console.log(`deep dive: ${queue.length} coins (top ${DEEP} by 1h volume + ${[...karmaCalls.keys()].filter((m) => deep.has(m)).length} Karma-called)`);
+  console.log(`deep dive: ${queue.length} coins (top ${deepN} by 1h volume + ${[...karmaCalls.keys()].filter((m) => deep.has(m)).length} Karma-called)`);
   const worker = async () => { for (let e = queue.shift(); e; e = queue.shift()) await readOne(e[0], e[1]); };
   const readOne = async (mint: string, f: { row: Record<string, unknown>; via: string[] }) => {
     const sym = String(f.row.symbol ?? "?");
@@ -1553,7 +1555,7 @@ async function main() {
   const [cmd, arg] = process.argv.slice(2);
   let out: unknown[] = [];
   // one heavy run at a time (lock.ts): a second sweep / rank / thesis waits instead of doubling GeckoTerminal's load
-  if (["sweep", "rank", "thesis", "callsweep", "callertrades", "ichi-backtest", "combo"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
+  if (["sweep", "quick", "rank", "thesis", "callsweep", "callertrades", "ichi-backtest", "combo"].includes(cmd ?? "")) await (await import("./lock")).heavyLock(`${cmd} ${arg ?? ""}`.trim());
   if (cmd === "coin" && arg) {
     out = [await spotRead(arg, (await tokenInfo(arg).catch(() => ({ symbol: "?" })) as { symbol?: string }).symbol ?? "?")];
     printRead(out[0] as Awaited<ReturnType<typeof spotRead>>);
@@ -1562,6 +1564,15 @@ async function main() {
     if (lp) out.push(await lpRead(lp));
     await logCall(arg, "asked", "-", "pedro", "coin read").catch(() => null); // every coin Pedro asks about, followed for 72h
   } else if (cmd === "sweep") out = await sweep();
+  else if (cmd === "quick") {
+    out = await sweep(50, false, Number(arg) || 5);
+    // the LP side for the same coins only: each one's deepest SOL pool (the one an LP would use), not the pool board
+    for (const r of out.filter((x) => (x as H).kind === "spot") as H[]) {
+      const p = await deepestPool(r.dossier.mint);
+      if (p) out.push(await lpRead(p).catch(() => null) as never);
+    }
+    out = out.filter(Boolean);
+  }
   else if (cmd === "score") return score();
   else if (cmd === "held") return heldCoins();
   else if (cmd === "base") return baseCoins();
@@ -1587,12 +1598,13 @@ async function main() {
   else if (cmd === "top") out = await sweep(Number(arg) || 50, false);
   else if (cmd === "board") out = await board(Number(arg) || 20);
   else if (cmd === "callers") out = await callers(Number(arg) || 10);
-  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | training | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint>");
+  else return console.log("usage: npm run quant -- sweep | top [n] | score | held | base | model | outcomes | backtest | lookout [add <mint> [why]] | training | call <mint> <action> <grade> [note] | lpsim | board [n] | callers [n] | coin <mint> | quick [n]");
   const dir = path.join(process.cwd(), "data", "quant");
   mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${new Date().toISOString().slice(0, 16).replace(/:/g, "")}.json`);
   writeFileSync(f, JSON.stringify(out, null, 1));
   const cost = (out as { cost?: number }[]).reduce((a, r) => a + (r?.cost ?? 0), 0);
   console.log(`saved ${f} · Jev $${cost.toFixed(4)}`);
+  if (cmd === "quick") { const R = await import("./rank"); await R.rank(f); process.exit(0); } // the cards on the 5, right away
 }
 if (path.basename(process.argv[1] ?? "") === "read.ts") main();

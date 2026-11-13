@@ -2,8 +2,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * Persistent store (Supabase Postgres, free tier). Coin scans accumulate here from the daily cron
- * and from every user who opens a coin, so the set is always fresh and always has data; trimmed at
- * 30 days. Schema in db/schema.sql.
+ * and from every user who opens a coin, so the set is always fresh and always has data; never trimmed
+ * (Karma remembers). Schema in db/schema.sql.
  *
  * Every call is defensive: a DB hiccup returns null / no-ops and NEVER breaks a scan. Absent env
  * vars (local dev without keys) → the whole thing is inert and the app falls back to its in-process
@@ -58,15 +58,3 @@ export async function putStoredScan<T>(mint: string, scan: T, eligible: boolean)
   }
 }
 
-/** Delete scans older than `days`. Returns rows removed (0 on no-op/error). Run by the daily cron. */
-export async function trimStoredScans(days = 30): Promise<number> {
-  const c = db();
-  if (!c) return 0;
-  try {
-    const cutoff = new Date(Date.now() - days * 86400 * 1000).toISOString();
-    const { count } = await c.from("coin_scans").delete({ count: "exact" }).lt("updated_at", cutoff);
-    return count ?? 0;
-  } catch {
-    return 0;
-  }
-}

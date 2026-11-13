@@ -540,6 +540,7 @@ export function isTraderRecord(toks: Array<{ trade_copy?: number | null }>): boo
 type TrustToken = {
   trade_copy?: number | null;
   caller_exit?: { act: string } | null;
+  linked_exit?: { act: string } | null;
   mint: string;
   status: string;
   entry_time?: number | null;
@@ -571,7 +572,7 @@ export function scoredTrust(tokens: TrustToken[]): TrustBreakdown | null {
     const tr = toks.filter((t) => t.trade_copy != null);
     return trustBreakdown({
       trader: true,
-      dumps: tr.filter((t) => (t.caller_exit ? t.caller_exit.act === "sold_into" : isDumped(t))).length,
+      dumps: tr.filter((t) => t.linked_exit?.act === "sold_into" || (t.caller_exit ? t.caller_exit.act === "sold_into" : isDumped(t))).length,
       rugs: 0,
       twoX: tr.filter((t) => t.trade_copy! >= TRUST_TRADER.winMultiple).length,
       bads: tr.filter((t) => t.trade_copy! < 1).length,
