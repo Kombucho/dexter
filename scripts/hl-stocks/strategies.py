@@ -138,7 +138,7 @@ with np.errstate(invalid='ignore',divide='ignore'):
     first=np.r_[True,wi[1:]!=wi[:-1]]  # first day of a new week: last completed week just changed
     s9=m(np.nan_to_num(wsig).astype(bool))&first&(d['r126rk']>=50)
     S.setdefault('9 Weinstein stage 2',[]).extend(run(d,s9,1,None,lambda j,e,p,X=m(np.nan_to_num(wex).astype(bool))&first:X[j],maxhold=250))
-def report(name,R):
+def report(name,R,stats=None):
     if len(R)<20: print(f"{name:34} n={len(R)} too few"); return
     cl={}
     for r in R:
@@ -152,7 +152,13 @@ def report(name,R):
     tk={}
     for r in R: tk[r['t']]=tk.get(r['t'],0)+r['exc'] if not np.isnan(r['exc']) else tk.get(r['t'],0)
     top=max(tk,key=tk.get); share=tk[top]/np.nansum(E) if np.nansum(E)>0 else float('nan')
+    if stats is not None: stats[name]=dict(n=len(R),win=float(np.mean(P>0)),pnl=float(P.mean()),median=float(np.median(P)),exc=float(np.nanmean(E)),t=float(tt),hold=float(np.mean([r['hold'] for r in R])))
     print(f"{name:34}{len(R):5}{len(R)/years:6.0f}/yr  win {np.mean(P>0)*100:3.0f}%  pnl {P.mean()*100:+5.2f}%  excess {np.nanmean(E)*100:+5.2f}% (t {tt:+4.1f})  16-22 {half(yr<=2022)}  23-26 {half(yr>=2023)}  hold {np.mean([r['hold'] for r in R]):4.1f}d  median {np.median(Es)*100:+5.2f}%  trimmed {trim*100:+5.2f}%  top {top} {share*100:.0f}%")
-print(f"{len(T)} tickers, market = equal-weight universe. Per trade, after 0.1% fees and 5.5%/yr funding.")
-print(f"{'strategy':34}{'n':>5}{'':10}")
-for k in sorted(S): report(k,S[k])
+if __name__=='__main__':
+  import json,os
+  from data import DATA
+  ST={}
+  print(f"{len(T)} tickers, market = equal-weight universe. Per trade, after 0.1% fees and 5.5%/yr funding.")
+  print(f"{'strategy':34}{'n':>5}{'':10}")
+  for k in sorted(S): report(k,S[k],ST)
+  json.dump(ST,open(os.path.join(DATA,'strategies.json'),'w'),indent=1)
