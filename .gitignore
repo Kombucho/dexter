@@ -14,3 +14,5 @@ data/quant.pre-runner-*/
 data/quant
 logs/
 data/young-fly/
+data/hl-stocks/yahoo/
+data/hl-stocks/bt_rows.json
