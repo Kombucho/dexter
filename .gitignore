@@ -21,3 +21,5 @@ data/hl-stocks/hl1h/
 data/hl-stocks/funding/
 data/hl-stocks/weekend.json
 __pycache__/
+data/hl-stocks/asia/*.T.json
+data/hl-stocks/asia/_*.json
