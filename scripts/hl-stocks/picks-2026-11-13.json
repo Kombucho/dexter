@@ -1,0 +1,8 @@
+{"date":"2026-11-13","grade_on":"2026-11-20","marks_0918cet":{"AAPL":355.78,"AMZN":267.96,"LLY":1432.0,"AMD":574.06,"MRNA":230.29},
+ "trades":[
+  {"coin":"xyz:AAPL","side":"long","entry":[348,353],"stop":338,"tp":[360,372],"chart":"5/5/5","x":1,"after":"PPI 14:30 CET"},
+  {"coin":"xyz:AMZN","side":"long","entry":[263,266],"stop":254,"tp":[275,287],"chart":"3/5/5","x":1,"after":"PPI 14:30 CET"}],
+ "wait":[
+  {"coin":"xyz:LLY","why":"ObesityWeek posters Sat/Sun on a thin perp","revisit":"Mon 16 Nov"},
+  {"coin":"xyz:AMD","why":"crowded, 600 gamma wall, NVDA earnings 17 Nov","revisit":"18 Nov"}],
+ "dropped":[{"coin":"xyz:MRNA","why":"Analyst Day cash-cost guide, fundamental not a dip"}]}
