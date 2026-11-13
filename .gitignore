@@ -20,3 +20,4 @@ data/hl-stocks/yahoo2/
 data/hl-stocks/hl1h/
 data/hl-stocks/funding/
 data/hl-stocks/weekend.json
+__pycache__/
