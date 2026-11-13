@@ -50,6 +50,24 @@
    ],
    "risk_pct_account": 1.0,
    "note": "funding negative pays the long; skip if Monday opens below EMA9 ~1,401"
+  },
+  {
+   "coin": "xyz:ORCL",
+   "side": "short",
+   "setup": "downtrend retest of falling EMA21 (125.4) under the 11 Nov squeeze high 128.49",
+   "x": "supports lightly (x-short-2026-11-13.md)",
+   "entry": [
+    124,
+    128.5
+   ],
+   "stop": 136.5,
+   "tp": [
+    116,
+    108
+   ],
+   "risk_pct_account": 0.5,
+   "add": "+0.5% risk Wed 18 Nov if NVDA fails to lift it back over 130",
+   "note": "stop above max pain 135 / EMA50 132, not inside the +-7.2% expected move; mark 124.30 15:49 CET, funding +10%/yr paid to short"
   }
  ],
  "conditional": [
@@ -64,21 +82,17 @@
    "risk_pct_account": 1.0
   },
   {
-   "coin": "xyz:ORCL",
+   "coin": "xyz:COIN",
    "side": "short",
-   "setup": "downtrend retest of falling EMA21 (125.4), below SMA200, -49% off high",
-   "x": "not checked yet",
-   "entry": [
-    125,
-    128
-   ],
-   "stop": 133,
+   "setup": "bounce-and-fail in 139-150",
+   "x": "supports conditional (10.4% SI: the bounce will be a squeeze)",
+   "trigger": "lower high / daily close back under 139 after tagging the zone; skip if BTC ETFs print 3+ inflow days in a row",
+   "stop": 152,
    "tp": [
-    115,
-    108
+    120
    ],
    "risk_pct_account": 1.0,
-   "note": "funding +11%/yr paid to the short; AI-beta: cut or skip if NVDA 17 Nov rips"
+   "note": "same bet as MSTR: take whichever triggers first, not both"
   }
  ],
  "wait": [
