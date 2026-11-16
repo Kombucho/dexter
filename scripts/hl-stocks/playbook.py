@@ -138,13 +138,14 @@ for lab,T6 in (('LONG ',TOPL),('SHORT',TOPS)):
     for cn,b in T6:
         print(f"  {lab} {cn:13} mark {b['mk']:>10,.2f}  vol {VOL.get(cn,0)/1e6:5.0f}M{EXT(b['fu'])}  | {'; '.join(b['s'])}")
 SCAN={r['coin']:r for r in json.load(open(os.path.join(DATA,'scan.json')))}
+CARDS={}
 print("\nTA CARDS for the TOP names (+ agrees with the trade's side, - against, · neutral; a read to start from, not a signal):")
 for lab,T6 in (('LONG',TOPL),('SHORT',TOPS)):
     for cn,b in T6:
         d=DBY[cn]
         with np.errstate(invalid='ignore',divide='ignore'): sc=b['mk']/d['c'][-1] if d['t'].endswith(('.KS','.T')) else 1.0; cd=ta.card(d,len(d['c'])-1,SCAN.get(cn,{}).get('h4'),sc,b['mk'])
         fx=''
-        L=ta.fmt(cd,1 if lab=='LONG' else -1)
+        L=ta.fmt(cd,1 if lab=='LONG' else -1); CARDS[cn]=(lab,cd)
         print(f"\n  {lab} {cn}  mark {b['mk']:,.2f}{fx}  ·  {L[0]}")
         for x in L[1:]: print('      '+x)
 last=None
@@ -159,14 +160,24 @@ for st,cn,name,entry,ex,key,fu,mk in rows:
     if st in('LIVE','ARMED') and cn in {k for k,_ in TOPL+TOPS}: names.setdefault(cn,{'fu':fu,'mk':mk,'s':[]})['s'].append(f"{st} {name}: {entry}")
 alset={k for _,k,_ in al}|{k for _,k,_ in alS}
 day=time.strftime('%Y-%m-%d')
+tag=day if not os.path.exists(os.path.join(DATA,f'x-prompt-{day}.md')) else day+'-'+time.strftime('%H%M')  # don't overwrite a prompt already sent
 lines=[]
 for cn in sorted(names,key=lambda k:(k not in alset,k)):
     x=names[cn]; t=tick.get(cn,cn); sym=cn.split(':')[-1]
-    lines.append(f"- {sym} ({'underlying '+t+', ' if t not in (sym,cn) else ''}HL mark {x['mk']:,.2f}{', ALIGNED' if cn in alset else ''})\n    " + "\n    ".join(x['s']))
+    lab,cd=CARDS.get(cn,('',None)); card_txt=''
+    if cd:
+        sd=1 if lab=='LONG' else -1; a,n=ta.agree(cd,sd)
+        pro=[(t if k in('Pattern','RSI div','Volume') else k) for k,t,v in cd['votes'] if v==sd]
+        con=[t for k,t,v in cd['votes'] if v==-sd]
+        pat=[t for k,t,v in cd['votes'] if k=='Pattern' and v==0 and t!='no pattern']
+        card_txt=(f"\n    my TA card ({lab}): {a}/{len(cd['votes'])} agree, {n-a} against. For: {', '.join(pro) or 'none'}. Against: {', '.join(con) or 'none'}."
+                  + (f" Pattern watch: {'; '.join(pat)}." if pat else '')
+                  + (f" Support {cd['sup']:,.2f}." if cd['sup'] else '') + (f" Resistance {cd['res']:,.2f}." if cd['res'] else ''))
+    lines.append(f"- {sym} {lab} ({'underlying '+t+', ' if t not in (sym,cn) else ''}HL mark {x['mk']:,.2f}{', ALIGNED' if cn in alset else ''})\n    " + "\n    ".join(x['s']) + card_txt)
 prompt=f"""You are researching catalysts on X for stock perps I may trade on Hyperliquid in the next 10 trading days. Today is {day}.
 Search X in English, Japanese, Chinese and Korean (Japanese/Korean/Taiwanese accounts matter most for the Asia and semis names). Prefer accounts with a record (analysts, funds, sell-side, sector specialists, people who post positions and later grade them) over loud ones; label each source smart or loud.
 
-Names and the chart setup each one fits today (my levels, for context only):
+Names, the side, the chart setup each one fits today and my TA card (Ichimoku D/W/4h, MAs, RSI14 + divergence, MACD, ADX, volume, patterns; levels for context only):
 {chr(10).join(lines)}
 
 For EACH name give:
@@ -174,13 +185,14 @@ For EACH name give:
 2. Anything that would break the setup: downgrades, insider selling, dilution, lawsuits, export-control or tariff news, a fundamental change in the last 7 days.
 3. Crowding: is my side of the trade crowded? Retail/X chatter volume, short interest, options walls (largest call/put open interest strikes for the nearest monthly expiry).
 4. Bull case and bear case, one line each, from the best account on each side (handle + date + link).
-5. Net read: supports / neutral / contradicts the setup, with one reason.
+5. Technicians: what do chart accounts with a record see (patterns, key levels, invalidation)? Do they agree or disagree with my TA card, and on which point? Say whether their view is the same chart read as mine (an echo) or brings independent information (flows, positioning, a level the card misses).
+6. Net read: supports / neutral / contradicts the setup, with one reason.
 
 Then a macro block: dated prints and events in the next 10 trading days (CPI, PPI, FOMC and Fed speakers, jobs, retail sales, NVDA earnings, BOJ/BOK, Korea export prints, Japan margin data, option expiry), and what X expects from each.
 
 End with a "couldn't verify" list: every claim you saw but couldn't confirm from a primary source.
 Rules: no invented numbers or dates; every catalyst needs a source link; say "nothing found" rather than fill.
-Return one markdown file named x-catalysts-{day}.md."""
-out=os.path.join(DATA,f'x-prompt-{day}.md')
+Return one markdown file named x-catalysts-{tag}.md."""
+out=os.path.join(DATA,f'x-prompt-{tag}.md')
 open(out,'w').write(prompt+'\n')
 print(f"\n{'='*30} X AGENT CATALYSTS PROMPT (also saved to {out}) {'='*30}\n\n{prompt}")
