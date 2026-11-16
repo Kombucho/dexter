@@ -6,8 +6,8 @@ from strategies.py (10y, 45 tickers): none of these beat holding the universe, s
 (win rate, typical loser, hold), not that it wins. Use them to choose entries and exits, not to pick stocks."""
 import json,os,sys,time
 import numpy as np
-from strategies import T,KELL
-from indicators import resample,sma,shift,rmax
+from strategies import T,KELL,prep
+from indicators import resample,sma,shift,rmax,rmin
 from data import universe,DATA
 from funding import post
 ST=json.load(open(os.path.join(DATA,'strategies.json')))
@@ -18,11 +18,25 @@ for u,x in zip(m[0]['universe'],m[1]): V[u['name']]=(float(x['markPx']),float(x[
 def hist(k):
     s=ST.get(k)
     return f"hist: win {s['win']*100:.0f}%, avg {s['pnl']*100:+.1f}%, median {s['median']*100:+.1f}%, hold {s['hold']:.0f}d" if s else ''
+# every scanned market: Yahoo 10y where we have it (T), otherwise the perp's own HL daily candles (no backtest history)
+ALL=list(T); have={coin[d['t']] for d in T if d['t'] in coin}
+for r in json.load(open(os.path.join(DATA,'scan.json'))):
+    cn=r['coin']
+    if cn in have: continue
+    cs=post({'type':'candleSnapshot','req':{'coin':cn,'interval':'1d','startTime':int(time.time()*1000)-800*86400000,'endTime':int(time.time()*1000)}})
+    today=int(time.time())//86400*86400
+    b=[dict(t=x['t']//1000,o=float(x['o']),h=float(x['h']),l=float(x['l']),c=float(x['c']),v=float(x['v'])) for x in cs if x['t']//1000<today]  # drop today's unfinished bar
+    with np.errstate(invalid='ignore',divide='ignore'): d=prep(cn,b,minlen=60)
+    if not d: continue
+    for k in ('r126','r63'):  # stock RS: last-bar percentile vs the Yahoo universe's last bar
+        ref=np.array([x[k][-1] for x in T if not np.isnan(x[k][-1])]); d[k+'rk']=np.full(len(b),np.nan)
+        if not np.isnan(d[k][-1]): d[k+'rk'][-1]=np.mean(ref<=d[k][-1])*100
+    d['hl']=True; ALL.append(d)
 rows=[]
 with np.errstate(invalid='ignore',divide='ignore'):
-  for d in T:
+  for d in ALL:
     o,h,l,c,v=d['o'],d['h'],d['l'],d['c'],d['v']; e9,e21,e50=d['e9'],d['e21'],d['e50']; A=d['A']; i=len(c)-1
-    cn=coin.get(d['t']); mk,fu=V.get(cn,(None,None))
+    cn=d['t'] if d.get('hl') else coin.get(d['t']); mk,fu=V.get(cn,(None,None))
     if mk is None: continue
     sc=mk/c[i] if d['t'].endswith(('.KS','.T')) else 1.0  # local currency -> perp price
     P=lambda x:f"{x*sc:,.2f}"
@@ -65,8 +79,28 @@ with np.errstate(invalid='ignore',divide='ignore'):
         h10=max(wh[k-10:k]); va=np.mean(wv[k-10:k])
         if wc[k]>h10 and wv[k]>=2*va: out.append(('LIVE','Weinstein stage 2',f"buy (weekly breakout on {wv[k]/va:.1f}x volume)",f"exit: weekly close < 30w SMA {P(w30[k])}",'9 Weinstein stage 2'))
         elif wc[k]>=0.95*h10: out.append(('ARMED','Weinstein stage 2',f"buy a weekly close above {P(h10)} on >= 2x weekly volume",f"exit: weekly close < 30w SMA {P(w30[k])}",'9 Weinstein stage 2'))
+    # 10 downtrend EMA retest short (the ORCL call)
+    if e9[i]<e21[i]<e50[i] and e21[i]<e21[i-5] and c[i]<d['s50'][i]:
+        if h[i]>=e9[i] and c[i]<e21[i] and c[i]<o[i]: out.append(('LIVE','Downtrend EMA retest short',f"short next open ~{P(c[i])}, stop {P(max(h[i-3:i+1]))} (bounce high)",'exit: daily close > EMA21 '+P(e21[i]),'10 Downtrend EMA retest short'))
+        elif c[i]<e9[i]:
+            st='ARMED' if (e9[i]-c[i])<=1.5*A[i] else 'WATCH'
+            out.append((st,'Downtrend EMA retest short',f"short a bounce into EMA9 {P(e9[i])} / EMA21 {P(e21[i])} that closes red under EMA21" + ('' if st=='ARMED' else f" (stretched {(e9[i]-c[i])/A[i]:.1f} ATR under EMA9: don't short the low)"),f"stop: bounce high, above EMA21; exit close > EMA21",'10 Downtrend EMA retest short' if st=='ARMED' else ''))
+    # 11 52w-low breakdown short (inverse TAT)
+    tdn=(c[i]<d['s150'][i]<d['s200'][i])and(d['s200'][i]<d['s200'][i-22])and(d['s50'][i]<d['s150'][i])and(c[i]<d['s50'][i])and(c[i]<=0.75*d['hi252'][i])
+    if tdn and rk126<=20 and c[i]>0.92*d['s20'][i]:
+        if l[i]<=d['lo252'][i] and l[i]<d['lo252'][i-1]: out.append(('LIVE','52w-low breakdown short',f"short next open ~{P(c[i])}",'take profit -20% ('+P(c[i]*0.8)+'), stop +8% ('+P(c[i]*1.08)+'), 60d max','11 52w-low breakdown short'))
+        elif c[i]<=1.05*d['lo252'][i]: out.append(('ARMED','52w-low breakdown short',f"sell stop under the 52w low {P(d['lo252'][i])}",'take profit -20%, stop +8%','11 52w-low breakdown short'))
+    # 12 Weinstein stage 4 (weekly)
+    if k>40 and wc[k]<w30[k]<w30[k-4] and rk126<=50:
+        l10=min(wl_[k-10:k]); va=np.mean(wv[k-10:k])
+        if wc[k]<l10 and wv[k]>=1.5*va: out.append(('LIVE','Weinstein stage 4 short',f"short (weekly breakdown on {wv[k]/va:.1f}x volume)",f"exit: weekly close > 30w SMA {P(w30[k])}",'12 Weinstein stage 4 short'))
+        elif wc[k]<=1.05*l10: out.append(('ARMED','Weinstein stage 4 short',f"short a weekly close below {P(l10)} on >= 1.5x weekly volume",f"exit: weekly close > 30w SMA {P(w30[k])}",'12 Weinstein stage 4 short'))
+    if d.get('hl'): out=[(st,nm,en,ex+' [HL history only, no backtest]',ky) for st,nm,en,ex,ky in out]
+    side=lambda nm:-1 if 'short' in nm else 1
+    run_atr=lambda nm:side(nm)*(mk-c[i]*sc)/(A[i]*sc)
+    out=[(('LATE' if st=='LIVE' and run_atr(nm)>0.5 else st),nm,(en+f" (mark already {run_atr(nm):.1f} ATR past the signal close: don't chase, wait for the next bounce/pullback)" if st=='LIVE' and run_atr(nm)>0.5 else en),ex,ky) for st,nm,en,ex,ky in out]
     for st,name,entry,ex,key in out: rows.append((st,cn,name,entry,ex,key,fu,mk))
-order={'LIVE':0,'ARMED':1,'WATCH':2}
+order={'LIVE':0,'ARMED':1,'LATE':2,'WATCH':3}
 rows.sort(key=lambda r:(order[r[0]],r[2],r[1]))
 kell=KELL.get(max(KELL)); print(f"Playbook {time.strftime('%Y-%m-%d %H:%M')}  ·  Kell regime (SMH>QQQ>SPY over 20d): {'ON, semis leading' if kell else 'OFF'}")
 wd=time.gmtime().tm_wday
@@ -75,26 +109,49 @@ conf={}
 for st,cn,name,*_ in rows:
     if st in('LIVE','ARMED') and 'short' not in name: conf.setdefault(cn,[]).append(name)
 al=sorted(((len(v),k,v) for k,v in conf.items() if len(v)>=2),reverse=True)
+confS={}
+for st,cn,name,*_ in rows:
+    if st in('LIVE','ARMED') and 'short' in name: confS.setdefault(cn,[]).append(name)
+alS=sorted(((len(v),k,v) for k,v in confS.items() if len(v)>=2),reverse=True)
 if al:
     print("\nALIGNED (2+ long setups at once; in the backtest these trades averaged +1.5% vs the universe, t 1.7, from bigger winners, while the median trade was no better):")
     for n,k,v in al: print(f"  {k:13} {n}: {', '.join(v)}")
+if alS:
+    print("\nALIGNED SHORTS (2+ short setups at once; untested as a combination):")
+    for n,k,v in alS: print(f"  {k:13} {n}: {', '.join(v)}")
+VOL={r['coin']:r['vol'] for r in json.load(open(os.path.join(DATA,'scan.json')))}
+def top(short):
+    best={}
+    for st,cn,name,entry,ex,key,fu,mk in rows:
+        if st not in('LIVE','ARMED') or ('short' in name)!=short: continue
+        b=best.setdefault(cn,{'n':0,'live':0,'fu':fu,'mk':mk,'s':[]}); b['n']+=1; b['live']|=st=='LIVE'; b['s'].append(f"{st} {name}")
+    paid=lambda b:(b['fu'] if short else -b['fu'])  # funding the trade collects, %/yr
+    rk=sorted(best.items(),key=lambda kv:(-kv[1]['n'],-kv[1]['live'],-(paid(kv[1])>0),-VOL.get(kv[0],0)))
+    return rk[:6]
+TOPL,TOPS=top(False),top(True)
+print("\nTOP (setup count, then LIVE before ARMED, then funding in your favour, then liquidity; untested ranking):")
+for lab,T6 in (('LONG ',TOPL),('SHORT',TOPS)):
+    for cn,b in T6:
+        pay=(b['fu'] if 'SHORT' in lab else -b['fu'])
+        print(f"  {lab} {cn:13} mark {b['mk']:>10,.2f}  vol {VOL.get(cn,0)/1e6:5.0f}M  funding {'collects' if pay>0 else 'pays'} {abs(b['fu']):.0f}%/yr  | {'; '.join(b['s'])}")
 last=None
 for st,cn,name,entry,ex,key,fu,mk in rows:
     if st!=last: print(f"\n{st}"); last=st
-    crowd=' CROWDED' if fu>20 else ''
+    sh='short' in name
+    crowd=(' SHORT PAYS' if fu<-20 else ' short collects' if fu>20 else '') if sh else (' CROWDED' if fu>20 else '')
     print(f"  {cn:13} {name:28} mark {mk:,.2f}  fund {fu:+.0f}%{crowd}\n      {entry}" + (f"\n      {ex}" if ex else '') + (f"\n      {hist(key)}" if key else ''))
 
 # Catalysts prompt for the X agent: every LIVE/ARMED name, aligned ones first, with the setup and level to check against
 tick={c:t for c,t in universe()}
 names={}
 for st,cn,name,entry,ex,key,fu,mk in rows:
-    if st in('LIVE','ARMED'): names.setdefault(cn,{'fu':fu,'mk':mk,'s':[]})['s'].append(f"{st} {name}: {entry}")
-alset={k for _,k,_ in al}
+    if st in('LIVE','ARMED') and cn in {k for k,_ in TOPL+TOPS}: names.setdefault(cn,{'fu':fu,'mk':mk,'s':[]})['s'].append(f"{st} {name}: {entry}")
+alset={k for _,k,_ in al}|{k for _,k,_ in alS}
 day=time.strftime('%Y-%m-%d')
 lines=[]
 for cn in sorted(names,key=lambda k:(k not in alset,k)):
     x=names[cn]; t=tick.get(cn,cn); sym=cn.split(':')[-1]
-    lines.append(f"- {sym} ({'underlying '+t+', ' if t!=sym else ''}HL mark {x['mk']:,.2f}, funding {x['fu']:+.0f}%/yr{', ALIGNED' if cn in alset else ''})\n    " + "\n    ".join(x['s']))
+    lines.append(f"- {sym} ({'underlying '+t+', ' if t not in (sym,cn) else ''}HL mark {x['mk']:,.2f}, funding {x['fu']:+.0f}%/yr{', ALIGNED' if cn in alset else ''})\n    " + "\n    ".join(x['s']))
 prompt=f"""You are researching catalysts on X for stock perps I may trade on Hyperliquid in the next 10 trading days. Today is {day}.
 Search X in English, Japanese, Chinese and Korean (Japanese/Korean/Taiwanese accounts matter most for the Asia and semis names). Prefer accounts with a record (analysts, funds, sell-side, sector specialists, people who post positions and later grade them) over loud ones; label each source smart or loud.
 

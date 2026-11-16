@@ -8,9 +8,9 @@ from data import universe, load
 from indicators import *
 SKIP={'SOXL','KORU','SNXX','STRC'}  # leveraged ETFs and a preferred
 FEE=0.001; FUND=0.055
-def prep(t):
-    b=load(t)
-    if not b or len(b)<300: return None
+def prep(t,b=None,minlen=300):
+    b=b if b is not None else load(t)
+    if not b or len(b)<minlen: return None
     ts=np.array([x['t'] for x in b]); o,h,l,c,v=[np.array([x[k] for x in b],float) for k in 'ohlcv']
     D=dict(t=t,ts=ts,o=o,h=h,l=l,c=c,v=v,day=np.array([time.strftime('%Y-%m-%d',time.gmtime(x)) for x in ts]))
     D.update(e9=ema(c,9),e21=ema(c,21),e50=ema(c,50),s5=sma(c,5),s10=sma(c,10),s20=sma(c,20),s50=sma(c,50),
@@ -138,6 +138,21 @@ with np.errstate(invalid='ignore',divide='ignore'):
     first=np.r_[True,wi[1:]!=wi[:-1]]  # first day of a new week: last completed week just changed
     s9=m(np.nan_to_num(wsig).astype(bool))&first&(d['r126rk']>=50)
     S.setdefault('9 Weinstein stage 2',[]).extend(run(d,s9,1,None,lambda j,e,p,X=m(np.nan_to_num(wex).astype(bool))&first:X[j],maxhold=250))
+    # Short side (mirrors, not X cards). Survivor universe: today's listings went up, so these are biased AGAINST shorts.
+    # 10 downtrend EMA retest short (the ORCL call): EMAs stacked down, EMA21 falling, bounce tags EMA9 and closes red under EMA21
+    down=(e9<e21)&(e21<e50)
+    s10=down&(e21<shift(e21,5))&(h>=e9)&(c<e21)&(c<o)&(c<d['s50'])
+    S.setdefault('10 Downtrend EMA retest short',[]).extend(run(d,s10,-1,lambda i,e:max(h[max(0,i-3):i+1]),lambda j,e,p:c[j]>e21[j],maxhold=30))
+    # 11 52w-low breakdown short: inverse trend template, weak 6m RS, not >8% under SMA20; TP -20%, stop +8%, 60d max
+    tdn=(c<d['s150'])&(c<d['s200'])&(d['s150']<d['s200'])&(d['s200']<shift(d['s200'],22))&(d['s50']<d['s150'])&(c<d['s50'])&(c<=0.75*d['hi252'])
+    newlo=(l<=d['lo252'])&(shift(d['lo252'],1)>l)
+    s11=newlo&tdn&(d['r126rk']<=20)&(c>0.92*d['s20'])
+    S.setdefault('11 52w-low breakdown short',[]).extend(run(d,s11,-1,lambda i,e:e*1.08,lambda j,e,p:False,maxhold=60,tp=0.20))
+    # 12 Weinstein stage 4 (weekly): close < falling 30w SMA, breaks the 10-week low on >=1.5x volume; exit weekly close > 30w SMA
+    w10l=shift(rmin(wl,10),1)
+    wsig4=(wc<w30)&(w30<shift(w30,4))&(wc<w10l)&(wv>=1.5*wv10)
+    s12=m(np.nan_to_num(wsig4).astype(bool))&first&(d['r126rk']<=50)
+    S.setdefault('12 Weinstein stage 4 short',[]).extend(run(d,s12,-1,None,lambda j,e,p,X=m(np.nan_to_num(wc>w30).astype(bool))&first:X[j],maxhold=250))
 def report(name,R,stats=None):
     if len(R)<20: print(f"{name:34} n={len(R)} too few"); return
     cl={}
