@@ -27,5 +27,41 @@
    "atr": 900
   },
   "not_before": "2026-11-17T21:20:00Z"
+ },
+ {
+  "id": "btc-risk-off-short",
+  "opened": "2026-11-16",
+  "owner": "Pedro",
+  "thesis": "Same risk-off call through crypto: BTC -34% from the high, MSTR (850k BTC at ~$75.5k) under water and deleted from MSCI on 30 Nov, IPO supply pulls cash from risk; replaces the COIN/MSTR/CRCL short slot",
+  "coin": "BTC",
+  "dex": "main",
+  "calendar": "24/7",
+  "side": "short",
+  "replaces": [
+   "xyz:COIN",
+   "xyz:MSTR",
+   "xyz:CRCL"
+  ],
+  "zone": "EMA9 to EMA21 (all-days HL daily candles, BTC trades 24/7), recomputed every run",
+  "trigger": "a bounce into the zone that closes back under EMA9",
+  "stop": "above EMA50 + 0.15 ATR",
+  "targets": [
+   61970,
+   55000
+  ],
+  "risk_pct": [
+   1,
+   1
+  ],
+  "timing": "no gate (24/7); dated risks: NVDA Tue 17 Nov 22:20 CET, ANT prices Wed 18 / trades Thu 19, MSCI deletes MSTR Mon 30 Nov close. Extreme fear (F&G 10-13): expect a fast 10-20% relief bounce first, that bounce is the entry",
+  "kill": "a daily close above EMA50, or Pedro drops it",
+  "correlation_note": "0.45-0.57 daily correlation with xyz:XYZ100 (60-120d): if both theses trigger, count ~1.5% combined risk, not 2%",
+  "levels_2026_11_16": {
+   "mark": 64537,
+   "ema9": 70354,
+   "ema21": 74204,
+   "ema50": 77149,
+   "atr": 3049
+  }
  }
 ]

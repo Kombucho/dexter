@@ -109,13 +109,16 @@ rows.sort(key=lambda r:(order[r[0]],r[2],r[1]))
 def thesis_status():
     try: TH=json.load(open(os.path.join(DATA,'theses.json')))
     except FileNotFoundError: return []
+    from indicators import ema as _e, atr as _a
     out=[]
     for t in TH:
-        cn=t['coin']; now=int(time.time()*1000)
-        cs=[x for x in post({'type':'candleSnapshot','req':{'coin':cn,'interval':'1d','startTime':now-400*86400000,'endTime':now}}) if time.gmtime(x['t']//1000).tm_wday<5]
+        cn=t['coin']; now=int(time.time()*1000); allday=t.get('calendar')=='24/7'
+        if cn not in V:  # main-dex coin (BTC): its own mark
+            mm=post({'type':'metaAndAssetCtxs'})
+            for u,x in zip(mm[0]['universe'],mm[1]): V.setdefault(u['name'],(float(x['markPx']),float(x['funding'])*876000))
+        cs=[x for x in post({'type':'candleSnapshot','req':{'coin':cn,'interval':'1d','startTime':now-400*86400000,'endTime':now}}) if allday or time.gmtime(x['t']//1000).tm_wday<5]
         cl=np.array([float(x['c']) for x in cs]); hi=np.array([float(x['h']) for x in cs]); lo=np.array([float(x['l']) for x in cs])
         done=cl[:-1]  # completed sessions; the last bar is today's, still forming
-        from indicators import ema as _e, atr as _a
         e9,e21,e50=_e(done,9)[-1],_e(done,21)[-1],_e(done,50)[-1]; A=_a(hi[:-1],lo[:-1],done)[-1]
         mk=V.get(cn,(cl[-1],0))[0]; sd=-1 if t['side']=='short' else 1
         lo_z,hi_z=sorted((e9,e21)); stop=e50+0.15*A if sd==-1 else e50-0.15*A
@@ -129,14 +132,20 @@ def thesis_status():
         nb=t.get('not_before')
         if nb and time.time()<time.mktime(time.strptime(nb,'%Y-%m-%dT%H:%M:%SZ'))-time.timezone:
             st=f"TIMING GATE until {nb} UTC (no entry yet). Chart status: {st}"
-        else:
-            st='see plan'
-        out.append(f"  {t['id']}: {t['side'].upper()} {cn}  mark {mk:,.2f}  zone {lo_z:,.2f}-{hi_z:,.2f}  stop {stop:,.2f}  targets {', '.join(f'{x:,}' for x in t['targets'])}\n      {st}\n      timing: {t['timing']}")
+        rep=f"\n      replaces: {', '.join(t['replaces'])} (dropped from TOP)" if t.get('replaces') else ''
+        txt=(f"  {t['id']}: {t['side'].upper()} {cn}  mark {mk:,.2f}  zone {lo_z:,.2f}-{hi_z:,.2f}  stop {stop:,.2f} ({abs(stop/hi_z-1)*100:.1f}% past the zone edge, {abs(stop/mk-1)*100:.1f}% from mark)  ATR {A:,.2f} ({A/mk*100:.1f}%)  targets {', '.join(f'{x:,}' for x in t['targets'])}"
+             f"\n      {st}\n      timing: {t['timing']}{rep}")
+        bars=[dict(t=x['t']//1000,o=float(x['o']),h=float(x['h']),l=float(x['l']),c=float(x['c']),v=float(x['v'])) for x in cs[:-1]]
+        with np.errstate(invalid='ignore',divide='ignore'):
+            d=prep(cn,bars,minlen=60); cd=ta.card(d,len(d['c'])-1,SCANH.get(cn),1.0,mk) if d else None
+        out.append(dict(t=t,cn=cn,mk=mk,zone=(lo_z,hi_z),stop=stop,A=A,st=st,txt=txt,cd=cd))
     return out
+SCANH={r['coin']:r.get('h4') for r in json.load(open(os.path.join(DATA,'scan.json')))}
 TS=thesis_status()
 kell=KELL.get(max(KELL)); print(f"Playbook {time.strftime('%Y-%m-%d %H:%M')}  ·  Kell regime (SMH>QQQ>SPY over 20d): {'ON, semis leading' if kell else 'OFF'}")
 wd=time.gmtime().tm_wday
-if TS: print("\nSTANDING THESES (Pedro's calls, re-levelled from live candles):\n"+"\n".join(TS))
+if TS: print("\nSTANDING THESES (Pedro's calls, re-levelled from live candles):\n"+"\n".join(x['txt'] for x in TS))
+REPL={c for x in TS for c in x['t'].get('replaces',[])+[x['cn']]}  # thesis coins and what they replace live in STANDING THESES, not TOP
 if wd in (5,6): print("Weekend: Sunday-snap rule live: if a name's weekend price is >1% under Friday's close (and <3%, no news), long ~19:00-20:00 ET Sunday, exit after the 20:05 ET reopen hour.")
 conf={}
 for st,cn,name,*_ in rows:
@@ -157,7 +166,7 @@ VOL={r['coin']:r['vol'] for r in json.load(open(os.path.join(DATA,'scan.json')))
 def top(short):
     best={}
     for st,cn,name,entry,ex,key,fu,mk in rows:
-        if st not in('LIVE','ARMED') or ('short' in name)!=short: continue
+        if st not in('LIVE','ARMED') or ('short' in name)!=short or cn in REPL: continue
         b=best.setdefault(cn,{'n':0,'live':0,'fu':fu,'mk':mk,'s':[]}); b['n']+=1; b['live']|=st=='LIVE'; b['s'].append(f"{st} {name}")
     paid=lambda b:(b['fu'] if short else -b['fu'])  # funding the trade collects, %/yr
     rk=sorted(best.items(),key=lambda kv:(-kv[1]['n'],-kv[1]['live'],-VOL.get(kv[0],0)))
@@ -204,11 +213,23 @@ for cn in sorted(names,key=lambda k:(k not in alset,k)):
                   + (f" Pattern watch: {'; '.join(pat)}." if pat else '')
                   + (f" Support {cd['sup']:,.2f}." if cd['sup'] else '') + (f" Resistance {cd['res']:,.2f}." if cd['res'] else ''))
     lines.append(f"- {sym} {lab} ({'underlying '+t+', ' if t not in (sym,cn) else ''}HL mark {x['mk']:,.2f}{', ALIGNED' if cn in alset else ''})\n    " + "\n    ".join(x['s']) + card_txt)
+th_lines=[]
+for x in TS:
+    t=x['t']; sd=-1 if t['side']=='short' else 1; c=''
+    if x['cd']:
+        cd=x['cd']; a,n=ta.agree(cd,sd)
+        pro=[(tt if k in('Pattern','RSI div','Volume') else k) for k,tt,v in cd['votes'] if v==sd]; con=[tt for k,tt,v in cd['votes'] if v==-sd]
+        c=(f"\n    my TA card ({t['side'].upper()}): {a}/{len(cd['votes'])} agree, {n-a} against. For: {', '.join(pro) or 'none'}. Against: {', '.join(con) or 'none'}."
+           + (f" Support {cd['sup']:,.2f}." if cd['sup'] else '') + (f" Resistance {cd['res']:,.2f}." if cd['res'] else ''))
+    th_lines.append(f"- {x['cn'].split(':')[-1]} {t['side'].upper()} (HL mark {x['mk']:,.2f}): {t['thesis']}\n    plan: short a bounce into {x['zone'][0]:,.0f}-{x['zone'][1]:,.0f} (EMA9-EMA21) that closes back under EMA9, stop {x['stop']:,.0f}, targets {', '.join(f'{v:,}' for v in t['targets'])}. Status: {x['st']}{c}")
 prompt=f"""You are researching catalysts on X for stock perps I may trade on Hyperliquid in the next 10 trading days. Today is {day}.
 Search X in English, Japanese, Chinese and Korean (Japanese/Korean/Taiwanese accounts matter most for the Asia and semis names). Prefer accounts with a record (analysts, funds, sell-side, sector specialists, people who post positions and later grade them) over loud ones; label each source smart or loud.
 
 Names, the side, the chart setup each one fits today and my TA card (Ichimoku D/W/4h, MAs, RSI14 + divergence, MACD, ADX, volume, patterns; levels for context only):
 {chr(10).join(lines)}
+
+My standing macro theses (my own calls; I want them stress-tested, not confirmed):
+{chr(10).join(th_lines)}
 
 For EACH name give:
 1. Dated catalysts in the next 10 trading days: earnings (date, before/after the bell, consensus, implied move), guidance, investor days, product events, FDA/regulatory dates, lockups, index changes, big customer/supplier earnings that move it (e.g. NVDA for semis). Exact date and time zone, or say "date unconfirmed".
@@ -217,6 +238,8 @@ For EACH name give:
 4. Bull case and bear case, one line each, from the best account on each side (handle + date + link).
 5. Technicians: what do chart accounts with a record see (patterns, key levels, invalidation)? Do they agree or disagree with my TA card, and on which point? Say whether their view is the same chart read as mine (an echo) or brings independent information (flows, positioning, a level the card misses).
 6. Net read: supports / neutral / contradicts the setup, with one reason.
+
+For each standing thesis also: what would make it wrong this week (the strongest bull case from an account with a record), positioning (ETF flows, futures basis/open interest, options walls for the nearest monthly expiry; for BTC: treasury-company buying or selling, MSTR mNAV, liquidation clusters), and whether the relief bounce into my zone looks likely before it fails.
 
 Then a macro block: dated prints and events in the next 10 trading days (CPI, PPI, FOMC and Fed speakers, jobs, retail sales, NVDA earnings, BOJ/BOK, Korea export prints, Japan margin data, option expiry), and what X expects from each.
 
