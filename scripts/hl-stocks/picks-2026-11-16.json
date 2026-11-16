@@ -238,5 +238,68 @@
    "notional_usd": "~170 at 1%",
    "not_before": "Tue 17 Nov 22:20 CET (NVDA)"
   }
- ]
+ ],
+ "rerun_1504": {
+  "sources": [
+   "data/hl-stocks/x-prompt-2026-11-16-1504.md",
+   "data/hl-stocks/x-catalysts-2026-11-16-1504.md"
+  ],
+  "marks_1517cet": {
+   "NFLX": 62.61,
+   "AAPL": 356.84,
+   "AMZN": 263.53,
+   "MRNA": 218.75,
+   "DRAM": 40.04,
+   "SKHY": 124.47,
+   "SOXL": 51.36,
+   "SP500": 7517.6,
+   "SPCX": 138.02,
+   "XYZ100": 27584,
+   "BTC": 64448
+  },
+  "act_now": [
+   {
+    "coin": "xyz:NFLX",
+    "side": "short",
+    "entry": "62.2-62.6 now, or better a bounce toward 64 that fails",
+    "stop": 64.6,
+    "targets": [
+     61.4,
+     59.2
+    ],
+    "risk_usd": 5.7,
+    "notional_usd": 180,
+    "why": "card 7/10, X supports (echo), nothing dated; risk = headline squeeze on a $4M-OI perp"
+   }
+  ],
+  "wait": [
+   {
+    "coin": "xyz:AAPL",
+    "side": "long",
+    "plan": "limit 350.5-354 unchanged; 360 call wall into Fri opex, volume rule not met"
+   },
+   {
+    "coin": "xyz:AMZN",
+    "side": "long",
+    "plan": "only a close >275 on volume after ANT trades Thu 19; 270 call wall in opex week"
+   },
+   {
+    "coin": "xyz:DRAM",
+    "side": "short",
+    "plan": "after NVDA only: a bounce to ~41.8 that fails; the one memory short (12 weeks of outflows, collusion suit), counts inside the Nasdaq-thesis risk"
+   }
+  ],
+  "skip": {
+   "xyz:SKHY": "short the stock AND a ~48% ADR premium; bullish RSI divergence",
+   "xyz:SOXL": "3x daily decay into a +-10% NVDA move, entry 9% above mark",
+   "xyz:SP500": "X contradicts (card 1/10, mid-range, CTAs near max short); duplicates the XYZ100 thesis",
+   "xyz:SPCX": "merger headlines + Starship are upside in-window; revisit into the 8 Dec lockup",
+   "xyz:MRNA": "below entry, card 3/10, Citi Sell; only MSCI buying 30 Nov supports"
+  },
+  "theses": {
+   "ai-bubble-short": "unchanged; vendor NDX call wall 28,200 sits inside the zone; CTAs near max short = the relief bounce is likely, which is the entry; gate after NVDA Tue 22:20",
+   "btc-risk-off-short": "unchanged; zone sits between 200w MA ~68K and STH cost ~75K; biggest short-liq cluster ~75.35K is above the zone but under the 77,606 stop, so keep the stop; Strategy buying shrank to 485 BTC; dated: Deribit expiry Fri 27 09:00, MSCI 30 Nov"
+  },
+  "risk_budget": "NFLX 1% now; XYZ100 + BTC + DRAM later share ~2% (same risk-off bet); max ~3% open"
+ }
 }
