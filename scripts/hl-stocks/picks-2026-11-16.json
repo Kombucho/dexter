@@ -1,0 +1,49 @@
+{
+  "date": "2026-11-16",
+  "grade_on": "2026-11-23",
+  "revised": "11:00 CET after playbook + x-catalysts-2026-11-16.md",
+  "score_note": "chart score is a filter, untested, no backtest edge",
+  "marks_1100cet": {"AAPL": 357.66, "LLY": 1457.5, "GOOGL": 295.14, "ORCL": 122.41, "MSTR": 102.66, "COIN": 119.55, "NVDA": 160.14, "MU": 742.25, "AMD": 511.18, "MRNA": 220.21, "AMZN": 265.18},
+  "macro": "Warsh Mon 18:00; retail sales Tue 14:30; NVDA Tue 22:20 (call 23:00); FOMC minutes Wed 20:00; ANT prices Wed / trades Thu 19; Trump-Xi Thu 19 early; OPEX Fri 20; US closed Thu 26; MSCI rebalance Mon 30 22:00 (all CET)",
+  "open": [
+    {"coin": "xyz:ORCL", "side": "short", "from": "picks-2026-11-13", "x": "supports (funding +25%/yr paid to short, no earnings in window, $116 offer price = TP1)",
+     "stop": 136.5, "tp": [116, 108], "risk_pct_account": 0.5,
+     "add": "+0.5% risk if the post-NVDA bounce tags 128.7-130 (gamma flip / EMA50 129.8) and closes back under 128.7; same stop",
+     "note": "stop stays above EMA50 129.8 and max pain 135, not inside the squeeze zone"},
+    {"coin": "xyz:GOOGL", "side": "long", "from": "picks-2026-11-13", "x": "neutral (IPO dates confirmed, X sees AMZN as the bigger stake winner, sits on gamma flip 295.6)",
+     "stop": 281, "tp": [304.5], "time_exit": "Thu 19 Nov 22:00 CET", "risk_pct_account": 0.5,
+     "note": "trim at the 305 call wall; time exit is listing day, sell-the-news risk"}
+  ],
+  "trades": [
+    {"coin": "xyz:AAPL", "side": "long", "setup": "TAT 52w high LIVE + Minervini/Weinstein ARMED (ALIGNED)", "x": "supports, timing caveat (360 call wall into OPEX, NVDA-beat rotation)",
+     "entry": [350.5, 354], "stop": 334, "tp": [362, 380, 426], "risk_pct_account": 1.0,
+     "note": "resting limit on EMA9 353.8 down to the 350 put wall / gamma flip; stop under EMA50 343 and SMA50 339, not on them; funding -15%/yr pays the long; take a third at 362 if it pins into Fri 20"},
+    {"coin": "xyz:LLY", "side": "long", "setup": "TAT 52w high + Minervini/Weinstein (13 Nov), not in today's playbook universe", "x": "neutral (thesis fine, perp at ATH on the 1,440 call wall pin, $0.7M/day)",
+     "entry": [1430, 1440], "when": "resting limit, US cash hours only (15:30-22:00 CET); cancel Fri 20 Nov close", "stop": 1310, "tp": [1560, 1700], "risk_pct_account": 0.75,
+     "note": "stop moved from 1330 to 1310, under EMA50 1321; funding +10%/yr is now a cost; never chase above 1460"}
+  ],
+  "conditional": [
+    {"coin": "xyz:MSTR", "side": "short", "setup": "weak-bounce short into the Friday-close gap", "x": "supports thesis, contradicts shorting at 103 (MSCI deletion 30 Nov confirmed)",
+     "trigger": "bounce into 111-118 (EMA9 111.7, Friday close 111.6-114.4, under 120 call wall), then a daily close back under EMA9", "stop": 125, "tp": [100, 95],
+     "cover_by": "Mon 30 Nov 21:30 CET", "risk_pct_account": 1.0, "note": "stop above EMA21 122.3 and the 120 wall; ATR 8.7%: size is ~10% notional"},
+    {"coin": "xyz:COIN", "side": "short", "setup": "bounce-and-fail", "x": "neutral (insider 10b5-1 supply from 16 Nov vs ~10.8% SI squeeze risk)",
+     "trigger": "bounce into 127-135 (EMA9 126.9, 5d high 135), then a daily close back under EMA9; skip if BTC ETFs print 3+ inflow days in a row", "stop": 141, "tp": [114, 105],
+     "risk_pct_account": 0.5, "note": "same bet as MSTR: whichever triggers first, not both; half size for squeeze risk"}
+  ],
+  "after_nvda": {
+    "when": "Wed 18 Nov morning rerun (scan, rank, playbook) after the Tue 22:20 print",
+    "if_beats": "MU read-through long only on a daily close back above EMA21 ~796; not NVDA (+30%/yr funding), not AMD (beat undercuts the rotation into it)",
+    "if_disappoints": "NVDA failed-bounce short into EMA9 168.7 / gamma flip 169, stop 184 above EMA21 182.7, 0.5% risk; funding +30%/yr paid to short; squeeze risk = any 'Jensen returns' headline",
+    "never": "SNDK through the 8:1 split (effective after close Thu 19, adjusted Fri 20): trade.xyz split handling unknown"
+  },
+  "wait": [
+    {"coin": "xyz:AMZN", "why": "Weinstein trigger 273.23 sits above the 270 call wall (280 cited too)", "revisit": "Fri 20 Nov weekly close"},
+    {"coin": "xyz:TSLA", "why": "384.7, well under the 414 weekly trigger", "revisit": "Fri 20 Nov weekly close"},
+    {"coin": "xyz:MRNA", "why": "playbook LIVE RSI(2) but X neutral: Citi Sell $80, cash-cost reset 4 days old, perp already under the 223.37 entry; MSCI World add 30 Nov is the only dated bid", "revisit": "long only on a daily close back above EMA21 230.5"}
+  ],
+  "dropped": [
+    {"coin": "xyz:AMD", "why": "-10% since Friday, CEO-less NVDA beat would pull money back from AMD; stop inside a ~9% ATR"},
+    {"coin": "xyz:SKHX / xyz:SMSN", "why": "Asia semis already -6 to -8% today, funding unstable"}
+  ],
+  "risk_budget": "open 1.0% (ORCL 0.5 + GOOGL 0.5); if AAPL + LLY + one of MSTR/COIN fill: 3.75%, ORCL add max 4.25%"
+}
