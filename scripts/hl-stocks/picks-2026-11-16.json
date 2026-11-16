@@ -17,35 +17,6 @@
   "AMZN": 265.18
  },
  "macro": "Warsh Mon 18:00; retail sales Tue 14:30; NVDA Tue 22:20 (call 23:00); FOMC minutes Wed 20:00; ANT prices Wed / trades Thu 19; Trump-Xi Thu 19 early; OPEX Fri 20; US closed Thu 26; MSCI rebalance Mon 30 22:00 (all CET)",
- "open": [
-  {
-   "coin": "xyz:ORCL",
-   "side": "short",
-   "from": "picks-2026-11-13",
-   "x": "supports (funding +25%/yr paid to short, no earnings in window, $116 offer price = TP1)",
-   "stop": 136.5,
-   "tp": [
-    116,
-    108
-   ],
-   "risk_pct_account": 0.5,
-   "add": "+0.5% risk if the post-NVDA bounce tags 128.7-130 (gamma flip / EMA50 129.8) and closes back under 128.7; same stop",
-   "note": "stop stays above EMA50 129.8 and max pain 135, not inside the squeeze zone"
-  },
-  {
-   "coin": "xyz:GOOGL",
-   "side": "long",
-   "from": "picks-2026-11-13",
-   "x": "neutral (IPO dates confirmed, X sees AMZN as the bigger stake winner, sits on gamma flip 295.6)",
-   "stop": 281,
-   "tp": [
-    304.5
-   ],
-   "time_exit": "Thu 19 Nov 22:00 CET",
-   "risk_pct_account": 0.5,
-   "note": "trim at the 305 call wall; time exit is listing day, sell-the-news risk"
-  }
- ],
  "trades": [
   {
    "coin": "xyz:AAPL",
@@ -210,6 +181,41 @@
   {
    "coin": "xyz:MRNA",
    "why": "TA 3/10, X leans contradicts, price under the 223.37 dip entry; MSCI add 30 Nov is the only bid"
+  }
+ ],
+ "account": {
+  "usdc": 570,
+  "positions": "none (12:05 CET): Friday's ORCL short and GOOGL long were never taken; nothing resting"
+ },
+ "not_taken": [
+  {
+   "coin": "xyz:ORCL",
+   "side": "short",
+   "from": "picks-2026-11-13",
+   "x": "supports (funding +25%/yr paid to short, no earnings in window, $116 offer price = TP1)",
+   "stop": 136.5,
+   "tp": [
+    116,
+    108
+   ],
+   "risk_pct_account": 0.5,
+   "add": "+0.5% risk if the post-NVDA bounce tags 128.7-130 (gamma flip / EMA50 129.8) and closes back under 128.7; same stop",
+   "note": "stop stays above EMA50 129.8 and max pain 135, not inside the squeeze zone",
+   "status": "NOT TAKEN (Pedro flat 16 Nov)"
+  },
+  {
+   "coin": "xyz:GOOGL",
+   "side": "long",
+   "from": "picks-2026-11-13",
+   "x": "neutral (IPO dates confirmed, X sees AMZN as the bigger stake winner, sits on gamma flip 295.6)",
+   "stop": 281,
+   "tp": [
+    304.5
+   ],
+   "time_exit": "Thu 19 Nov 22:00 CET",
+   "risk_pct_account": 0.5,
+   "note": "trim at the 305 call wall; time exit is listing day, sell-the-news risk",
+   "status": "NOT TAKEN (Pedro flat 16 Nov)"
   }
  ]
 }
