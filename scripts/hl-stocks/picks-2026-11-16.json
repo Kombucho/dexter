@@ -217,5 +217,26 @@
    "note": "trim at the 305 call wall; time exit is listing day, sell-the-news risk",
    "status": "NOT TAKEN (Pedro flat 16 Nov)"
   }
+ ],
+ "standing": [
+  {
+   "id": "ai-bubble-short",
+   "coin": "xyz:XYZ100",
+   "side": "short",
+   "source": "Pedro's thesis",
+   "see": "data/hl-stocks/theses.json",
+   "zone_16nov": [
+    28026,
+    28526
+   ],
+   "stop_16nov": 29225,
+   "tp": [
+    26254,
+    25000
+   ],
+   "risk_pct": "1 (max 2)",
+   "notional_usd": "~170 at 1%",
+   "not_before": "Tue 17 Nov 22:20 CET (NVDA)"
+  }
  ]
 }

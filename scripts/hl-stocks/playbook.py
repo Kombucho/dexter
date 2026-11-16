@@ -105,8 +105,38 @@ with np.errstate(invalid='ignore',divide='ignore'):
     for st,name,entry,ex,key in out: rows.append((st,cn,name,entry,ex,key,fu,mk))
 order={'LIVE':0,'ARMED':1,'LATE':2,'WATCH':3}
 rows.sort(key=lambda r:(order[r[0]],r[2],r[1]))
+# standing theses (data/hl-stocks/theses.json): Pedro's own directional calls, re-levelled every run
+def thesis_status():
+    try: TH=json.load(open(os.path.join(DATA,'theses.json')))
+    except FileNotFoundError: return []
+    out=[]
+    for t in TH:
+        cn=t['coin']; now=int(time.time()*1000)
+        cs=[x for x in post({'type':'candleSnapshot','req':{'coin':cn,'interval':'1d','startTime':now-400*86400000,'endTime':now}}) if time.gmtime(x['t']//1000).tm_wday<5]
+        cl=np.array([float(x['c']) for x in cs]); hi=np.array([float(x['h']) for x in cs]); lo=np.array([float(x['l']) for x in cs])
+        done=cl[:-1]  # completed sessions; the last bar is today's, still forming
+        from indicators import ema as _e, atr as _a
+        e9,e21,e50=_e(done,9)[-1],_e(done,21)[-1],_e(done,50)[-1]; A=_a(hi[:-1],lo[:-1],done)[-1]
+        mk=V.get(cn,(cl[-1],0))[0]; sd=-1 if t['side']=='short' else 1
+        lo_z,hi_z=sorted((e9,e21)); stop=e50+0.15*A if sd==-1 else e50-0.15*A
+        if sd==-1:
+            st=('STOPPED/KILL: daily close above EMA50' if done[-1]>e50 else
+                'IN ZONE: trigger = a daily close back under EMA9' if lo_z<=mk<=hi_z else
+                'ABOVE ZONE (near stop): wait' if mk>hi_z else
+                f"WAITING: mark {(lo_z/mk-1)*100:.1f}% under the zone, no chase")
+            # last COMPLETED session tagged EMA9 and closed back under it, and the mark hasn't already run > 0.5 ATR away
+            if hi[-2]>=e9>done[-1] and e9-mk<=0.5*A: st='TRIGGERED: last session tagged EMA9 and closed back under: short per plan'
+        nb=t.get('not_before')
+        if nb and time.time()<time.mktime(time.strptime(nb,'%Y-%m-%dT%H:%M:%SZ'))-time.timezone:
+            st=f"TIMING GATE until {nb} UTC (no entry yet). Chart status: {st}"
+        else:
+            st='see plan'
+        out.append(f"  {t['id']}: {t['side'].upper()} {cn}  mark {mk:,.2f}  zone {lo_z:,.2f}-{hi_z:,.2f}  stop {stop:,.2f}  targets {', '.join(f'{x:,}' for x in t['targets'])}\n      {st}\n      timing: {t['timing']}")
+    return out
+TS=thesis_status()
 kell=KELL.get(max(KELL)); print(f"Playbook {time.strftime('%Y-%m-%d %H:%M')}  ·  Kell regime (SMH>QQQ>SPY over 20d): {'ON, semis leading' if kell else 'OFF'}")
 wd=time.gmtime().tm_wday
+if TS: print("\nSTANDING THESES (Pedro's calls, re-levelled from live candles):\n"+"\n".join(TS))
 if wd in (5,6): print("Weekend: Sunday-snap rule live: if a name's weekend price is >1% under Friday's close (and <3%, no news), long ~19:00-20:00 ET Sunday, exit after the 20:05 ET reopen hour.")
 conf={}
 for st,cn,name,*_ in rows:

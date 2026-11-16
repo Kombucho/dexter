@@ -1,0 +1,31 @@
+[
+ {
+  "id": "ai-bubble-short",
+  "opened": "2026-11-16",
+  "owner": "Pedro",
+  "thesis": "AI/tech bubble is deflating: mega-IPOs (ANT 18-19 Nov, SpaceX done, OpenAI next) add supply while hyperscaler FCF turns negative; short the Nasdaq-100 on relief rallies, not at the lows",
+  "coin": "xyz:XYZ100",
+  "side": "short",
+  "zone": "EMA9 to EMA21 (weekday HL daily candles), recomputed every run",
+  "trigger": "a bounce into the zone that closes back under EMA9",
+  "stop": "above EMA50 + 0.15 ATR (29,250 on 16 Nov)",
+  "targets": [
+   26254,
+   25000
+  ],
+  "risk_pct": [
+   1,
+   2
+  ],
+  "timing": "not before NVDA results Tue 17 Nov 22:20 CET; NVDA beat = the bounce comes to the zone; NVDA miss = don't chase, short the first bounce to EMA9",
+  "kill": "a daily close above EMA50 (thesis wrong for now) or Pedro drops it",
+  "levels_2026_11_16": {
+   "mark": 27685,
+   "ema9": 28026,
+   "ema21": 28526,
+   "ema50": 29090,
+   "atr": 900
+  },
+  "not_before": "2026-11-17T21:20:00Z"
+ }
+]
