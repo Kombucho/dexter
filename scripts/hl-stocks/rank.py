@@ -27,5 +27,5 @@ for r in R:
     D=f"{d['score']}/{d['pos']}/ext{d['ext']:+.1f}/tk{d['tk_cross_age']}/{d['chg20']*100:+.0f}%" if d else 'n/a'
     H=f"{h['score']}/{h['pos']}/ext{h['ext']:+.1f}" if h else 'n/a'
     f,alt=fund(r['coin'],r['mark'])
-    F=(f"fund{f:+4.0f}%"+(' CROWDED' if f>20 else '')+alt) if f is not None else ''
+    F=(f'FUNDING EXTREME {f:+.0f}%/yr' if abs(f)>100 else '') if f is not None else ''  # funding ignored below +-100%/yr (16 Nov: $500 account, short holds)
     print(f"{s(r):3} {r['coin']:15}{r['vol']/1e6:6.0f}M {r['days']:4}d  W {W:9} D {D:34} 4h {H:16} {r['wsrc']:6} {F}")

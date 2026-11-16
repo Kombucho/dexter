@@ -119,6 +119,7 @@ if al:
 if alS:
     print("\nALIGNED SHORTS (2+ short setups at once; untested as a combination):")
     for n,k,v in alS: print(f"  {k:13} {n}: {', '.join(v)}")
+EXT=lambda fu:f"  FUNDING EXTREME {fu:+.0f}%/yr (~{abs(fu)/52:.0f}% a week)" if abs(fu)>100 else ''
 VOL={r['coin']:r['vol'] for r in json.load(open(os.path.join(DATA,'scan.json')))}
 def top(short):
     best={}
@@ -126,20 +127,17 @@ def top(short):
         if st not in('LIVE','ARMED') or ('short' in name)!=short: continue
         b=best.setdefault(cn,{'n':0,'live':0,'fu':fu,'mk':mk,'s':[]}); b['n']+=1; b['live']|=st=='LIVE'; b['s'].append(f"{st} {name}")
     paid=lambda b:(b['fu'] if short else -b['fu'])  # funding the trade collects, %/yr
-    rk=sorted(best.items(),key=lambda kv:(-kv[1]['n'],-kv[1]['live'],-(paid(kv[1])>0),-VOL.get(kv[0],0)))
+    rk=sorted(best.items(),key=lambda kv:(-kv[1]['n'],-kv[1]['live'],-VOL.get(kv[0],0)))
     return rk[:6]
 TOPL,TOPS=top(False),top(True)
-print("\nTOP (setup count, then LIVE before ARMED, then funding in your favour, then liquidity; untested ranking):")
+print("\nTOP (setup count, then LIVE before ARMED, then liquidity; untested ranking; funding ignored unless beyond +-100%/yr):")
 for lab,T6 in (('LONG ',TOPL),('SHORT',TOPS)):
     for cn,b in T6:
-        pay=(b['fu'] if 'SHORT' in lab else -b['fu'])
-        print(f"  {lab} {cn:13} mark {b['mk']:>10,.2f}  vol {VOL.get(cn,0)/1e6:5.0f}M  funding {'collects' if pay>0 else 'pays'} {abs(b['fu']):.0f}%/yr  | {'; '.join(b['s'])}")
+        print(f"  {lab} {cn:13} mark {b['mk']:>10,.2f}  vol {VOL.get(cn,0)/1e6:5.0f}M{EXT(b['fu'])}  | {'; '.join(b['s'])}")
 last=None
 for st,cn,name,entry,ex,key,fu,mk in rows:
     if st!=last: print(f"\n{st}"); last=st
-    sh='short' in name
-    crowd=(' SHORT PAYS' if fu<-20 else ' short collects' if fu>20 else '') if sh else (' CROWDED' if fu>20 else '')
-    print(f"  {cn:13} {name:28} mark {mk:,.2f}  fund {fu:+.0f}%{crowd}\n      {entry}" + (f"\n      {ex}" if ex else '') + (f"\n      {hist(key)}" if key else ''))
+    print(f"  {cn:13} {name:28} mark {mk:,.2f}{EXT(fu)}\n      {entry}" + (f"\n      {ex}" if ex else '') + (f"\n      {hist(key)}" if key else ''))
 
 # Catalysts prompt for the X agent: every LIVE/ARMED name, aligned ones first, with the setup and level to check against
 tick={c:t for c,t in universe()}
@@ -151,7 +149,7 @@ day=time.strftime('%Y-%m-%d')
 lines=[]
 for cn in sorted(names,key=lambda k:(k not in alset,k)):
     x=names[cn]; t=tick.get(cn,cn); sym=cn.split(':')[-1]
-    lines.append(f"- {sym} ({'underlying '+t+', ' if t not in (sym,cn) else ''}HL mark {x['mk']:,.2f}, funding {x['fu']:+.0f}%/yr{', ALIGNED' if cn in alset else ''})\n    " + "\n    ".join(x['s']))
+    lines.append(f"- {sym} ({'underlying '+t+', ' if t not in (sym,cn) else ''}HL mark {x['mk']:,.2f}{', ALIGNED' if cn in alset else ''})\n    " + "\n    ".join(x['s']))
 prompt=f"""You are researching catalysts on X for stock perps I may trade on Hyperliquid in the next 10 trading days. Today is {day}.
 Search X in English, Japanese, Chinese and Korean (Japanese/Korean/Taiwanese accounts matter most for the Asia and semis names). Prefer accounts with a record (analysts, funds, sell-side, sector specialists, people who post positions and later grade them) over loud ones; label each source smart or loud.
 
@@ -161,7 +159,7 @@ Names and the chart setup each one fits today (my levels, for context only):
 For EACH name give:
 1. Dated catalysts in the next 10 trading days: earnings (date, before/after the bell, consensus, implied move), guidance, investor days, product events, FDA/regulatory dates, lockups, index changes, big customer/supplier earnings that move it (e.g. NVDA for semis). Exact date and time zone, or say "date unconfirmed".
 2. Anything that would break the setup: downgrades, insider selling, dilution, lawsuits, export-control or tariff news, a fundamental change in the last 7 days.
-3. Crowding: is my side of the trade crowded? Retail/X chatter volume, short interest, options walls (largest call/put open interest strikes for the nearest monthly expiry), Hyperliquid funding mentions.
+3. Crowding: is my side of the trade crowded? Retail/X chatter volume, short interest, options walls (largest call/put open interest strikes for the nearest monthly expiry).
 4. Bull case and bear case, one line each, from the best account on each side (handle + date + link).
 5. Net read: supports / neutral / contradicts the setup, with one reason.
 
