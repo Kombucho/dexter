@@ -26,7 +26,7 @@ for r in json.load(open(os.path.join(DATA,'scan.json'))):
     if cn in have: continue
     cs=post({'type':'candleSnapshot','req':{'coin':cn,'interval':'1d','startTime':int(time.time()*1000)-800*86400000,'endTime':int(time.time()*1000)}})
     today=int(time.time())//86400*86400
-    b=[dict(t=x['t']//1000,o=float(x['o']),h=float(x['h']),l=float(x['l']),c=float(x['c']),v=float(x['v'])) for x in cs if x['t']//1000<today]  # drop today's unfinished bar
+    b=[dict(t=x['t']//1000,o=float(x['o']),h=float(x['h']),l=float(x['l']),c=float(x['c']),v=float(x['v'])) for x in cs if x['t']//1000<today and time.gmtime(x['t']//1000).tm_wday<5]  # drop today's unfinished bar and weekend bars (stock-session days only)
     with np.errstate(invalid='ignore',divide='ignore'): d=prep(cn,b,minlen=60)
     if not d: continue
     for k in ('r126','r63'):  # stock RS: last-bar percentile vs the Yahoo universe's last bar
