@@ -10,6 +10,7 @@ from strategies import T,KELL,prep
 from indicators import resample,sma,shift,rmax,rmin
 from data import universe,DATA
 from funding import post
+import ta
 ST=json.load(open(os.path.join(DATA,'strategies.json')))
 coin={t:c for c,t in universe()}
 V={}
@@ -32,12 +33,14 @@ for r in json.load(open(os.path.join(DATA,'scan.json'))):
         ref=np.array([x[k][-1] for x in T if not np.isnan(x[k][-1])]); d[k+'rk']=np.full(len(b),np.nan)
         if not np.isnan(d[k][-1]): d[k+'rk'][-1]=np.mean(ref<=d[k][-1])*100
     d['hl']=True; ALL.append(d)
+DBY={}
 rows=[]
 with np.errstate(invalid='ignore',divide='ignore'):
   for d in ALL:
     o,h,l,c,v=d['o'],d['h'],d['l'],d['c'],d['v']; e9,e21,e50=d['e9'],d['e21'],d['e50']; A=d['A']; i=len(c)-1
     cn=d['t'] if d.get('hl') else coin.get(d['t']); mk,fu=V.get(cn,(None,None))
     if mk is None: continue
+    DBY[cn]=d
     sc=mk/c[i] if d['t'].endswith(('.KS','.T')) else 1.0  # local currency -> perp price
     P=lambda x:f"{x*sc:,.2f}"
     lead=e9[i]>e21[i]>e50[i]; since_hi=19-int(np.argmax(h[i-19:i+1])); r63=d['r63'][i]; rk126=d['r126rk'][i]; rk63=d['r63rk'][i]
@@ -134,6 +137,16 @@ print("\nTOP (setup count, then LIVE before ARMED, then liquidity; untested rank
 for lab,T6 in (('LONG ',TOPL),('SHORT',TOPS)):
     for cn,b in T6:
         print(f"  {lab} {cn:13} mark {b['mk']:>10,.2f}  vol {VOL.get(cn,0)/1e6:5.0f}M{EXT(b['fu'])}  | {'; '.join(b['s'])}")
+SCAN={r['coin']:r for r in json.load(open(os.path.join(DATA,'scan.json')))}
+print("\nTA CARDS for the TOP names (+ agrees with the trade's side, - against, · neutral; a read to start from, not a signal):")
+for lab,T6 in (('LONG',TOPL),('SHORT',TOPS)):
+    for cn,b in T6:
+        d=DBY[cn]
+        with np.errstate(invalid='ignore',divide='ignore'): sc=b['mk']/d['c'][-1] if d['t'].endswith(('.KS','.T')) else 1.0; cd=ta.card(d,len(d['c'])-1,SCAN.get(cn,{}).get('h4'),sc,b['mk'])
+        fx=''
+        L=ta.fmt(cd,1 if lab=='LONG' else -1)
+        print(f"\n  {lab} {cn}  mark {b['mk']:,.2f}{fx}  ·  {L[0]}")
+        for x in L[1:]: print('      '+x)
 last=None
 for st,cn,name,entry,ex,key,fu,mk in rows:
     if st!=last: print(f"\n{st}"); last=st
