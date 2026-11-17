@@ -26,7 +26,8 @@
    "ema50": 29090,
    "atr": 900
   },
-  "not_before": "2026-11-17T21:20:00Z"
+  "not_before": "2026-11-17T21:20:00Z",
+  "stress_test_2026_11_17": "not wrong but at consensus: CTAs near max short, AAII bears 51%, bear catalysts already public; needs a NEW negative or a failed NVDA pop; ant-pop-fade is the sharper expression of the IPO-supply leg"
  },
  {
   "id": "btc-risk-off-short",
@@ -71,6 +72,105 @@
    "target": "EMA9 at the trigger (the bottom of the short zone); then flip to the short plan",
    "risk_pct": 0.5,
    "backtest": "BTC-USD 10y: n=29, target first 48%, median R:R 0.86, avg +0.14R, t 0.5 = no edge; ^NDX n=14 avg -0.01R. Buying before confirmation was worse (NDX -0.25R)"
-  }
+  },
+  "not_after": "2026-11-30T21:00:00Z",
+  "expiry": "the MSCI deletion of MSTR (the last scheduled forced seller) is done: close into it, no new shorts; see mstr-msci-long",
+  "stress_test_2026_11_17": "late and at consensus (crypto F&G 12, Binance OI -19%, ETF outflows paused); squeeze risk into the 75-77K liquidation/call clusters right at the stop"
+ },
+ {
+  "id": "memory-dram-long",
+  "opened": "2026-11-17",
+  "owner": "Pedro",
+  "source": "x-theses-2026-11-17.md T1",
+  "type": "long_reclaim",
+  "coin": "xyz:MU",
+  "side": "long",
+  "thesis": "DRAM equities priced a bust DRAM prices have not shown: DDR5 16Gb spot -2% from its high while MU is -34% (SK hynix -62%); TrendForce still calls Q4 DRAM contracts +10-15%. Contrarian, early. Alt: xyz:SKHY",
+  "targets": [
+   888,
+   990
+  ],
+  "risk_pct": 0.5,
+  "timing": "NVDA Tue 17 Nov 22:20 CET (HBM read); Korea Nov 1-20 exports ~Mon 23 Nov (unconfirmed); TrendForce Nov contracts end-Nov (unconfirmed); MU FQ1 Dec 15 or Dec 23 (unconfirmed)",
+  "kill": "DDR5 16Gb spot (@skylabintel daily) below $58.07, or TrendForce cuts its Q4/Q1 DRAM contract call to flat/negative, or a daily close under the 20d low",
+  "note": "TA 0/10 for a long on 17 Nov: counter-trend, so 0.5% risk and only on the EMA9 reclaim (buying a stretched downtrend before confirmation lost in our backtest, NDX -0.25R). MU already beat SNDK by ~30% in 20d, so the MU/SNDK pair has partly played out"
+ },
+ {
+  "id": "nand-short",
+  "opened": "2026-11-17",
+  "owner": "Pedro",
+  "source": "x-theses-2026-11-17.md T2",
+  "coin": "xyz:SNDK",
+  "side": "short",
+  "thesis": "NAND rolls over first: NAND spot -20% in two weeks, October contract flat; Sandisk LTAs cap its upside, so a flat contract hits SNDK harder than MU. Forming",
+  "zone": "EMA9 to EMA21 (weekday HL daily candles)",
+  "trigger": "a bounce into the zone that closes back under EMA9",
+  "stop": "zone top + 0.5 ATR (EMA50 sits 20%+ above the zone)",
+  "targets": [
+   800,
+   650
+  ],
+  "risk_pct": 0.5,
+  "timing": "SNDK 8:1 split after the close Thu 19 Nov: divide every level by 8 after it, and distrust the EMAs if HL candles are not split-adjusted; TrendForce Nov NAND contract end-Nov (unconfirmed)",
+  "kill": "NAND spot stops falling for two weekly prints AND TrendForce prints a rising Nov NAND contract; or a daily close above the stop",
+  "note": "TA 6/10 for the short; mark sits on the 20d low, so only the bounce entry. Relays conflict on the NAND contract (flat vs +15-20%)",
+  "stop_atr_above_zone": 0.5
+ },
+ {
+  "id": "ant-pop-fade",
+  "opened": "2026-11-17",
+  "owner": "Pedro",
+  "source": "x-theses-2026-11-17.md T3",
+  "type": "watch",
+  "coin": "xyz:ANT",
+  "side": "short",
+  "not_before": "2026-11-19T14:30:00Z",
+  "thesis": "Fade the ANT listing pop: index bids come late (MSCI pending, NDX fast entry ~Dec 3 announce, add Dec 10-21) while lock-up supply comes early (10% from day 1, ~299M shares Dec 15, Jan 5); SpaceX peaked day 3 and was -29% by its index add. Sharpest expression of the IPO-supply leg of ai-bubble-short",
+  "trigger": "only after a week-1 pop well above the $70-78 IPO range: short a daily close back under the day-1 close after a higher high; stop above the week-1 high; no pop = no trade",
+  "targets": [
+   78,
+   70
+  ],
+  "risk_pct": 0.5,
+  "timing": "prices Wed 18 Nov, trades Thu 19 Nov; MSCI Nov 30 (pending criteria); NDX announcement ~Thu 3 Dec; lock-up tranche Tue 15 Dec, then Jan 5",
+  "kill": "ANT holds above its day-1 close through the NDX announcement and the Dec 15 tranche passes without a down day",
+  "note": "n=1 analog (SPCX), all-loud holders except specialist @YUKICAPITALen; new listings squeeze hard: 0.5% risk max; HL pre-launch mark ~97 already prices a pop"
+ },
+ {
+  "id": "tsm-revenue-long",
+  "opened": "2026-11-17",
+  "owner": "Pedro",
+  "source": "x-theses-2026-11-17.md T4",
+  "type": "long_reclaim",
+  "coin": "xyz:TSM",
+  "side": "long",
+  "thesis": "TSMC runs ahead of its Q4 guide (Oct revenue NT$586.9B record, +59.7% y/y; Nov+Dec need only ~NT$554B/month for the midpoint) while the ADR is -23% off its high on rates and flows, not orders. Contrarian, early",
+  "targets": [
+   418,
+   440
+  ],
+  "risk_pct": 0.5,
+  "timing": "November revenue ~Thu 10 Dec (unconfirmed); needs the semis tape to stabilise (NVDA tonight)",
+  "kill": "November revenue below September NT$511.9B, or new export rules naming TSMC customers, or a daily close under the 20d low",
+  "note": "TA 0/10 for a long on 17 Nov; thin perp (OI ~$8M): fine at $100 notional, limit orders only"
+ },
+ {
+  "id": "mstr-msci-long",
+  "opened": "2026-11-17",
+  "owner": "Pedro",
+  "source": "x-theses-2026-11-17.md T6",
+  "type": "watch",
+  "coin": "xyz:MSTR",
+  "side": "long",
+  "not_before": "2026-11-30T21:00:00Z",
+  "thesis": "The MSCI deletion close (Mon 30 Nov) is the last scheduled forced seller of MSTR; after it the supply is gone and HL shorts pay longs. Mirror of the BTC short expiry. Weakly sourced (all loud)",
+  "trigger": "after the 30 Nov close: long only if BTC holds the 63K Deribit put cluster for 3 sessions and Farside ETF flows are not back in outflow; stop under the post-deletion low",
+  "targets": [
+   119,
+   134
+  ],
+  "risk_pct": 0.5,
+  "timing": "MSCI deletion Mon 30 Nov close; Strategy Monday 8-Ks; Deribit expiry Fri 27 Nov",
+  "kill": "ETF outflows resume and BTC breaks 63K in the 3 sessions after 30 Nov"
  }
 ]

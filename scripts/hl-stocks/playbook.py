@@ -122,16 +122,32 @@ def thesis_status():
         e9,e21,e50=_e(done,9)[-1],_e(done,21)[-1],_e(done,50)[-1]; A=_a(hi[:-1],lo[:-1],done)[-1]
         mk=V.get(cn,(cl[-1],0))[0]; sd=-1 if t['side']=='short' else 1
         lo_z,hi_z=sorted((e9,e21)); stop=e50+0.15*A if sd==-1 else e50-0.15*A
-        if sd==-1:
+        if t.get('stop_atr_above_zone') is not None: stop=hi_z+t['stop_atr_above_zone']*A  # EMA50 too far away (fast faller): stop a fixed ATR above the zone
+        typ=t.get('type','short_bounce'); n20=min(20,len(lo)-1)
+        if typ=='long_reclaim':  # thesis long: enter on a completed daily close back above EMA9, stop under the 20d low (MA/low cluster)
+            lo_z=hi_z=e9; low20=lo[-n20-1:-1].min(); stop=lo[-2]-0.15*A  # stop under the trigger day's low; the 20d low is the thesis kill
+            st=('KILL: daily close under the 20d low' if done[-1]<low20 else
+                'TRIGGERED: last session closed back above EMA9: long per plan' if done[-1]>e9 and mk-e9<=0.5*A else
+                'ABOVE EMA9, ran >0.5 ATR: no chase, wait for a retest' if done[-1]>e9 else
+                f"WAITING: needs a daily close above EMA9 {e9:,.2f} (mark {(e9/mk-1)*100:.1f}% under)")
+            plan=f"long on a daily close above EMA9 {e9:,.2f}, stop under the trigger day's low - 0.15 ATR ({stop:,.2f} if it were today), kill on a close under the 20d low {low20:,.2f}"
+        elif typ=='watch':  # no auto trigger (new listing, event trade): print the rule, Pedro decides
+            lo_z=hi_z=mk; stop=float('nan'); st=f"WATCH: {t['trigger']}"; plan=t['trigger']
+        if typ!='short_bounce': pass
+        elif sd==-1:
             st=('STOPPED/KILL: daily close above EMA50' if done[-1]>e50 else
                 'IN ZONE: trigger = a daily close back under EMA9' if lo_z<=mk<=hi_z else
                 'ABOVE ZONE (near stop): wait' if mk>hi_z else
                 f"WAITING: mark {(lo_z/mk-1)*100:.1f}% under the zone, no chase")
             # last COMPLETED session tagged EMA9 and closed back under it, and the mark hasn't already run > 0.5 ATR away
             if hi[-2]>=e9>done[-1] and e9-mk<=0.5*A: st='TRIGGERED: last session tagged EMA9 and closed back under: short per plan'
+            plan=f"short a bounce into {lo_z:,.2f}-{hi_z:,.2f} (EMA9-EMA21) that closes back under EMA9, stop {stop:,.2f}"
         nb=t.get('not_before')
         if nb and time.time()<time.mktime(time.strptime(nb,'%Y-%m-%dT%H:%M:%SZ'))-time.timezone:
             st=f"TIMING GATE until {nb} UTC (no entry yet). Chart status: {st}"
+        na=t.get('not_after')
+        if na and time.time()>time.mktime(time.strptime(na,'%Y-%m-%dT%H:%M:%SZ'))-time.timezone:
+            st=f"EXPIRED {na} UTC: {t.get('expiry','the thesis window has closed: no new entries, close what is open')}"
         bl=t.get('bounce_long')
         if bl:  # Pedro's confirmed-bounce long, 0.5% risk, untested edge (see theses.json backtest note)
             e9s,As=_e(done,9),_a(hi[:-1],lo[:-1],done); lvl=e9s[-1]-As[-1]
@@ -143,12 +159,14 @@ def thesis_status():
             else: bst=f"WAITING: needs a daily close above {lvl:,.0f} (EMA9 {e9s[-1]:,.0f} - 1 ATR); last close {done[-1]:,.0f}"
             st+=f"\n      bounce long: {bst}  [{bl['backtest'].split(' = ')[0]}, no edge]"
         rep=f"\n      replaces: {', '.join(t['replaces'])} (dropped from TOP)" if t.get('replaces') else ''
-        txt=(f"  {t['id']}: {t['side'].upper()} {cn}  mark {mk:,.2f}  zone {lo_z:,.2f}-{hi_z:,.2f}  stop {stop:,.2f} ({abs(stop/hi_z-1)*100:.1f}% past the zone edge, {abs(stop/mk-1)*100:.1f}% from mark)  ATR {A:,.2f} ({A/mk*100:.1f}%)  targets {', '.join(f'{x:,}' for x in t['targets'])}"
-             f"\n      {st}\n      timing: {t['timing']}{rep}")
+        tg=', '.join(f'{x:,}' for x in t['targets'])
+        txt=(f"  {t['id']}: {t['side'].upper()} {cn}  mark {mk:,.2f}  ATR {A:,.2f} ({A/mk*100:.1f}%)  targets {tg}"
+             f"\n      plan: {plan}" + (f" (stop {abs(stop/(hi_z if sd==-1 else lo_z)-1)*100:.1f}% from the entry edge)" if stop==stop else '') + f", {t.get('risk_pct','?')}% risk"
+             f"\n      {st}\n      timing: {t['timing']}" + (f"\n      kill: {t['kill']}" if typ!='short_bounce' else '') + rep)
         bars=[dict(t=x['t']//1000,o=float(x['o']),h=float(x['h']),l=float(x['l']),c=float(x['c']),v=float(x['v'])) for x in cs[:-1]]
         with np.errstate(invalid='ignore',divide='ignore'):
             d=prep(cn,bars,minlen=60); cd=ta.card(d,len(d['c'])-1,SCANH.get(cn),1.0,mk) if d else None
-        out.append(dict(t=t,cn=cn,mk=mk,zone=(lo_z,hi_z),stop=stop,A=A,st=st,txt=txt,cd=cd))
+        out.append(dict(t=t,cn=cn,mk=mk,zone=(lo_z,hi_z),stop=stop,A=A,st=st,txt=txt,cd=cd,plan=plan))
     return out
 SCANH={r['coin']:r.get('h4') for r in json.load(open(os.path.join(DATA,'scan.json')))}
 TS=thesis_status()
@@ -231,7 +249,7 @@ for x in TS:
         pro=[(tt if k in('Pattern','RSI div','Volume') else k) for k,tt,v in cd['votes'] if v==sd]; con=[tt for k,tt,v in cd['votes'] if v==-sd]
         c=(f"\n    my TA card ({t['side'].upper()}): {a}/{len(cd['votes'])} agree, {n-a} against. For: {', '.join(pro) or 'none'}. Against: {', '.join(con) or 'none'}."
            + (f" Support {cd['sup']:,.2f}." if cd['sup'] else '') + (f" Resistance {cd['res']:,.2f}." if cd['res'] else ''))
-    th_lines.append(f"- {x['cn'].split(':')[-1]} {t['side'].upper()} (HL mark {x['mk']:,.2f}): {t['thesis']}\n    plan: short a bounce into {x['zone'][0]:,.0f}-{x['zone'][1]:,.0f} (EMA9-EMA21) that closes back under EMA9, stop {x['stop']:,.0f}, targets {', '.join(f'{v:,}' for v in t['targets'])}. Status: {x['st']}{c}")
+    th_lines.append(f"- {x['cn'].split(':')[-1]} {t['side'].upper()} (HL mark {x['mk']:,.2f}): {t['thesis']}\n    plan: {x['plan']}, targets {', '.join(f'{v:,}' for v in t['targets'])}. Status: {x['st']}{c}")
 prompt=f"""You are researching catalysts, sentiment and technicians' views on X for stock perps I may trade on Hyperliquid in the next 10 trading days. Today is {day}.
 Search X in English, Japanese, Chinese and Korean (Japanese/Korean/Taiwanese accounts matter most for the Asia and semis names). Prefer accounts with a record (analysts, funds, sell-side, sector specialists, people who post positions and later grade them) over loud ones; label each source smart or loud.
 
