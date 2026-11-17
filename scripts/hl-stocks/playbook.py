@@ -232,7 +232,7 @@ for x in TS:
         c=(f"\n    my TA card ({t['side'].upper()}): {a}/{len(cd['votes'])} agree, {n-a} against. For: {', '.join(pro) or 'none'}. Against: {', '.join(con) or 'none'}."
            + (f" Support {cd['sup']:,.2f}." if cd['sup'] else '') + (f" Resistance {cd['res']:,.2f}." if cd['res'] else ''))
     th_lines.append(f"- {x['cn'].split(':')[-1]} {t['side'].upper()} (HL mark {x['mk']:,.2f}): {t['thesis']}\n    plan: short a bounce into {x['zone'][0]:,.0f}-{x['zone'][1]:,.0f} (EMA9-EMA21) that closes back under EMA9, stop {x['stop']:,.0f}, targets {', '.join(f'{v:,}' for v in t['targets'])}. Status: {x['st']}{c}")
-prompt=f"""You are researching catalysts on X for stock perps I may trade on Hyperliquid in the next 10 trading days. Today is {day}.
+prompt=f"""You are researching catalysts, sentiment and technicians' views on X for stock perps I may trade on Hyperliquid in the next 10 trading days. Today is {day}.
 Search X in English, Japanese, Chinese and Korean (Japanese/Korean/Taiwanese accounts matter most for the Asia and semis names). Prefer accounts with a record (analysts, funds, sell-side, sector specialists, people who post positions and later grade them) over loud ones; label each source smart or loud.
 
 Names, the side, the chart setup each one fits today and my TA card (Ichimoku D/W/4h, MAs, RSI14 + divergence, MACD, ADX, volume, patterns; levels for context only):
@@ -246,10 +246,13 @@ For EACH name give:
 2. Anything that would break the setup: downgrades, insider selling, dilution, lawsuits, export-control or tariff news, a fundamental change in the last 7 days.
 3. Crowding: is my side of the trade crowded? Retail/X chatter volume, short interest, options walls (largest call/put open interest strikes for the nearest monthly expiry).
 4. Bull case and bear case, one line each, from the best account on each side (handle + date + link).
-5. Technicians: what do chart accounts with a record see (patterns, key levels, invalidation)? Do they agree or disagree with my TA card, and on which point? Say whether their view is the same chart read as mine (an echo) or brings independent information (flows, positioning, a level the card misses).
-6. Net read: supports / neutral / contradicts the setup, with one reason.
+5. Sentiment shift: how has the tone on X moved over the last 5-7 days (bullish to bearish, bearish to bullish, unchanged)? Name what flipped it (a print, a downgrade, a price level breaking) and whether the smart accounts moved before or after the loud ones. Give 2-3 dated posts that show the shift.
+6. Technicians: what do chart accounts with a record see (patterns, key levels, invalidation)? Do they agree or disagree with my TA card, and on which point? Say whether their view is the same chart read as mine (an echo) or brings independent information (flows, positioning, a level the card misses).
+7. Net read: supports / neutral / contradicts the setup, with one reason.
 
 For each standing thesis also: what would make it wrong this week (the strongest bull case from an account with a record), positioning (ETF flows, futures basis/open interest, options walls for the nearest monthly expiry; for BTC: treasury-company buying or selling, MSTR mNAV, liquidation clusters), and whether the relief bounce into my zone looks likely before it fails.
+
+Then a market-mood block (whole market, before the macro dates): fear/greed index, equity put/call ratio, AAII bull-bear spread, VIX and its term structure (contango or backwardation), crypto fear & greed and funding for BTC. For each give today's reading, the reading a week ago and where it sits versus the last year. Then the X tone: is it capitulation (forced selling, "I'm out" posts, smart accounts starting to buy), steady fear, complacency or euphoria? Has that shifted in the last 5-7 days, and what moved it? Say whether extreme readings argue for a relief bounce first (which is where my standing shorts want to enter) or for continuation.
 
 Then a macro block: dated prints and events in the next 10 trading days (CPI, PPI, FOMC and Fed speakers, jobs, retail sales, NVDA earnings, BOJ/BOK, Korea export prints, Japan margin data, option expiry), and what X expects from each.
 
