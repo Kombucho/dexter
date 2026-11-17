@@ -62,6 +62,15 @@
    "ema21": 74204,
    "ema50": 77149,
    "atr": 3049
+  },
+  "bounce_long": {
+   "added": "2026-11-16",
+   "trigger": "a completed daily close (00:00 UTC = 01:00 CET) back above EMA9 - 1 ATR, after a close stretched >=1.5 ATR under EMA9 in the last 10 days",
+   "entry": "next open",
+   "stop": "under the trigger day's low",
+   "target": "EMA9 at the trigger (the bottom of the short zone); then flip to the short plan",
+   "risk_pct": 0.5,
+   "backtest": "BTC-USD 10y: n=29, target first 48%, median R:R 0.86, avg +0.14R, t 0.5 = no edge; ^NDX n=14 avg -0.01R. Buying before confirmation was worse (NDX -0.25R)"
   }
  }
 ]

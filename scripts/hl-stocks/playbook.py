@@ -132,6 +132,16 @@ def thesis_status():
         nb=t.get('not_before')
         if nb and time.time()<time.mktime(time.strptime(nb,'%Y-%m-%dT%H:%M:%SZ'))-time.timezone:
             st=f"TIMING GATE until {nb} UTC (no entry yet). Chart status: {st}"
+        bl=t.get('bounce_long')
+        if bl:  # Pedro's confirmed-bounce long, 0.5% risk, untested edge (see theses.json backtest note)
+            e9s,As=_e(done,9),_a(hi[:-1],lo[:-1],done); lvl=e9s[-1]-As[-1]
+            stretched=any((e9s[-k]-done[-k])/As[-k]>=1.5 for k in range(2,12))
+            if done[-1]>=lvl and stretched and mk<e9s[-1]:
+                sl=lo[-2]; R=(e9s[-1]-mk)/(mk-sl) if mk>sl else 0
+                bst=f"TRIGGERED: long now ~{mk:,.0f}, stop {sl:,.0f} (trigger day's low), target {e9s[-1]:,.0f}, R:R {R:.1f}, {bl['risk_pct']}% risk"
+            elif not stretched: bst='OFF: no stretched close in the last 10 days'
+            else: bst=f"WAITING: needs a daily close above {lvl:,.0f} (EMA9 {e9s[-1]:,.0f} - 1 ATR); last close {done[-1]:,.0f}"
+            st+=f"\n      bounce long: {bst}  [{bl['backtest'].split(' = ')[0]}, no edge]"
         rep=f"\n      replaces: {', '.join(t['replaces'])} (dropped from TOP)" if t.get('replaces') else ''
         txt=(f"  {t['id']}: {t['side'].upper()} {cn}  mark {mk:,.2f}  zone {lo_z:,.2f}-{hi_z:,.2f}  stop {stop:,.2f} ({abs(stop/hi_z-1)*100:.1f}% past the zone edge, {abs(stop/mk-1)*100:.1f}% from mark)  ATR {A:,.2f} ({A/mk*100:.1f}%)  targets {', '.join(f'{x:,}' for x in t['targets'])}"
              f"\n      {st}\n      timing: {t['timing']}{rep}")
