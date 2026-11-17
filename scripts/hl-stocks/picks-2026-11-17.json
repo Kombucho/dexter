@@ -1,0 +1,38 @@
+{
+ "date": "2026-11-17",
+ "grade_on": "2026-11-24",
+ "revised": "10:30 CET after playbook 09:39 + x-catalysts-2026-11-17-0939.md (first run with sentiment shift + market mood); $570 account, 1% risk = ~$5.7",
+ "score_note": "chart score is a filter, untested, no backtest edge",
+ "marks_0939cet": {"AAPL": 351.43, "LLY": 1428.3, "MRNA": 214.36, "AMZN": 257.49, "AAOI": 45.16, "HIMS": 18.40, "DRAM": 39.20, "SKHY": 123.15, "SP500": 7403.8, "SPCX": 137.59, "XYZ100": 27180, "BTC": 64315},
+ "mood": "equities steady fear, not capitulation (CNN F&G 30, VIX 22.9 flat term structure, junk bonds neutral); crypto near capitulation (F&G 12, Binance OI -19% w/w, funding <=0); AAII bears 51%, CTAs short: relief bounce first is the base case, NVDA 22:20 decides",
+ "macro": "retail sales Tue 14:30; NVDA Tue 22:20 (call 23:00); VIX expiry + FOMC minutes Wed 20:00; ANT prices Wed / trades Thu 19; opex Fri 20; Korea exports Mon 23 01:00; Bessent NVDA deadline ~Wed 25; PCE/GDP Wed 25; US closed Thu 26; Deribit expiry Fri 27; MSCI Mon 30 (all CET)",
+ "rule_today": "no new entry before NVDA 22:20 CET; re-read after the print",
+ "trades": [
+  {"coin": "xyz:LLY", "side": "long", "status": "resting limit, only long kept",
+   "ta": "6/10 for, 1 against (bearish RSI divergence)", "x": "supports; HL shorts pay longs; 1,440 call wall pins it into Fri opex",
+   "entry": [1400, 1415], "stop": 1325, "tp": [1550, 1700], "risk_pct": 1.0,
+   "note": "buy the 1,400 put wall, not the 1,443.50 breakout under a call-wall pin; alt: daily close > 1,460 after Fri 20 opex; stop under the 1,333 support cluster"},
+  {"coin": "xyz:DRAM", "side": "short", "status": "after NVDA, bounce entry",
+   "ta": "5/10 for, 0 against", "x": "supports, binary on NVDA; HL longs pay 11.9%",
+   "entry": [42.5, 43.0], "stop": 46.3, "tp": [39.3, 36.7], "risk_pct": 0.75,
+   "note": "short the bounce into the 42.76 gamma flip that closes red; LIVE entry at 39.35 skipped (stop 17% away, sits on the 40 put wall)"},
+  {"coin": "xyz:HIMS", "side": "short", "status": "ARMED alert",
+   "entry": [21.5, 24.2], "stop": "bounce high, above EMA21 24.25", "tp": [18.4, 14.0], "risk_pct": 0.5,
+   "note": "25% of float short + Lilly/Peptides+ headlines = squeeze risk; only the bounce retest, HL OI $1.5M"},
+  {"coin": "xyz:AAOI", "side": "short", "status": "ARMED alert",
+   "entry": [53.1, 63.7], "stop": "bounce high, above EMA21", "tp": [45.2, 38], "risk_pct": 0.5,
+   "note": "22% of float short, Needham cut; never short the breakdown at 45, only the bounce; HL OI $1.8M"}
+ ],
+ "theses": {
+  "XYZ100": "unchanged; NDX gamma flip 27,864 = zone bottom (stall there is consistent); bear catalysts already out, so failure needs a NVDA guide that fades after a pop or a new negative",
+  "BTC": "unchanged zone; stop 77,120 sits ON the 77K Deribit call cluster and near the 75.3K short-liquidation cluster: suggest 78,600 (above 77-78K) with risk cut to 0.5%; bounce long still no edge"
+ },
+ "skipped": {
+  "AAPL": "breakout failed back under 356.27, mark on the 350 put wall, NVDA beat rotates out of the hiding place; pull yesterday's 350-354 limit until after NVDA",
+  "MRNA": "contradicts: norovirus Ph3 miss, 3/10 card, entry already 4% above the mark",
+  "AMZN": "contradicts: trigger 6% away, ANT IPO cuts both ways",
+  "SKHY": "late: consensus short, SKHX longs flushed, entry on the 120 neckline before NVDA; revisit on a daily close < 120",
+  "SP500": "neutral: shorting after a -1.9% day into negative gamma + CTAs short; XYZ100 thesis is the cleaner vehicle",
+  "SPCX": "contradicts: 1/10 card, Citi PT raise, dealer floor 133-135"
+ }
+}
