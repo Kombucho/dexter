@@ -69,6 +69,55 @@ def daily(sym):
     return out
 
 
+YF = {'SAMSUNG': '005930.KS', 'SKHYNIX': '000660.KS', 'ZHONGJI': '300308.SZ'}   # OKX name -> Yahoo ticker when they differ
+
+
+def yahoo(sym):
+    """Underlying's 10y Yahoo daily bars {date: [o, h, l, c, shares]}, cached a day; {} when Yahoo has nothing."""
+    p = f'{DATA}/yahoo/{sym}.json'
+    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 86400:
+        return json.load(open(p))
+    out = {}
+    try:
+        u = f'https://query1.finance.yahoo.com/v8/finance/chart/{YF.get(sym, sym)}?range=10y&interval=1d'
+        r = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20))['chart']['result'][0]
+        q, tz = r['indicators']['quote'][0], r['meta'].get('gmtoffset', 0)
+        for ts, o, h, l, c, v in zip(r['timestamp'], q['open'], q['high'], q['low'], q['close'], q['volume']):
+            if None not in (o, h, l, c):
+                out[datetime.fromtimestamp(ts + tz, timezone.utc).strftime('%Y-%m-%d')] = [o, h, l, c, v or 0]
+    except Exception:
+        pass
+    os.makedirs(os.path.dirname(p), exist_ok=True); json.dump(out, open(p, 'w'))
+    return out
+
+
+def stitch(sym, bars):
+    """Young perps: prepend the underlying's pre-listing daily bars so the 50/63/200-day context exists from day one.
+    Scaled at the seam: k = median perp/stock close ratio over the first 10 shared days (handles FX, units, and
+    splits later in the overlap), kept only if those 10 days agree within 3% on the median day. (No seam-jump test:
+    listing-day perp prints run up to 20%+ off the stock and would reject good joins.)
+    (Not a correlation of daily changes: Asian closes are ~15h before the perp's UTC-midnight bar.) Signals still fire only
+    on perp bars; returns (bars, n_prepended)."""
+    if len(bars) >= 260:
+        return bars, 0
+    y = yahoo(sym)
+    day = lambda t: datetime.fromtimestamp(t / 1000, timezone.utc).strftime('%Y-%m-%d')
+    pc = {day(b[0]): b[4] for b in bars if b[6]}
+    both = sorted(set(pc) & set(y))
+    if len(both) < 10:
+        return bars, 0
+    a, b = np.array([pc[k] for k in both]), np.array([y[k][3] for k in both])
+    k = float(np.median(a[:10] / b[:10]))
+    if np.median(np.abs(a[:10] / (k * b[:10]) - 1)) > 0.03:
+        return bars, 0
+    first = day(bars[0][0])
+    pre = [[int(datetime.strptime(dt, '%Y-%m-%d').replace(tzinfo=timezone.utc).timestamp() * 1000),
+            o * k, h * k, l * k, c * k, v * c * k, True] for dt, (o, h, l, c, v) in sorted(y.items()) if dt < first]
+    if not pre:
+        return bars, 0
+    return pre + bars, len(pre)
+
+
 def prep(bars):
     a = np.array([b[:6] for b in bars], float)
     d = dict(t=a[:, 0].astype(np.int64), o=a[:, 1], h=a[:, 2], l=a[:, 3], c=a[:, 4], v=a[:, 5])
@@ -146,7 +195,10 @@ def main():
     for s in syms:
         b = daily(s)
         if len(b) >= 30:
-            data[s] = (prep(b), bool(b[-1][6]))
+            b, npre = stitch(s, b)
+            d = prep(b)
+            d['npre'] = npre
+            data[s] = (d, bool(b[-1][6]))
     now = datetime.now(timezone.utc)
     book.setdefault('shadow', [])
     # 1) new signals on each name's last completed bar, entered at the next bar's open. Every signal goes in the
