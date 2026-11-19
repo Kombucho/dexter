@@ -27,3 +27,4 @@ data/okx-stocks/5m/
 data/okx-stocks/*.log
 data/okx-stocks/open4_trades.json
 data/okx-stocks/delta5m/
+data/okx-stocks/m1cache/
