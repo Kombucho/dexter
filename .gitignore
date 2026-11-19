@@ -23,3 +23,6 @@ data/hl-stocks/weekend.json
 __pycache__/
 data/hl-stocks/asia/*.T.json
 data/hl-stocks/asia/_*.json
+data/okx-stocks/5m/
+data/okx-stocks/*.log
+data/okx-stocks/open4_trades.json
