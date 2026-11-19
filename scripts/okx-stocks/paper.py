@@ -18,9 +18,15 @@ LOG = f'{OUT}/{today}' + ('' if RVMIN == 1.5 else f'-rv{RVMIN:g}') + '.jsonl'
 start = time.time()
 
 
+LEDGER = os.path.join(DIR, '../ledger.jsonl')     # shared with book.py: every entry, skip and exit
+
+
 def log(ev):
     ev['at'] = datetime.now(ET).strftime('%H:%M:%S')
     open(LOG, 'a').write(json.dumps(ev) + '\n')
+    if ev['ev'] in ('entry', 'exit', 'skip', 'open_range'):
+        src = 'orb' if RVMIN == 1.5 else f'orb-rv{RVMIN:g} (no-edge demo)'
+        open(LEDGER, 'a').write(json.dumps({'ts': datetime.utcnow().isoformat()[:19] + 'Z', 'src': src, 'day': str(today), **ev}) + '\n')
     print(json.dumps(ev), flush=True)
 
 

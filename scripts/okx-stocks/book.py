@@ -131,6 +131,14 @@ def rule_exit(rule, d, j, side):
             'close_above_s5': c > d['s5'][j], 'close_below_s5': c < d['s5'][j]}[kind]
 
 
+LEDGER = f'{DATA}/ledger.jsonl'     # every signal (taken or skipped), entry and exit: kept in git for the post-mortem
+
+
+def ledger(ev):
+    ev = {'ts': datetime.now(timezone.utc).isoformat()[:19] + 'Z', 'src': 'book', **ev}
+    open(LEDGER, 'a').write(json.dumps(ev, default=float) + '\n')
+
+
 def main():
     book = json.load(open(BOOK)) if os.path.exists(BOOK) else {'equity': EQ0, 'open': [], 'closed': [], 'seen': {}}
     syms = universe()
@@ -140,36 +148,9 @@ def main():
         if len(b) >= 30:
             data[s] = (prep(b), bool(b[-1][6]))
     now = datetime.now(timezone.utc)
-    # 1) manage open positions bar by bar (stops on every bar incl. live, rule exits on completed closes)
-    still = []
-    for p in book['open']:
-        d, last_done = data.get(p['sym'], (None, True))
-        if d is None:
-            still.append(p); continue
-        side, px, why = p['side'], None, None
-        k0 = int(np.searchsorted(d['t'], p['entry_t']))
-        for j in range(max(k0, p.get('checked', k0)), len(d['t'])):
-            live = (j == len(d['t']) - 1) and not last_done
-            if (d['l'][j] <= p['stop']) if side > 0 else (d['h'][j] >= p['stop']):
-                px = min(d['o'][j], p['stop']) if side > 0 else max(d['o'][j], p['stop']); why = 'stop'
-                break
-            if live:
-                break
-            p['checked'] = j + 1
-            days = j - k0 + 1
-            if rule_exit(p['rule'], d, j, side):
-                px, why = d['c'][j], 'rule exit'; break
-            if days >= p['max_days']:
-                px, why = d['c'][j], 'time stop'; break
-        if px is None:
-            p['mark'] = float(d['c'][-1])
-            still.append(p); continue
-        px *= (1 - side * SLIP)
-        pnl = p['notional'] * (side * (px / p['e'] - 1) - 2 * FEE)
-        book['equity'] += pnl
-        book['closed'].append({**p, 'exit': px, 'pnl': pnl, 'why': why, 'closed_at': now.isoformat()[:16]})
-    book['open'] = still
-    # 2) new signals on each name's last completed bar, entered at the next bar's open
+    book.setdefault('shadow', [])
+    # 1) new signals on each name's last completed bar, entered at the next bar's open. Every signal goes in the
+    #    ledger; skipped ones become shadow positions (same rules, no money) so the caps can be judged later.
     held = {p['sym'] for p in book['open']}
     new = []
     for s, (d, last_done) in data.items():
@@ -182,8 +163,6 @@ def main():
     # priority: sleeve order, then the tightest stop (least risk at the $50 floor)
     new = sorted(new, key=lambda x: (x[0], abs(x[6]['o'][x[7] + 1] - x[3]) / x[6]['o'][x[7] + 1]))
     for _, s, sleeve, stop, rule, mx, d, i in new:
-        if s in held:
-            continue
         side = SLEEVES[sleeve][0]
         e = float(d['o'][i + 1]) * (1 + side * SLIP)
         if side * (e - stop) <= 0:
@@ -192,26 +171,71 @@ def main():
         risk = notional * abs(e - stop) / e
         used = sum(p['notional'] for p in book['open'])
         open_risk = sum(p['risk_usd'] for p in book['open'])
-        why = ('risk > 1% at the $50 floor' if risk > MAXRISK * book['equity'] else
+        why = ('already holding this name' if s in held else
+               'risk > 1% at the $50 floor' if risk > MAXRISK * book['equity'] else
                'sleeve full' if sum(p['sleeve'] == sleeve for p in book['open']) >= PER_SLEEVE else
                'book risk cap' if open_risk + risk > BOOKRISK * book['equity'] else
                'leverage cap' if used + notional > LEV * book['equity'] else None)
-        if why:
-            book.setdefault('skipped', []).append({'sym': s, 'sleeve': sleeve, 'why': why, 'risk': round(risk, 2)})
-            continue
         late = (now.timestamp() * 1000 - d['t'][i + 1]) > 15 * 60_000
-        p = {'sym': s, 'sleeve': sleeve, 'side': side, 'e': e, 'stop': stop, 'notional': round(notional, 2),
-             'risk_usd': round(notional * abs(e - stop) / e, 2), 'rule': list(rule), 'max_days': mx,
-             'entry_t': int(d['t'][i + 1]), 'opened': now.isoformat()[:16], 'fill': 'next open (replayed)' if late else 'next open',
-             'mark': float(d['c'][-1])}
-        book['open'].append(p); held.add(s)
-        # today's live bar may already have hit the stop
-        if (d['l'][i + 1] <= stop) if side > 0 else (d['h'][i + 1] >= stop):
-            px = (min(d['o'][i + 1], stop) if side > 0 else max(d['o'][i + 1], stop)) * (1 - side * SLIP)
-            pnl = notional * (side * (px / e - 1) - 2 * FEE)
-            book['equity'] += pnl
-            book['open'].remove(p); held.discard(s)
-            book['closed'].append({**p, 'exit': px, 'pnl': pnl, 'why': 'stop (same bar)', 'closed_at': now.isoformat()[:16]})
+        p = {'sym': s, 'sleeve': sleeve, 'side': side, 'e': e, 'stop': stop, 'stop0': stop, 'notional': round(notional, 2),
+             'risk_usd': round(risk, 2), 'rule': list(rule), 'max_days': mx, 'entry_t': int(d['t'][i + 1]),
+             'opened': now.isoformat()[:16], 'fill': 'next open (replayed)' if late else 'next open', 'mark': float(d['c'][-1]),
+             'kind': 'shadow' if why else 'paper', 'mfe': 0.0, 'mae': 0.0}
+        c, A = d['c'][i], d['A'][i]
+        ledger({'ev': 'signal', 'sym': s, 'sleeve': sleeve, 'side': 'long' if side > 0 else 'short',
+                'signal_day': datetime.fromtimestamp(d['t'][i] / 1000, timezone.utc).strftime('%Y-%m-%d'),
+                'decision': f'skipped: {why}' if why else 'taken', 'entry': round(e, 6), 'stop': round(stop, 6),
+                'stop_pct': round(abs(e - stop) / e * 100, 2), 'notional': round(notional, 2), 'risk_usd': round(risk, 2),
+                'fill': p['fill'], 'backtest': SLEEVES[sleeve][1],
+                'ctx': {'close': float(c), 'atr_pct': round(float(A / c * 100), 2), 'vs_ema21_atr': round(float((c - d['e21'][i]) / A), 2),
+                        'vs_ema50_atr': round(float((c - d['e50'][i]) / A), 2), 'ret_63d_pct': None if np.isnan(d['r63'][i]) else round(float(d['r63'][i] * 100), 1),
+                        'rsi2': None if np.isnan(d['r2'][i]) else round(float(d['r2'][i]), 1), 'usd_vol_day': round(float(d['v'][i]))}})
+        if why:
+            book['shadow'].append(p)
+        else:
+            book['open'].append(p); held.add(s)
+    # 2) manage paper and shadow positions bar by bar (stops on every bar incl. the live one and the entry bar,
+    #    rule exits on completed closes), tracking best/worst excursion in R
+    for key in ('open', 'shadow'):
+        still = []
+        for p in book[key]:
+            d, last_done = data.get(p['sym'], (None, True))
+            if d is None:
+                still.append(p); continue
+            side, px, why = p['side'], None, None
+            R0 = abs(p['e'] - p['stop0'])
+            k0 = int(np.searchsorted(d['t'], p['entry_t']))
+            for j in range(max(k0, p.get('checked', k0)), len(d['t'])):
+                live = (j == len(d['t']) - 1) and not last_done
+                p['mfe'] = max(p['mfe'], side * ((d['h'][j] if side > 0 else d['l'][j]) - p['e']) / R0)
+                p['mae'] = min(p['mae'], side * ((d['l'][j] if side > 0 else d['h'][j]) - p['e']) / R0)
+                if (d['l'][j] <= p['stop']) if side > 0 else (d['h'][j] >= p['stop']):
+                    px = min(d['o'][j], p['stop']) if side > 0 else max(d['o'][j], p['stop'])
+                    why = 'stop (entry day)' if j == k0 else 'stop'
+                    break
+                if live:
+                    break
+                p['checked'] = j + 1
+                if rule_exit(p['rule'], d, j, side):
+                    px, why = d['c'][j], 'rule exit'; break
+                if j - k0 + 1 >= p['max_days']:
+                    px, why = d['c'][j], 'time stop'; break
+            if px is None:
+                p['mark'] = float(d['c'][-1])
+                still.append(p); continue
+            px *= (1 - side * SLIP)
+            pnl = p['notional'] * (side * (px / p['e'] - 1) - 2 * FEE)
+            days = (d['t'][min(j, len(d['t']) - 1)] - p['entry_t']) / 86400_000 + 1
+            if key == 'open':
+                book['equity'] += pnl
+                book['closed'].append({**p, 'exit': px, 'pnl': pnl, 'why': why, 'closed_at': now.isoformat()[:16]})
+            else:
+                book.setdefault('shadow_closed', []).append({**p, 'exit': px, 'pnl': pnl, 'why': why, 'closed_at': now.isoformat()[:16]})
+            ledger({'ev': 'exit', 'kind': p['kind'], 'sym': p['sym'], 'sleeve': p['sleeve'], 'side': 'long' if side > 0 else 'short',
+                    'entry': round(p['e'], 6), 'exit': round(float(px), 6), 'why': why, 'pnl_usd': round(float(pnl), 2),
+                    'R': round(float(pnl / p['risk_usd']), 2) if p['risk_usd'] else None, 'days': int(days),
+                    'mfe_R': round(p['mfe'], 2), 'mae_R': round(p['mae'], 2), 'equity_after': round(book['equity'], 2) if key == 'open' else None})
+        book[key] = still
     json.dump(book, open(BOOK, 'w'), indent=1, default=float)
     report(book, len(data))
 
@@ -231,11 +255,11 @@ def report(book, n):
                   f"(risk ${p['risk_usd']:.2f}) now {p['mark']:.4g} {u:+.2f}  [{p['fill']}]")
         for p in cl[-5:]:
             print(f"   closed {p['sym']:10s} {p['why']:16s} ${p['pnl']:+.2f}")
-    if book.get('skipped'):
-        by = {}
-        for x in book['skipped']:
-            by.setdefault(x['why'], []).append(x['sym'])
-        print('\nskipped: ' + ' · '.join(f"{k}: {', '.join(v)}" for k, v in by.items()))
+    if book.get('shadow') or book.get('shadow_closed'):
+        sh = book.get('shadow', []); sc = book.get('shadow_closed', [])
+        u = sum(p['notional'] * p['side'] * (p['mark'] / p['e'] - 1) for p in sh)
+        print(f"\nshadow (skipped by the caps, tracked without money): open {len(sh)} {', '.join(p['sym'] for p in sh)} "
+              f"unrealized ${u:+.2f} · closed {len(sc)} ${sum(p['pnl'] for p in sc):+.2f}")
     print(f"open risk ${sum(p['risk_usd'] for p in book['open']):.2f} of ${BOOKRISK * book['equity']:.0f} cap")
 
 
