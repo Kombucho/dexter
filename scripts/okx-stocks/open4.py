@@ -11,7 +11,10 @@ Rules fixed before looking at results:
     the day decides; unconfirmed = no trade (control: take it anyway).
  4. Enter at the touch (stop order, gap = fill at open). Target = 25% into the next level beyond the trigger level.
     Stop = 30-min swing low/high (variant: beyond the 5m cloud). Breakeven once price is halfway to target
-    (applied from the next bar). Flat at 16:00 ET. A side with no level beyond its trigger is off that day. Same-bar stop+target counts as the stop.
+    (applied from the next bar). Flat at 16:00 ET.
+    5m bars can't say whether the touch came before or after the bar's other extreme, so entry at the touch is run
+    pessimistic (in the entry bar only the stop counts) and optimistic (everything counts); the unbiased version
+    enters at the trigger bar's close (default). A side with no level beyond its trigger is off that day. Same-bar stop+target counts as the stop.
 Window 9:30-12:00 ET entries, US trading days. Fees 0.05% per side, funding ignored (intraday)."""
 import glob, json, os, sys
 from datetime import datetime, date
@@ -60,37 +63,74 @@ def levels(h, l, v, px):
     return out
 
 
-def day_trades(sym, d, wait_min, confirm, stop_kind):
-    t, o, h, l, c, v = d['t'], d['o'], d['h'], d['l'], d['c'], d['v']
+def setup(d, idx):
+    """The day's opening level: (p0, U, D, tgt_up, tgt_dn), a side with no level beyond is off (inf). None = no trade day."""
+    t, o, h, l, v = d['t'], d['o'], d['h'], d['l'], d['v']
+    i0 = idx[0]                          # 9:30 bar
+    hist = (t >= t[i0] - 20 * 86400_000) & (t < t[i0])
+    if hist.sum() < 2000:
+        return None
+    lv = levels(h[hist], l[hist], v[hist], o[i0])
+    if len(lv) < 3:
+        return None
+    p0 = o[i0]
+    ins = [k for k, (a, b) in enumerate(lv) if a <= p0 <= b]
+    if ins:
+        k = ins[0]
+        U, D, up_t, dn_t = lv[k][1], lv[k][0], k + 1, k - 1
+    else:
+        above = [k for k, (a, b) in enumerate(lv) if a > p0]
+        below = [k for k, (a, b) in enumerate(lv) if b < p0]
+        U, up_t = (lv[above[0]][0], above[0] + 1) if above else (np.inf, len(lv))
+        D, dn_t = (lv[below[-1]][1], below[-1] - 1) if below else (-np.inf, -1)
+    tgt_up = lv[up_t][0] + 0.25 * (lv[up_t][1] - lv[up_t][0]) if 0 <= up_t < len(lv) else None
+    tgt_dn = lv[dn_t][1] - 0.25 * (lv[dn_t][1] - lv[dn_t][0]) if 0 <= dn_t < len(lv) else None
+    if tgt_up is None:                   # no level beyond: that side has nothing to target, switch it off
+        U = np.inf
+    if tgt_dn is None:
+        D = -np.inf
+    if U == np.inf and D == -np.inf:
+        return None
+    return p0, U, D, tgt_up, tgt_dn
+
+
+def sim(d, k, s, e, st, tg, last, mode):
+    """Walk bars k..last. mode 'full': entry at/before bar k's open, the whole bar counts (stop before target).
+    'touch': entry mid-bar k, only its stop can count (pessimistic). 'touch_opt': bar k counts in full (optimistic)."""
+    o, h, l, c, t = d['o'], d['h'], d['l'], d['c'], d['t']
+    R0, be, px, j = abs(e - st), False, None, k
+    for j in range(k, last + 1):
+        mid = j == k and mode != 'full'
+        if (l[j] <= st) if s > 0 else (h[j] >= st):
+            px = st if mid else (min(o[j], st) if s > 0 else max(o[j], st))
+            break
+        if j == k and mode == 'touch':
+            continue
+        if (h[j] >= tg) if s > 0 else (l[j] <= tg):
+            px = tg if (mid or j > k or mode == 'full') else tg
+            if mode == 'full' and j == k and (o[j] >= tg if s > 0 else o[j] <= tg):
+                px = o[j]
+            break
+        if not be and s * ((h[j] if s > 0 else l[j]) - (e + 0.5 * (tg - e))) >= 0:
+            st, be = e, True
+    if px is None:
+        px, j = c[last], last
+    net = s * (px - e) / e - 2 * FEE
+    return {'side': s, 'e': e, 'px': px, 'net': net, 'R': net * e / R0, 'win': net > 0, 'rr': abs(tg - e) / R0,
+            'tk': int(t[k]), 'tj': int(t[j])}
+
+
+def day_trades(sym, d, wait_min, confirm, stop_kind, entry='close'):
+    """entry 'close' = at the trigger bar's close (no intrabar ambiguity), 'touch' / 'touch_opt' = at the level."""
+    t, o, h, l, c = d['t'], d['o'], d['h'], d['l'], d['c']
     out = []
     for day, idx in d['days']:
-        i0 = idx[0]                      # 9:30 bar
-        hist = (t >= t[i0] - 20 * 86400_000) & (t < t[i0])
-        if hist.sum() < 2000:
+        su = setup(d, idx)
+        if su is None:
             continue
-        lv = levels(h[hist], l[hist], v[hist], o[i0])
-        if len(lv) < 3:
-            continue
-        p0 = o[i0]
-        ins = [k for k, (a, b) in enumerate(lv) if a <= p0 <= b]
-        if ins:
-            k = ins[0]
-            U, D, up_t, dn_t = lv[k][1], lv[k][0], k + 1, k - 1
-        else:
-            above = [k for k, (a, b) in enumerate(lv) if a > p0]
-            below = [k for k, (a, b) in enumerate(lv) if b < p0]
-            U, up_t = (lv[above[0]][0], above[0] + 1) if above else (np.inf, len(lv))
-            D, dn_t = (lv[below[-1]][1], below[-1] - 1) if below else (-np.inf, -1)
-        tgt_up = lv[up_t][0] + 0.25 * (lv[up_t][1] - lv[up_t][0]) if 0 <= up_t < len(lv) else None
-        tgt_dn = lv[dn_t][1] - 0.25 * (lv[dn_t][1] - lv[dn_t][0]) if 0 <= dn_t < len(lv) else None
-        if tgt_up is None:              # no level beyond: that side has nothing to target, switch it off
-            U = np.inf
-        if tgt_dn is None:
-            D = -np.inf
-        if U == np.inf and D == -np.inf:
-            continue
-        start = i0 + wait_min // 5
-        for k in range(start, idx[-1] + 1):
+        p0, U, D, tgt_up, tgt_dn = su
+        i0, last = idx[0], idx[-1]
+        for k in range(i0 + wait_min // 5, last):
             if t[k] >= d['noon'][day]:
                 break
             up, dn = h[k] >= U, l[k] <= D
@@ -100,35 +140,22 @@ def day_trades(sym, d, wait_min, confirm, stop_kind):
                 continue
             s = 1 if up else -1
             tg = tgt_up if up else tgt_dn
-            if tg is None:
-                break
             e5, f5 = d['e34'][k - 1], d['e50'][k - 1]
             ok5 = (s * (e5 - d['e34'][k - 4]) > 0) and (s * (f5 - d['e50'][k - 4]) > 0)
             ok1 = s * (d['h34'][k] - d['h50'][k]) > 0
             if confirm and not (ok5 and ok1):
                 break
-            e = (max(o[k], U) if up else min(o[k], D))
             if stop_kind == 'swing':
                 st = l[k - 6:k].min() if up else h[k - 6:k].max()
             else:
                 st = min(e5, f5) if up else max(e5, f5)
+            if entry == 'close':
+                e, k0, mode = c[k], k + 1, 'full'
+            else:
+                e, k0, mode = (max(o[k], U) if up else min(o[k], D)), k, entry
             if s * (e - st) <= 0 or s * (tg - e) <= 0:
                 break
-            R0, be, px, j = abs(e - st), False, None, k
-            for j in range(k, idx[-1] + 1):
-                if (l[j] <= st) if s > 0 else (h[j] >= st):
-                    px = st if j == k else (min(o[j], st) if s > 0 else max(o[j], st))
-                    break
-                if (h[j] >= tg) if s > 0 else (l[j] <= tg):
-                    px = tg
-                    break
-                if not be and s * ((h[j] if s > 0 else l[j]) - (e + 0.5 * (tg - e))) >= 0:
-                    st, be = e, True
-            if px is None:
-                px = c[idx[-1]]
-            net = s * (px - e) / e - 2 * FEE
-            out.append({'sym': sym, 'day': str(day), 'side': s, 'e': e, 'px': px, 'net': net,
-                        'R': net * e / R0, 'win': net > 0, 'rr': abs(tg - e) / R0})
+            out.append({'sym': sym, 'day': str(day), **sim(d, k0, s, e, st, tg, last, mode)})
             break
     return out
 
@@ -180,6 +207,8 @@ if __name__ == '__main__':
     data = {os.path.basename(p)[:-5]: load(p) for p in sorted(glob.glob(f'{DIR}/*.json'))}
     print(f'{len(data)} OKX stock perps, {sum(len(d["days"]) for d in data.values())} symbol-days')
     res = {}
+    for ent in ('touch', 'touch_opt'):
+        rep(f'4 steps, entry at the touch ({ent})', [x for s, d in data.items() for x in day_trades(s, d, 10, True, 'swing', ent)])
     for name, w, cf, sk in [('4 steps (wait 10m, cloud confirm, swing stop)', 10, True, 'swing'),
                             ('  no cloud confirm', 10, False, 'swing'),
                             ('  no 10-min wait', 0, True, 'swing'),
