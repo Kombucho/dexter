@@ -88,3 +88,5 @@
 {"ts": "2026-11-19T10:24:05-05:00", "src": "orb-rv0 (no-edge demo)", "day": "2026-11-19", "backfilled": true, "ev": "open_range", "sym": "TSLA", "dir": 1, "level": 393.6, "rv": 0.31, "in_play": true, "at": "10:24:05"}
 {"ts": "2026-11-19T10:24:05-05:00", "src": "orb-rv0 (no-edge demo)", "day": "2026-11-19", "backfilled": true, "ev": "entry", "sym": "TSLA", "side": "long", "price": 393.7968, "stop": 392.0159, "notional": 200.0, "risk_usd": 0.9, "tag": "replay", "at": "10:24:05"}
 {"ts": "2026-11-19T10:24:05-05:00", "src": "orb-rv0 (no-edge demo)", "day": "2026-11-19", "backfilled": true, "ev": "exit", "sym": "TSLA", "price": 391.8199, "pnl_usd": -1.2, "equity": 367.88, "why": "stop", "tag": "replay", "at": "10:24:05"}
+{"ts": "2026-11-19T21:01:00Z", "src": "orb-rv0 (no-edge demo)", "day": "2026-11-19", "backfilled": true, "ev": "exit", "sym": "AAPL", "price": 349.8148, "pnl_usd": 1.1, "equity": 368.98, "why": "close", "tag": "replay", "at": "16:00:03"}
+{"ts": "2026-11-19T21:01:00Z", "src": "orb-rv0 (no-edge demo)", "day": "2026-11-19", "backfilled": true, "ev": "end", "equity": 368.98, "pnl_usd": -31.02, "open_left": [], "at": "16:01:04"}
