@@ -1,0 +1,243 @@
+"""Multi-strategy paper book on OKX stock perps (19 Nov 2026, Pedro: "you have a whole bunch of instruments and strategies").
+Every candidate rule runs at once on every liquid OKX stock perp (24h volume >= $2M), sharing one paper account:
+$400, max 2x leverage (open notional <= 2x equity), each trade risks 0.5% of equity, notional clamped $50-$200,
+skipped if the $50 floor means > 1% risk; total open risk <= 6%; <= 4 positions per sleeve (correlation guard);
+one position per name, 0.05% fee + 0.05% slippage per side. Daily bars = OKX 1Dutc (perp trades 24/7).
+Signals on the last completed daily bar, entry at the next bar's open, stops checked on every bar incl. today's live
+one, rule exits on daily closes. None of these rules has passed the gates (signal-quant-role): this is the live
+league table that decides which earn a place. 10y backtest per sleeve (Yahoo daily, excess vs universe) in SLEEVES.
+Intraday sleeve ORB runs separately (paper.py) and is read into the report.
+python3 book.py            -> update positions, open new signals, print the book"""
+import glob, json, os, sys, time, urllib.request
+from datetime import datetime, timezone
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../hl-stocks'))
+from indicators import ema, sma, atr, rsi, rmax, shift
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.normpath(os.path.join(HERE, '../../data/okx-stocks'))
+D1, BOOK = f'{DATA}/1d', f'{DATA}/paper/book.json'
+os.makedirs(D1, exist_ok=True); os.makedirs(f'{DATA}/paper', exist_ok=True)
+EQ0, LEV, RISK, NMIN, NMAX, FEE, SLIP, MINVOL = 400.0, 2.0, 0.005, 50.0, 200.0, 0.0005, 0.0005, 2e6
+MAXRISK, BOOKRISK, PER_SLEEVE = 0.01, 0.06, 4   # skip a trade the $50 floor pushes over 1% risk; 6% total open risk; 4 per sleeve
+# sleeve -> (side, 10y backtest note); order = priority when the leverage cap binds
+SLEEVES = {'B1 value-area breakdown short': (-1, '+0.32% vs universe, t 3.4, hold ~4d (concentrated)'),
+           'Downtrend EMA retest short': (-1, '+0.08% vs universe, t 1.4, win 21%'),
+           'RSI(2) short': (-1, '+0.19% vs universe, t 0.4, win 65%'),
+           'RSI(2) long': (1, '+0.17% vs universe, t -0.6, win 68%'),
+           'Luk EMA pullback long': (1, '+0.26% vs universe, t 0.3, win 21%, fat winners')}
+
+
+def get(url):
+    for i in range(5):
+        try:
+            r = json.load(urllib.request.urlopen(urllib.request.Request(url, headers={'user-agent': 'Mozilla/5.0 dexter'}), timeout=20))
+            if r.get('code') == '0':
+                return r['data']
+        except Exception:
+            pass
+        time.sleep(1.5 * (i + 1))
+    return None
+
+
+def universe():
+    ins = get('https://www.okx.com/api/v5/public/instruments?instType=SWAP') or []
+    stk = {i['instId'] for i in ins if i.get('instCategory') == '3' and i['state'] == 'live'}
+    tk = get('https://www.okx.com/api/v5/market/tickers?instType=SWAP') or []
+    return sorted(x['instId'][:-10] for x in tk if x['instId'] in stk and float(x['volCcy24h']) * float(x['last']) >= MINVOL)
+
+
+def daily(sym):
+    """All 1Dutc bars since listing [t, o, h, l, c, usd_vol, confirmed]; cache refreshed after 30 min."""
+    p = f'{D1}/{sym}.json'
+    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 1800:
+        return json.load(open(p))
+    bars, after = {}, ''
+    while True:
+        rows = get(f'https://www.okx.com/api/v5/market/history-candles?instId={sym}-USDT-SWAP&bar=1Dutc&limit=100{after}')
+        time.sleep(0.12)
+        if not rows:
+            break
+        for x in rows:
+            bars[int(x[0])] = [int(x[0]), float(x[1]), float(x[2]), float(x[3]), float(x[4]), float(x[7]), x[8] == '1']
+        if len(rows) < 100:
+            break
+        after = f'&after={rows[-1][0]}'
+    out = sorted(bars.values())
+    json.dump(out, open(p, 'w'))
+    return out
+
+
+def prep(bars):
+    a = np.array([b[:6] for b in bars], float)
+    d = dict(t=a[:, 0].astype(np.int64), o=a[:, 1], h=a[:, 2], l=a[:, 3], c=a[:, 4], v=a[:, 5])
+    c, h, l = d['c'], d['h'], d['l']
+    d.update(e9=ema(c, 9), e21=ema(c, 21), e50=ema(c, 50), s5=sma(c, 5), s50=sma(c, 50), s200=sma(c, 200),
+             A=atr(h, l, c), r2=rsi(c, 2), r63=c / shift(c, 63) - 1,
+             mon=np.array([datetime.fromtimestamp(x / 1000, timezone.utc).strftime('%Y-%m') for x in d['t']]))
+    return d
+
+
+def value_area(h, l, v, step):
+    lo = l.min(); nb = int((h.max() - lo) / step) + 1; p = np.zeros(nb)
+    for hh, ll, vv in zip(h, l, v):
+        a, b = int((ll - lo) / step), int((hh - lo) / step)
+        p[a:b + 1] += vv / (b - a + 1)
+    poc = int(p.argmax()); a = b = poc; tot = p[poc]
+    while tot < 0.7 * p.sum():
+        up = p[b + 1] if b + 1 < nb else -1; dn = p[a - 1] if a > 0 else -1
+        if up >= dn: b += 1; tot += up
+        else: a -= 1; tot += dn
+    return lo + a * step, lo + (poc + 0.5) * step
+
+
+def signals(d, i):
+    """Sleeve signals on completed bar i -> list of (sleeve, stop_fn(entry), exit rule name, max days)."""
+    o, h, l, c, A = d['o'], d['h'], d['l'], d['c'], d['A']
+    e9, e21, e50, out = d['e9'], d['e21'], d['e50'], []
+    with np.errstate(invalid='ignore'):
+        # B1: first time this month there are 2 closes under the prior calendar month's VAL
+        m, prev = d['mon'][i], None
+        months = sorted(set(d['mon'][:i + 1]))
+        if m in months and months.index(m) >= 1:
+            idx = np.where(d['mon'] == months[months.index(m) - 1])[0]
+            if len(idx) >= 15:
+                val, poc = value_area(h[idx], l[idx], d['v'][idx], np.median(c[idx]) * 0.005)
+                below = (c < val) & (d['mon'] == m)
+                first = [k for k in range(1, i + 1) if below[k] and below[k - 1]]
+                if first and first[0] == i:
+                    out.append(('B1 value-area breakdown short', poc + 0.25 * A[i], ('close_above', val + 0.25 * A[i]), 5))
+        if i >= 55:
+            if e9[i] < e21[i] < e50[i] and e21[i] < e21[i - 5] and h[i] >= e9[i] and c[i] < e21[i] and c[i] < o[i] and c[i] < d['s50'][i]:
+                out.append(('Downtrend EMA retest short', h[i - 3:i + 1].max(), ('close_above_e21', None), 30))
+            since_hi = 19 - int(np.argmax(h[i - 19:i + 1]))
+            if (e9[i] > e21[i] > e50[i] and d['r63'][i] >= 0.15 and 3 <= since_hi <= 7 and l[i] <= e9[i] and c[i] > e21[i]
+                    and e21[i] > e21[i - 5] and (c[i] - l[i]) / c[i] <= 0.5 * A[i] / c[i] + 0.02):
+                out.append(('Luk EMA pullback long', l[i], ('close_below_e21', None), 60))
+        if not np.isnan(d['s200'][i]):
+            # original rule has no stop; 2 ATR catastrophe stop added for sizing
+            if c[i] > d['s200'][i] and d['r2'][i] < 10:
+                out.append(('RSI(2) long', c[i] - 2 * A[i], ('close_above_s5', None), 15))
+            if c[i] < d['s200'][i] and d['r2'][i] > 90:
+                out.append(('RSI(2) short', c[i] + 2 * A[i], ('close_below_s5', None), 15))
+    return out
+
+
+def rule_exit(rule, d, j, side):
+    kind, lvl = rule
+    c = d['c'][j]
+    return {'close_above': c > (lvl or 0), 'close_above_e21': c > d['e21'][j], 'close_below_e21': c < d['e21'][j],
+            'close_above_s5': c > d['s5'][j], 'close_below_s5': c < d['s5'][j]}[kind]
+
+
+def main():
+    book = json.load(open(BOOK)) if os.path.exists(BOOK) else {'equity': EQ0, 'open': [], 'closed': [], 'seen': {}}
+    syms = universe()
+    data = {}
+    for s in syms:
+        b = daily(s)
+        if len(b) >= 30:
+            data[s] = (prep(b), bool(b[-1][6]))
+    now = datetime.now(timezone.utc)
+    # 1) manage open positions bar by bar (stops on every bar incl. live, rule exits on completed closes)
+    still = []
+    for p in book['open']:
+        d, last_done = data.get(p['sym'], (None, True))
+        if d is None:
+            still.append(p); continue
+        side, px, why = p['side'], None, None
+        k0 = int(np.searchsorted(d['t'], p['entry_t']))
+        for j in range(max(k0, p.get('checked', k0)), len(d['t'])):
+            live = (j == len(d['t']) - 1) and not last_done
+            if (d['l'][j] <= p['stop']) if side > 0 else (d['h'][j] >= p['stop']):
+                px = min(d['o'][j], p['stop']) if side > 0 else max(d['o'][j], p['stop']); why = 'stop'
+                break
+            if live:
+                break
+            p['checked'] = j + 1
+            days = j - k0 + 1
+            if rule_exit(p['rule'], d, j, side):
+                px, why = d['c'][j], 'rule exit'; break
+            if days >= p['max_days']:
+                px, why = d['c'][j], 'time stop'; break
+        if px is None:
+            p['mark'] = float(d['c'][-1])
+            still.append(p); continue
+        px *= (1 - side * SLIP)
+        pnl = p['notional'] * (side * (px / p['e'] - 1) - 2 * FEE)
+        book['equity'] += pnl
+        book['closed'].append({**p, 'exit': px, 'pnl': pnl, 'why': why, 'closed_at': now.isoformat()[:16]})
+    book['open'] = still
+    # 2) new signals on each name's last completed bar, entered at the next bar's open
+    held = {p['sym'] for p in book['open']}
+    new = []
+    for s, (d, last_done) in data.items():
+        i = len(d['t']) - (1 if last_done else 2)
+        if i < 1 or i + 1 >= len(d['t']) or book['seen'].get(s) == int(d['t'][i]):
+            continue
+        book['seen'][s] = int(d['t'][i])
+        for sleeve, stop, rule, mx in signals(d, i):
+            new.append((list(SLEEVES).index(sleeve), s, sleeve, float(stop), rule, mx, d, i))
+    # priority: sleeve order, then the tightest stop (least risk at the $50 floor)
+    new = sorted(new, key=lambda x: (x[0], abs(x[6]['o'][x[7] + 1] - x[3]) / x[6]['o'][x[7] + 1]))
+    for _, s, sleeve, stop, rule, mx, d, i in new:
+        if s in held:
+            continue
+        side = SLEEVES[sleeve][0]
+        e = float(d['o'][i + 1]) * (1 + side * SLIP)
+        if side * (e - stop) <= 0:
+            continue
+        notional = min(max(RISK * book['equity'] / (abs(e - stop) / e), NMIN), NMAX)
+        risk = notional * abs(e - stop) / e
+        used = sum(p['notional'] for p in book['open'])
+        open_risk = sum(p['risk_usd'] for p in book['open'])
+        why = ('risk > 1% at the $50 floor' if risk > MAXRISK * book['equity'] else
+               'sleeve full' if sum(p['sleeve'] == sleeve for p in book['open']) >= PER_SLEEVE else
+               'book risk cap' if open_risk + risk > BOOKRISK * book['equity'] else
+               'leverage cap' if used + notional > LEV * book['equity'] else None)
+        if why:
+            book.setdefault('skipped', []).append({'sym': s, 'sleeve': sleeve, 'why': why, 'risk': round(risk, 2)})
+            continue
+        late = (now.timestamp() * 1000 - d['t'][i + 1]) > 15 * 60_000
+        p = {'sym': s, 'sleeve': sleeve, 'side': side, 'e': e, 'stop': stop, 'notional': round(notional, 2),
+             'risk_usd': round(notional * abs(e - stop) / e, 2), 'rule': list(rule), 'max_days': mx,
+             'entry_t': int(d['t'][i + 1]), 'opened': now.isoformat()[:16], 'fill': 'next open (replayed)' if late else 'next open',
+             'mark': float(d['c'][-1])}
+        book['open'].append(p); held.add(s)
+        # today's live bar may already have hit the stop
+        if (d['l'][i + 1] <= stop) if side > 0 else (d['h'][i + 1] >= stop):
+            px = (min(d['o'][i + 1], stop) if side > 0 else max(d['o'][i + 1], stop)) * (1 - side * SLIP)
+            pnl = notional * (side * (px / e - 1) - 2 * FEE)
+            book['equity'] += pnl
+            book['open'].remove(p); held.discard(s)
+            book['closed'].append({**p, 'exit': px, 'pnl': pnl, 'why': 'stop (same bar)', 'closed_at': now.isoformat()[:16]})
+    json.dump(book, open(BOOK, 'w'), indent=1, default=float)
+    report(book, len(data))
+
+
+def report(book, n):
+    unreal = sum(p['notional'] * p['side'] * (p['mark'] / p['e'] - 1) for p in book['open'])
+    print(f"OKX paper book · {n} liquid stock perps scanned · {datetime.now().strftime('%d %b %H:%M')} CET")
+    print(f"equity ${book['equity']:.2f} realized (start ${EQ0:.0f}) · unrealized ${unreal:+.2f} · open notional "
+          f"${sum(p['notional'] for p in book['open']):.0f} of ${LEV * book['equity']:.0f} cap\n")
+    for sl, (side, note) in SLEEVES.items():
+        op = [p for p in book['open'] if p['sleeve'] == sl]
+        cl = [p for p in book['closed'] if p['sleeve'] == sl]
+        print(f"{sl}  [{note}]  open {len(op)} · closed {len(cl)} · realized ${sum(p['pnl'] for p in cl):+.2f}")
+        for p in op:
+            u = p['notional'] * p['side'] * (p['mark'] / p['e'] - 1)
+            print(f"   {p['sym']:10s} {'long ' if p['side'] > 0 else 'short'} ${p['notional']:.0f} @ {p['e']:.4g} stop {p['stop']:.4g} "
+                  f"(risk ${p['risk_usd']:.2f}) now {p['mark']:.4g} {u:+.2f}  [{p['fill']}]")
+        for p in cl[-5:]:
+            print(f"   closed {p['sym']:10s} {p['why']:16s} ${p['pnl']:+.2f}")
+    if book.get('skipped'):
+        by = {}
+        for x in book['skipped']:
+            by.setdefault(x['why'], []).append(x['sym'])
+        print('\nskipped: ' + ' · '.join(f"{k}: {', '.join(v)}" for k, v in by.items()))
+    print(f"open risk ${sum(p['risk_usd'] for p in book['open']):.2f} of ${BOOKRISK * book['equity']:.0f} cap")
+
+
+if __name__ == '__main__':
+    main()
