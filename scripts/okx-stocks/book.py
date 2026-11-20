@@ -8,7 +8,7 @@ one, rule exits on daily closes. None of these rules has passed the gates (signa
 league table that decides which earn a place. 10y backtest per sleeve (Yahoo daily, excess vs universe) in SLEEVES.
 Intraday sleeve ORB runs separately (paper.py) and is read into the report.
 python3 book.py            -> update positions, open new signals, print the book"""
-import glob, json, os, sys, time, urllib.request
+import glob, json, os, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
 import numpy as np
 
@@ -79,7 +79,7 @@ def yahoo(sym):
         return json.load(open(p))
     out = {}
     try:
-        u = f'https://query1.finance.yahoo.com/v8/finance/chart/{YF.get(sym, sym)}?range=10y&interval=1d'
+        u = f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(YF.get(sym, sym))}?range=10y&interval=1d'
         r = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20))['chart']['result'][0]
         q, tz = r['indicators']['quote'][0], r['meta'].get('gmtoffset', 0)
         for ts, o, h, l, c, v in zip(r['timestamp'], q['open'], q['high'], q['low'], q['close'], q['volume']):
@@ -116,6 +116,32 @@ def stitch(sym, bars):
     if not pre:
         return bars, 0
     return pre + bars, len(pre)
+
+
+def funding(sym):
+    """Last ~100 settled funding rates [[t_ms, rate]] (~33 days at 8h), cached 30 min. Positive = longs pay shorts."""
+    p = f'{DATA}/paper/funding/{sym}.json'
+    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 1800:
+        return json.load(open(p))
+    r = get(f'https://www.okx.com/api/v5/public/funding-rate-history?instId={sym}-USDT-SWAP&limit=100') or []
+    out = sorted([int(x['fundingTime']), float(x['realizedRate'] or x['fundingRate'])] for x in r)
+    os.makedirs(os.path.dirname(p), exist_ok=True); json.dump(out, open(p, 'w'))
+    return out
+
+
+def funding_paid(sym, side, t0, t1):
+    """Fraction of notional paid (+) or received (-) by a position of this side between t0 and t1 (ms)."""
+    return side * sum(r for t, r in funding(sym) if t0 < t <= t1)
+
+
+def squeeze_risk(sym):
+    """Research 19 Nov (okx research4 F1 mirror): after funding sinks into its own bottom 5% and below zero, the next
+    5 days ran +1.4% vs the universe (t 2.9), all from squeezes. Not a long signal; a veto on NEW shorts."""
+    f = funding(sym)
+    if len(f) < 30:
+        return False
+    last, prior = f[-1][1], [r for _, r in f[-91:-1]]
+    return last < 0 and last <= np.percentile(prior, 5)
 
 
 def prep(bars):
@@ -180,6 +206,89 @@ def rule_exit(rule, d, j, side):
             'close_above_s5': c > d['s5'][j], 'close_below_s5': c < d['s5'][j]}[kind]
 
 
+# High-VIX within-sector reversal pairs: SHADOW ONLY (no money). hl-stocks/research4.py #2, 10y: +0.82%/pair net,
+# t 2.2 by day, but flat 2023-26, ~0 ex-top-10, beta 0.35 -> a lead that must prove itself live. Rules as tested:
+# prior-day VIX close >= 25; per sector (>= 4 live names, top third by 20d $ volume dropped as the turnover proxy)
+# 5d return minus the sector EW 5d return; long the most negative, short the most positive, $50 per leg, entry at the
+# next open; max 3 pairs, one per sector, widest spread first. Exit after 5 bars, or at a close where the long leg's
+# relative return >= 0 and the short leg's <= 0; pair stop at combined P&L <= -3% of one leg, checked on closes.
+PAIR = 'VIX sector reversal pairs (shadow)'
+SECTORS = {'semis': 'NVDA INTC AMD MU TSM ARM AVGO MRVL LITE WDC SNDK COHR AAOI AXTI SAMSUNG SKHYNIX',
+           'tech': 'AAPL MSFT GOOGL AMZN META ORCL TTWO PANW BB',
+           'crypto': 'HOOD COIN MSTR CRCL IREN',
+           'ai-infra': 'CRWV NBIS BE CBRS'}
+LEG = 50.0
+
+
+def pairs_step(book, data, now):
+    vx = yahoo('^VIX')
+    vix = vx[max(vx)][3] if vx else float('nan')
+    book['vix'] = vix
+    done = {s: (d, i) for s, (d, ld) in data.items() for i in [len(d['t']) - (1 if ld else 2)] if i >= 25}
+
+    def rel5(names, i_of):
+        r = {s: done[s][0]['c'][i_of[s]] / done[s][0]['c'][i_of[s] - 5] - 1 for s in names}
+        m = float(np.mean(list(r.values())))
+        return {s: x - m for s, x in r.items()}
+    # manage open pairs on completed closes
+    still = []
+    for pr in book.setdefault('pairs', []):
+        names = [n for n in SECTORS[pr['sector']].split() if n in done]
+        L, S = done.get(pr['long']), done.get(pr['short'])
+        if L is None or S is None:
+            still.append(pr); continue
+        why = None
+        for j in range(pr.get('checked', 0), 99):
+            iL, iS = int(np.searchsorted(L[0]['t'], pr['entry_t'])) + j, int(np.searchsorted(S[0]['t'], pr['entry_t'])) + j
+            if iL > L[1] or iS > S[1]:
+                break
+            rl = L[0]['c'][iL] / pr['eL'] - 1; rs = 1 - S[0]['c'][iS] / pr['eS']
+            pnl = LEG * (rl + rs) - 4 * FEE * LEG
+            pr['checked'] = j + 1; pr['pnl'] = round(float(pnl), 2)
+            dt = L[0]['t'][iL]
+            i_of = {n: int(np.searchsorted(done[n][0]['t'], dt)) for n in names}
+            i_of = {n: k for n, k in i_of.items() if k < len(done[n][0]['t']) and done[n][0]['t'][k] == dt and k >= 5}
+            rr = rel5(list(i_of), i_of) if len(i_of) >= 3 else {}
+            if pnl <= -0.03 * LEG: why = 'pair stop'
+            elif rr.get(pr['long'], -1) >= 0 and rr.get(pr['short'], 1) <= 0: why = 'reverted'
+            elif j + 1 >= 5: why = 'time stop'
+            if why:
+                break
+        if why:
+            ledger({'ev': 'exit', 'kind': 'shadow', 'sleeve': PAIR, 'sym': f"{pr['long']}/{pr['short']}", 'why': why,
+                    'pnl_usd': pr['pnl'], 'days': pr['checked'], 'sector': pr['sector']})
+            book.setdefault('pairs_closed', []).append({**pr, 'why': why})
+        else:
+            still.append(pr)
+    book['pairs'] = still
+    # new pairs on the last completed bar, regime permitting
+    if not vix >= 25:
+        return
+    busy = {pr['sector'] for pr in book['pairs']}
+    cands = []
+    for sec, names in SECTORS.items():
+        live = [n for n in names.split() if n in done and done[n][1] + 1 < len(done[n][0]['t'])]
+        if sec in busy or len(live) < 4:
+            continue
+        i_of = {n: done[n][1] for n in live}
+        if book['seen'].get('pair:' + sec) == int(done[live[0]][0]['t'][i_of[live[0]]]):
+            continue
+        book['seen']['pair:' + sec] = int(done[live[0]][0]['t'][i_of[live[0]]])
+        dv = {n: float(np.mean(done[n][0]['v'][i_of[n] - 19:i_of[n] + 1])) for n in live}
+        cut = np.percentile(list(dv.values()), 200 / 3)
+        rr = {n: x for n, x in rel5(live, i_of).items() if dv[n] < cut}
+        if len(rr) >= 2:
+            lo, hi = min(rr, key=rr.get), max(rr, key=rr.get)
+            cands.append((rr[hi] - rr[lo], sec, lo, hi, i_of))
+    for spread, sec, lo, hi, i_of in sorted(cands, reverse=True)[:max(0, 3 - len(book['pairs']))]:
+        dL, dS = done[lo][0], done[hi][0]
+        pr = {'sector': sec, 'long': lo, 'short': hi, 'spread': round(float(spread), 4), 'entry_t': int(dL['t'][i_of[lo] + 1]),
+              'eL': float(dL['o'][i_of[lo] + 1]) * (1 + SLIP), 'eS': float(dS['o'][i_of[hi] + 1]) * (1 - SLIP), 'vix': vix}
+        book['pairs'].append(pr)
+        ledger({'ev': 'signal', 'sleeve': PAIR, 'sym': f'{lo}/{hi}', 'decision': 'shadow (no money)', 'sector': sec,
+                'spread_5d_pct': round(float(spread) * 100, 2), 'vix': round(vix, 1), 'legs_usd': LEG})
+
+
 LEDGER = f'{DATA}/ledger.jsonl'     # every signal (taken or skipped), entry and exit: kept in git for the post-mortem
 
 
@@ -224,6 +333,7 @@ def main():
         used = sum(p['notional'] for p in book['open'])
         open_risk = sum(p['risk_usd'] for p in book['open'])
         why = ('already holding this name' if s in held else
+               'funding squeeze risk (short veto)' if side < 0 and squeeze_risk(s) else
                'risk > 1% at the $50 floor' if risk > MAXRISK * book['equity'] else
                'sleeve full' if sum(p['sleeve'] == sleeve for p in book['open']) >= PER_SLEEVE else
                'book risk cap' if open_risk + risk > BOOKRISK * book['equity'] else
@@ -243,7 +353,8 @@ def main():
                         'vs_ema50_atr': round(float((c - d['e50'][i]) / A), 2), 'ret_63d_pct': None if np.isnan(d['r63'][i]) else round(float(d['r63'][i] * 100), 1),
                         'rsi2': None if np.isnan(d['r2'][i]) else round(float(d['r2'][i]), 1), 'usd_vol_day': round(float(d['v'][i]))}})
         if why:
-            book['shadow'].append(p)
+            if not any(q['sym'] == s and q['sleeve'] == sleeve for q in book['shadow']):   # one shadow per name+sleeve
+                book['shadow'].append(p)
         else:
             book['open'].append(p); held.add(s)
     # 2) manage paper and shadow positions bar by bar (stops on every bar incl. the live one and the entry bar,
@@ -274,9 +385,12 @@ def main():
                     px, why = d['c'][j], 'time stop'; break
             if px is None:
                 p['mark'] = float(d['c'][-1])
+                p['funding_usd'] = round(-p['notional'] * funding_paid(p['sym'], side, p['entry_t'], int(now.timestamp() * 1000)), 2)
                 still.append(p); continue
             px *= (1 - side * SLIP)
-            pnl = p['notional'] * (side * (px / p['e'] - 1) - 2 * FEE)
+            t_exit = min(int(d['t'][min(j, len(d['t']) - 1)]) + 86400_000, int(now.timestamp() * 1000))
+            fund = funding_paid(p['sym'], side, p['entry_t'], t_exit)
+            pnl = p['notional'] * (side * (px / p['e'] - 1) - 2 * FEE - fund)
             days = (d['t'][min(j, len(d['t']) - 1)] - p['entry_t']) / 86400_000 + 1
             if key == 'open':
                 book['equity'] += pnl
@@ -286,14 +400,16 @@ def main():
             ledger({'ev': 'exit', 'kind': p['kind'], 'sym': p['sym'], 'sleeve': p['sleeve'], 'side': 'long' if side > 0 else 'short',
                     'entry': round(p['e'], 6), 'exit': round(float(px), 6), 'why': why, 'pnl_usd': round(float(pnl), 2),
                     'R': round(float(pnl / p['risk_usd']), 2) if p['risk_usd'] else None, 'days': int(days),
+                    'funding_usd': round(-p['notional'] * fund, 2),
                     'mfe_R': round(p['mfe'], 2), 'mae_R': round(p['mae'], 2), 'equity_after': round(book['equity'], 2) if key == 'open' else None})
         book[key] = still
+    pairs_step(book, data, now)
     json.dump(book, open(BOOK, 'w'), indent=1, default=float)
     report(book, len(data))
 
 
 def report(book, n):
-    unreal = sum(p['notional'] * p['side'] * (p['mark'] / p['e'] - 1) for p in book['open'])
+    unreal = sum(p['notional'] * p['side'] * (p['mark'] / p['e'] - 1) + p.get('funding_usd', 0) for p in book['open'])
     print(f"OKX paper book · {n} liquid stock perps scanned · {datetime.now().strftime('%d %b %H:%M')} CET")
     print(f"equity ${book['equity']:.2f} realized (start ${EQ0:.0f}) · unrealized ${unreal:+.2f} · open notional "
           f"${sum(p['notional'] for p in book['open']):.0f} of ${LEV * book['equity']:.0f} cap\n")
@@ -304,7 +420,7 @@ def report(book, n):
         for p in op:
             u = p['notional'] * p['side'] * (p['mark'] / p['e'] - 1)
             print(f"   {p['sym']:10s} {'long ' if p['side'] > 0 else 'short'} ${p['notional']:.0f} @ {p['e']:.4g} stop {p['stop']:.4g} "
-                  f"(risk ${p['risk_usd']:.2f}) now {p['mark']:.4g} {u:+.2f}  [{p['fill']}]")
+                  f"(risk ${p['risk_usd']:.2f}) now {p['mark']:.4g} {u:+.2f} funding {p.get('funding_usd', 0):+.2f}  [{p['fill']}]")
         for p in cl[-5:]:
             print(f"   closed {p['sym']:10s} {p['why']:16s} ${p['pnl']:+.2f}")
     if book.get('shadow') or book.get('shadow_closed'):
@@ -312,6 +428,10 @@ def report(book, n):
         u = sum(p['notional'] * p['side'] * (p['mark'] / p['e'] - 1) for p in sh)
         print(f"\nshadow (skipped by the caps, tracked without money): open {len(sh)} {', '.join(p['sym'] for p in sh)} "
               f"unrealized ${u:+.2f} · closed {len(sc)} ${sum(p['pnl'] for p in sc):+.2f}")
+    pc = book.get('pairs_closed', [])
+    print(f"\n{PAIR}: VIX {book.get('vix', float('nan')):.1f} ({'ON' if book.get('vix', 0) >= 25 else 'off, needs >= 25'}) · open "
+          + (', '.join(f"{p['long']}/{p['short']} {p.get('pnl', 0):+.2f}" for p in book.get('pairs', [])) or '0')
+          + f" · closed {len(pc)} ${sum(p.get('pnl', 0) for p in pc):+.2f}")
     print(f"open risk ${sum(p['risk_usd'] for p in book['open']):.2f} of ${BOOKRISK * book['equity']:.0f} cap")
 
 
