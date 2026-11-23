@@ -7,6 +7,9 @@ Signals on the last completed daily bar, entry at the next bar's open, stops che
 one, rule exits on daily closes. None of these rules has passed the gates (signal-quant-role): this is the live
 league table that decides which earn a place. 10y backtest per sleeve (Yahoo daily, excess vs universe) in SLEEVES.
 Intraday sleeve ORB runs separately (paper.py) and is read into the report.
+Futures gate (from the 2026-11-24 session, user decision 23 Nov 2026; gate.py): on a GATED day (pre-open S&P futures
+> 1.5% from the prior 16:00 ET close) no new SHORT positions are opened: the signal is logged 'skipped: futures_gate'
+and tracked as a shadow like any other skip. Longs and existing positions are untouched. Missing gate -> fail-open.
 python3 book.py            -> update positions, open new signals, print the book"""
 import glob, json, os, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
@@ -14,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../hl-stocks'))
 from indicators import ema, sma, atr, rsi, rmax, shift
+import gate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, '../../data/okx-stocks'))
@@ -309,6 +313,7 @@ def main():
             d['npre'] = npre
             data[s] = (d, bool(b[-1][6]))
     now = datetime.now(timezone.utc)
+    G = gate.load(datetime.now(gate.ROME).date().isoformat())
     book.setdefault('shadow', [])
     # 1) new signals on each name's last completed bar, entered at the next bar's open. Every signal goes in the
     #    ledger; skipped ones become shadow positions (same rules, no money) so the caps can be judged later.
@@ -332,7 +337,10 @@ def main():
         risk = notional * abs(e - stop) / e
         used = sum(p['notional'] for p in book['open'])
         open_risk = sum(p['risk_usd'] for p in book['open'])
+        if side < 0 and not G.get('gated'):
+            gate.note_fail_open('book', G)
         why = ('already holding this name' if s in held else
+               'futures_gate' if side < 0 and G.get('gated') else
                'funding squeeze risk (short veto)' if side < 0 and squeeze_risk(s) else
                'risk > 1% at the $50 floor' if risk > MAXRISK * book['equity'] else
                'sleeve full' if sum(p['sleeve'] == sleeve for p in book['open']) >= PER_SLEEVE else
@@ -345,6 +353,7 @@ def main():
              'kind': 'shadow' if why else 'paper', 'mfe': 0.0, 'mae': 0.0}
         c, A = d['c'][i], d['A'][i]
         ledger({'ev': 'signal', 'sym': s, 'sleeve': sleeve, 'side': 'long' if side > 0 else 'short',
+                **({'futures_pct': G.get('pct'), 'gate_source': G.get('source')} if why == 'futures_gate' else {}),
                 'signal_day': datetime.fromtimestamp(d['t'][i] / 1000, timezone.utc).strftime('%Y-%m-%d'),
                 'decision': f'skipped: {why}' if why else 'taken', 'entry': round(e, 6), 'stop': round(stop, 6),
                 'stop_pct': round(abs(e - stop) / e * 100, 2), 'notional': round(notional, 2), 'risk_usd': round(risk, 2),
@@ -405,10 +414,10 @@ def main():
         book[key] = still
     pairs_step(book, data, now)
     json.dump(book, open(BOOK, 'w'), indent=1, default=float)
-    report(book, len(data))
+    report(book, len(data), G)
 
 
-def report(book, n):
+def report(book, n, G=None):
     unreal = sum(p['notional'] * p['side'] * (p['mark'] / p['e'] - 1) + p.get('funding_usd', 0) for p in book['open'])
     print(f"OKX paper book · {n} liquid stock perps scanned · {datetime.now().strftime('%d %b %H:%M')} CET")
     print(f"equity ${book['equity']:.2f} realized (start ${EQ0:.0f}) · unrealized ${unreal:+.2f} · open notional "
@@ -433,6 +442,8 @@ def report(book, n):
           + (', '.join(f"{p['long']}/{p['short']} {p.get('pnl', 0):+.2f}" for p in book.get('pairs', [])) or '0')
           + f" · closed {len(pc)} ${sum(p.get('pnl', 0) for p in pc):+.2f}")
     print(f"open risk ${sum(p['risk_usd'] for p in book['open']):.2f} of ${BOOKRISK * book['equity']:.0f} cap")
+    if G is not None:
+        print(gate.describe(G))
 
 
 if __name__ == '__main__':

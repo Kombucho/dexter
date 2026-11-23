@@ -9,6 +9,8 @@ since = sys.argv[1] if len(sys.argv) > 1 else ''
 ev = [e for e in map(json.loads, open(L)) if e['ts'][:10] >= since]
 by = defaultdict(lambda: defaultdict(list))
 for e in ev:
+    if e['ev'] in ('gate', 'gate_fail_open'):
+        continue
     key = e.get('sleeve') or e['src']
     if e['ev'] == 'signal':
         by[key]['signals'].append(e)
@@ -90,7 +92,7 @@ if os.path.exists(F):
         if _dev(r) < _dev(cur):
             by_day[d] = r
     if by_day:
-        print('futures (log-only, does not affect trades)')
+        print('futures (pre-open snapshot; S&P drives the futures gate from 2026-11-24)')
         for d in sorted(by_day):
             r = by_day[d]
             c = r.get('contracts') or {}
@@ -102,3 +104,36 @@ if os.path.exists(F):
             print(f"   {d} {r.get('label','?')} vs prior cash close: " +
                   ('  '.join(bits) or 'no data') +
                   (f"  ·  {extra}" if extra else ''))
+
+
+# Futures gate (LIVE from 2026-11-24) and the late-start / stale-bar guards: one line per session.
+import glob
+import gate as _gate
+G = {}
+for p in sorted(glob.glob(os.path.join(os.path.dirname(L), 'gate-*.json'))):
+    try:
+        g = json.load(open(p))
+    except Exception:
+        continue
+    if g.get('day') and g['day'] >= (since or ''):
+        G[g['day']] = g
+days = set(G) | {e.get('day') or e['ts'][:10] for e in ev if e['ev'] == 'gate_fail_open'
+                 or (e['ev'] == 'skip' and e.get('why') in ('futures_gate', 'late_start_skip', 'stale_bar_skip'))
+                 or str(e.get('decision', '')).endswith('futures_gate')}
+days = sorted(d for d in days if d and d >= _gate.GATE_START)
+if days:
+    print(f'\nfutures gate (live from {_gate.GATE_START}: |S&P futures vs prior 16:00 ET close| > {_gate.THRESHOLD}% '
+          '-> no new ORB entries, no new book shorts)')
+    for d in days:
+        g = G.get(d) or _gate.load(d)
+        sk = defaultdict(int)
+        for e in ev:
+            dd = e.get('day') or e['ts'][:10]
+            if e['ev'] == 'skip' and dd == d and e.get('why') in ('futures_gate', 'late_start_skip', 'stale_bar_skip'):
+                sk['ORB ' + e['why']] += 1
+            if e['ev'] == 'signal' and e['ts'][:10] == d and e.get('decision') == 'skipped: futures_gate':
+                sk['book short futures_gate'] += 1
+        fo = sorted({e['src'] for e in ev if e['ev'] == 'gate_fail_open' and e.get('day') == d})
+        print(f"   {d} {_gate.describe(g)}"
+              + (f"  ·  skipped: " + ', '.join(f'{v} {k}' for k, v in sk.items()) if sk else '  ·  no skips')
+              + (f"  ·  fail-open seen by {', '.join(fo)}" if fo else ''))

@@ -1,4 +1,6 @@
-"""Log-only pre-open US index futures snapshot. Does not affect any trade.
+"""Pre-open US index futures snapshot. From the 2026-11-24 session its S&P reading drives the LIVE futures gate
+(gate.py: |S&P vs prior 16:00 ET close| > 1.5% -> no new ORB entries and no new book shorts that day); everything
+else in the record stays log-only.
 
 Records % change since the prior weekday US cash close (16:00 ET) and since the
 18:00 ET overnight open, plus overnight high/low and a simple gap label
@@ -7,12 +9,13 @@ Records % change since the prior weekday US cash close (16:00 ET) and since the
 Primary source: OKX public perps US500-USDT-SWAP and US100-USDT-SWAP (no US30
 on OKX). Yahoo ES=F, NQ=F, YM=F, RTY=F and ^VIX are stored as a liquid
 cross-check (Yahoo needs no key). Appends one JSON line to
-data/okx-stocks/futures.jsonl, tagged log-only.
+data/okx-stocks/futures.jsonl and (live runs) writes data/okx-stocks/gate-YYYY-MM-DD.json.
 
 python3 futures.py                     -> snapshot now
-python3 futures.py --at 'YYYY-MM-DD HH:MM'   -> as of that Europe/Rome time (backfill)
+python3 futures.py --at 'YYYY-MM-DD HH:MM'   -> as of that Europe/Rome time (backfill; no gate file unless --write-gate)
 """
 import argparse, json, os, sys, time, urllib.parse, urllib.request
+import gate
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -214,8 +217,8 @@ def build(asof):
         'asof': asof.isoformat(timespec='seconds'),
         'asof_et': asof_et.isoformat(timespec='seconds'),
         'session_date': asof.date().isoformat(),
-        'kind': 'log-only',
-        'note': 'pre-open futures snapshot; does not affect trades',
+        'kind': 'gate-input',
+        'note': 'pre-open futures snapshot; S&P reading feeds the futures gate (gate.py), the rest is log-only',
         'prior_cash_close_et': cash.isoformat(timespec='seconds'),
         'overnight_open_et': on.isoformat(timespec='seconds'),
         'source': 'okx+yahoo',
@@ -236,12 +239,13 @@ def fmt(rec):
         x = c[k]
         bits.append(f"{k} {x['pct_vs_close']:+.2f}% vs close")
     return (f"futures {rec['session_date']} {rec['asof']}  {rec['label']}  "
-            + '  '.join(bits) + '  [log-only]')
+            + '  '.join(bits))
 
 
 def main():
-    p = argparse.ArgumentParser(description='Log-only pre-open futures snapshot')
+    p = argparse.ArgumentParser(description="Pre-open futures snapshot + futures gate")
     p.add_argument('--at', help="Europe/Rome time 'YYYY-MM-DD HH:MM' (default: now)")
+    p.add_argument('--write-gate', action='store_true', help='also write the gate file for a --at backfill')
     args = p.parse_args()
     if args.at:
         asof = datetime.strptime(args.at, '%Y-%m-%d %H:%M').replace(tzinfo=ROME)
@@ -252,6 +256,9 @@ def main():
     with open(OUT, 'a') as f:
         f.write(json.dumps(rec, default=str) + '\n')
     print(fmt(rec))
+    if not args.at or args.write_gate:
+        g, wrote = gate.write(rec)
+        print(gate.describe(g) + ('' if wrote else '  [gate file not (re)written]'), flush=True)
     if rec['label'] == 'unknown' and not rec.get('contracts'):
         return 1
     return 0

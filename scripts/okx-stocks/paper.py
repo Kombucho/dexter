@@ -1,13 +1,20 @@
 """Paper-trade one US session on OKX stock perps: the ORB stocks-in-play candidate (orb.py, RV >= 1.5), live 1m bars.
 Account $400, max 2x leverage (open notional <= 2x equity), each trade risks 0.5% of equity, notional clamped to
-$50-$200, 0.05% fee + 0.05% slippage per side, flat at 16:00 ET. Trades that triggered before launch are replayed from
-1m bars and tagged 'replay'. Log: data/okx-stocks/paper/<date>.jsonl ; summary printed at the end.
+$50-$200, 0.05% fee + 0.05% slippage per side, flat at 16:00 ET. Log: data/okx-stocks/paper/<date>.jsonl ; summary
+printed at the end.
+From the 2026-11-24 session (user decision 23 Nov 2026, ends the 20 Nov freeze):
+ * futures gate (gate.py): if the pre-open S&P futures reading is > 1.5% from the prior 16:00 ET close, no new entries
+   that day; each would-be entry is logged as skip 'futures_gate'. Missing/stale reading -> fail-open, logged.
+ * late start: launched after 9:36 ET -> no ORB entries that day (skip 'late_start_skip'); missed minutes are no longer
+   replayed into 'replay' fills. A trigger bar that is > 3 min old when processed (machine paused mid-session) is not
+   entered either (skip 'stale_bar_skip'), so we never fill on stale prices.
 python3 paper.py [rv_min]   (default 1.5 = the candidate; 0 = Book B, every name)"""
 import glob, json, os, sys, time, urllib.request
 from datetime import datetime
 import numpy as np
 from open4 import load, DIR, ET
 from orb import daily
+import gate
 
 EQ0, LEV, RISK, NMIN, NMAX, FEE, SLIP = 400.0, 2.0, 0.005, 50.0, 200.0, 0.0005, 0.0005
 RVMIN = float(sys.argv[1]) if len(sys.argv) > 1 else 1.5      # Book B: 0 = no in-play filter (no-edge mechanics book)
@@ -16,6 +23,10 @@ os.makedirs(OUT, exist_ok=True)
 today = datetime.now(ET).date()
 LOG = f'{OUT}/{today}' + ('' if RVMIN == 1.5 else f'-rv{RVMIN:g}') + '.jsonl'
 start = time.time()
+NOW_FN = time.time                   # tests can override
+LATE_MIN = 576                       # 9:36 ET
+STALE_S = 180                        # a trigger bar must be processed within 3 min of its close
+GATE_DAY = datetime.now(gate.ROME).date().isoformat()   # gate files are keyed by the Europe/Rome session date
 
 
 LEDGER = os.path.join(DIR, '../ledger.jsonl')     # shared with book.py: every entry, skip and exit
@@ -59,7 +70,27 @@ for s in syms:
     ctx[s] = {'atr': float(np.mean(tr)), 'v0': float(np.mean([x[5] for x in D[1:]]))}
 
 eq, open_pos, done, st = EQ0, {}, set(), {}
-log({'ev': 'start', 'equity': eq, 'names': len(ctx), 'rule': f'ORB 5m, RV>={RVMIN:g}, stop 0.1 ATR14, exit 16:00 ET'})
+log({'ev': 'start', 'equity': eq, 'names': len(ctx), 'rule': f'ORB 5m, RV>={RVMIN:g}, stop 0.1 ATR14, exit 16:00 ET',
+     'gates': f'futures gate >{gate.THRESHOLD}% from {gate.GATE_START}; late start > 9:36 ET; stale trigger bar > {STALE_S}s'})
+start_m = et_min(start * 1000)[1]
+if str(today) >= gate.GATE_START and start_m > LATE_MIN:
+    log({'ev': 'skip', 'sym': None, 'why': 'late_start_skip',
+         'detail': f"started {datetime.fromtimestamp(start, ET):%H:%M:%S} ET, after 9:36 ET: no ORB entries today, nothing replayed"})
+    log({'ev': 'end', 'equity': round(eq, 2), 'pnl_usd': 0.0, 'open_left': []})
+    sys.exit(0)
+_gate = {}
+
+
+def gate_state():
+    """Futures gate for today, re-read until a real decision exists (the file is written ~15 min before the open)."""
+    if _gate.get('status') not in ('ok', 'not_in_force'):
+        g = gate.load(GATE_DAY)
+        if g.get('status') != _gate.get('status'):
+            log({'ev': 'gate', 'state': gate.describe(g), 'gated': g.get('gated', False), 'status': g.get('status')})
+        _gate.clear(); _gate.update(g)
+    return _gate
+
+
 while True:
     now_d, now_m = et_min(time.time() * 1000)
     for s in ctx:
@@ -88,6 +119,14 @@ while True:
             tag = 'replay' if b[0] / 1000 + 60 < start else 'live'
             if s not in open_pos:
                 if (b[2] >= lvl) if side > 0 else (b[3] <= lvl):
+                    g = gate_state()
+                    if g.get('gated'):
+                        log({'ev': 'skip', 'sym': s, 'why': 'futures_gate', 'level': lvl, 'bar_t': mins,
+                             'futures_pct': g.get('pct'), 'source': g.get('source')}); done.add(s); break
+                    gate.note_fail_open('orb', g)
+                    if str(today) >= gate.GATE_START and NOW_FN() - (b[0] / 1000 + 60) > STALE_S:
+                        log({'ev': 'skip', 'sym': s, 'why': 'stale_bar_skip', 'level': lvl, 'bar_t': mins,
+                             'age_s': round(NOW_FN() - (b[0] / 1000 + 60))}); done.add(s); break
                     e = (max(b[1], lvl) if side > 0 else min(b[1], lvl)) * (1 + side * SLIP)
                     stop = e - side * 0.1 * ctx[s]['atr']
                     notional = min(max(RISK * eq / (abs(e - stop) / e), NMIN), NMAX)
