@@ -201,3 +201,104 @@
 {"ts": "2026-11-20T15:23:04Z", "src": "orb", "day": "2026-11-20", "ev": "entry", "sym": "UVXY", "side": "long", "price": 26.5333, "stop": 26.2296, "notional": 167.62, "risk_usd": 1.92, "tag": "live", "at": "10:23:04"}
 {"ts": "2026-11-20T15:23:04Z", "src": "orb", "day": "2026-11-20", "ev": "exit", "sym": "UVXY", "price": 26.2165, "pnl_usd": -2.17, "equity": 381.47, "why": "stop", "tag": "live", "at": "10:23:04"}
 {"ts": "2026-11-20T19:05:14Z", "src": "book", "ev": "signal", "sym": "US100", "sleeve": "Downtrend EMA retest short", "side": "short", "signal_day": "2026-11-19", "decision": "skipped: sleeve full", "entry": 26487.7495, "stop": 28164.0, "stop_pct": 6.33, "notional": 50.0, "risk_usd": 3.16, "fill": "next open (replayed)", "backtest": "+0.08% vs universe, t 1.4, win 21%", "ctx": {"close": 26494.0, "atr_pct": 2.85, "vs_ema21_atr": -1.77, "vs_ema50_atr": -2.73, "ret_63d_pct": -10.0, "rsi2": 7.3, "usd_vol_day": 1348478}}
+{"ts": "2026-11-23T14:39:26Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "AAOI", "dir": -1, "level": 40.32, "rv": 0.7, "in_play": false, "at": "09:39:26"}
+{"ts": "2026-11-23T14:39:26Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "AAPL", "dir": -1, "level": 347.71, "rv": 0.58, "in_play": false, "at": "09:39:26"}
+{"ts": "2026-11-23T14:39:27Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "AMD", "dir": -1, "level": 457.86, "rv": 1.6, "in_play": true, "at": "09:39:27"}
+{"ts": "2026-11-23T14:39:27Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "AMD", "side": "short", "price": 457.6311, "stop": 462.6214, "notional": 183.41, "risk_usd": 2.0, "tag": "replay", "at": "09:39:27"}
+{"ts": "2026-11-23T14:39:27Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "AMD", "price": 462.8527, "pnl_usd": -2.28, "equity": 397.72, "why": "stop", "tag": "replay", "at": "09:39:27"}
+{"ts": "2026-11-23T14:39:27Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "AMZN", "dir": -1, "level": 256.09, "rv": 0.72, "in_play": false, "at": "09:39:27"}
+{"ts": "2026-11-23T14:39:28Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "ARM", "dir": -1, "level": 178.03, "rv": 2.41, "in_play": true, "at": "09:39:28"}
+{"ts": "2026-11-23T14:39:28Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "AVGO", "dir": -1, "level": 314.51, "rv": 1.97, "in_play": true, "at": "09:39:28"}
+{"ts": "2026-11-23T14:39:28Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "AVGO", "side": "short", "price": 314.2828, "stop": 316.3476, "notional": 200.0, "risk_usd": 1.31, "tag": "replay", "at": "09:39:28"}
+{"ts": "2026-11-23T14:39:28Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "AVGO", "price": 316.5058, "pnl_usd": -1.61, "equity": 396.11, "why": "stop", "tag": "replay", "at": "09:39:28"}
+{"ts": "2026-11-23T14:39:29Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "AXTI", "dir": 1, "level": 38.99, "rv": 0.85, "in_play": false, "at": "09:39:29"}
+{"ts": "2026-11-23T14:39:29Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "BB", "dir": -1, "level": 8.191, "rv": 0.16, "in_play": false, "at": "09:39:29"}
+{"ts": "2026-11-23T14:39:29Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "BE", "dir": -1, "level": 172.61, "rv": 1.61, "in_play": true, "at": "09:39:29"}
+{"ts": "2026-11-23T14:39:29Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "BE", "side": "short", "price": 172.5237, "stop": 174.7037, "notional": 156.74, "risk_usd": 1.98, "tag": "replay", "at": "09:39:29"}
+{"ts": "2026-11-23T14:39:29Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "BE", "price": 174.791, "pnl_usd": -2.22, "equity": 393.89, "why": "stop", "tag": "replay", "at": "09:39:29"}
+{"ts": "2026-11-23T14:39:30Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "COHR", "dir": -1, "level": 228.23, "rv": 0.88, "in_play": false, "at": "09:39:30"}
+{"ts": "2026-11-23T14:39:30Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "COIN", "dir": -1, "level": 108.96, "rv": 0.68, "in_play": false, "at": "09:39:30"}
+{"ts": "2026-11-23T14:39:30Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "CRCL", "dir": -1, "level": 52.89, "rv": 0.97, "in_play": false, "at": "09:39:30"}
+{"ts": "2026-11-23T14:39:31Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "CRWV", "dir": -1, "level": 50.22, "rv": 1.62, "in_play": true, "at": "09:39:31"}
+{"ts": "2026-11-23T14:39:31Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "CRWV", "side": "short", "price": 50.1949, "stop": 50.832, "notional": 155.17, "risk_usd": 1.97, "tag": "replay", "at": "09:39:31"}
+{"ts": "2026-11-23T14:39:31Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "CRWV", "price": 50.8574, "pnl_usd": -2.2, "equity": 391.69, "why": "stop", "tag": "replay", "at": "09:39:31"}
+{"ts": "2026-11-23T14:39:31Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "DRAM", "dir": -1, "level": 39.27, "rv": 3.0, "in_play": true, "at": "09:39:31"}
+{"ts": "2026-11-23T14:39:31Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "DRAM", "side": "short", "price": 39.2504, "stop": 39.5784, "notional": 200.0, "risk_usd": 1.67, "tag": "replay", "at": "09:39:31"}
+{"ts": "2026-11-23T14:39:31Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "DRAM", "price": 39.5982, "pnl_usd": -1.97, "equity": 389.72, "why": "stop", "tag": "replay", "at": "09:39:31"}
+{"ts": "2026-11-23T14:39:32Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "EWY", "dir": -1, "level": 136.16, "rv": 4.09, "in_play": true, "at": "09:39:32"}
+{"ts": "2026-11-23T14:39:32Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "GOOGL", "dir": -1, "level": 280.65, "rv": 1.44, "in_play": false, "at": "09:39:32"}
+{"ts": "2026-11-23T14:39:32Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "HOOD", "dir": -1, "level": 68.45, "rv": 0.54, "in_play": false, "at": "09:39:32"}
+{"ts": "2026-11-23T14:39:33Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "INTC", "dir": -1, "level": 58.01, "rv": 0.69, "in_play": false, "at": "09:39:33"}
+{"ts": "2026-11-23T14:39:33Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "KORU", "dir": -1, "level": 6.18, "rv": 2.89, "in_play": true, "at": "09:39:33"}
+{"ts": "2026-11-23T14:39:34Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "LITE", "dir": -1, "level": 555.36, "rv": 0.86, "in_play": false, "at": "09:39:34"}
+{"ts": "2026-11-23T14:39:34Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "META", "dir": -1, "level": 590.36, "rv": 0.36, "in_play": false, "at": "09:39:34"}
+{"ts": "2026-11-23T14:39:34Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "MRNA", "dir": 1, "level": 208.54, "rv": 0.21, "in_play": false, "at": "09:39:34"}
+{"ts": "2026-11-23T14:39:35Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "MRVL", "dir": -1, "level": 143.22, "rv": 0.51, "in_play": false, "at": "09:39:35"}
+{"ts": "2026-11-23T14:39:35Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "MSFT", "dir": -1, "level": 503.99, "rv": 2.6, "in_play": true, "at": "09:39:35"}
+{"ts": "2026-11-23T14:39:35Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "MSFT", "side": "short", "price": 503.738, "stop": 505.5809, "notional": 200.0, "risk_usd": 0.73, "tag": "replay", "at": "09:39:35"}
+{"ts": "2026-11-23T14:39:36Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "MSTR", "dir": -1, "level": 89.27, "rv": 1.31, "in_play": false, "at": "09:39:36"}
+{"ts": "2026-11-23T14:39:36Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "MU", "dir": -1, "level": 677.66, "rv": 2.11, "in_play": true, "at": "09:39:36"}
+{"ts": "2026-11-23T14:39:36Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "MU", "side": "short", "price": 677.3212, "stop": 683.7671, "notional": 200.0, "risk_usd": 1.9, "tag": "replay", "at": "09:39:36"}
+{"ts": "2026-11-23T14:39:36Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "MU", "price": 684.109, "pnl_usd": -2.2, "equity": 387.51, "why": "stop", "tag": "replay", "at": "09:39:36"}
+{"ts": "2026-11-23T14:39:36Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "MUU", "dir": -1, "level": 12.35, "rv": 1.41, "in_play": false, "at": "09:39:36"}
+{"ts": "2026-11-23T14:39:37Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "MVLL", "dir": -1, "level": 8.281, "rv": 0.54, "in_play": false, "at": "09:39:37"}
+{"ts": "2026-11-23T14:39:37Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "NBIS", "dir": -1, "level": 103.82, "rv": 0.77, "in_play": false, "at": "09:39:37"}
+{"ts": "2026-11-23T14:39:37Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "NVDA", "dir": -1, "level": 159.2, "rv": 5.83, "in_play": true, "at": "09:39:37"}
+{"ts": "2026-11-23T14:39:37Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "NVDA", "side": "short", "price": 159.1204, "stop": 160.2996, "notional": 200.0, "risk_usd": 1.48, "tag": "replay", "at": "09:39:37"}
+{"ts": "2026-11-23T14:39:37Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "NVDA", "price": 160.3798, "pnl_usd": -1.78, "equity": 385.73, "why": "stop", "tag": "replay", "at": "09:39:37"}
+{"ts": "2026-11-23T14:39:38Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "ORCL", "dir": 1, "level": 118.7, "rv": 0.86, "in_play": false, "at": "09:39:38"}
+{"ts": "2026-11-23T14:39:38Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "PDD", "dir": -1, "level": 84.112, "rv": 0.77, "in_play": false, "at": "09:39:38"}
+{"ts": "2026-11-23T14:39:39Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "QQQ", "dir": -1, "level": 649.0, "rv": 11.28, "in_play": true, "at": "09:39:39"}
+{"ts": "2026-11-23T14:39:39Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "QQQ", "side": "short", "price": 648.6755, "stop": 650.6077, "notional": 200.0, "risk_usd": 0.6, "tag": "replay", "at": "09:39:39"}
+{"ts": "2026-11-23T14:39:39Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "RKLB", "dir": -1, "level": 50.37, "rv": 0.52, "in_play": false, "at": "09:39:39"}
+{"ts": "2026-11-23T14:39:39Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SKDD", "dir": 1, "level": 9.761, "rv": 9.07, "in_play": true, "at": "09:39:39"}
+{"ts": "2026-11-23T14:39:39Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "SKDD", "side": "long", "price": 9.7659, "stop": 9.6096, "notional": 120.55, "risk_usd": 1.93, "tag": "replay", "at": "09:39:39"}
+{"ts": "2026-11-23T14:39:39Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "SKDD", "price": 9.6048, "pnl_usd": -2.11, "equity": 383.62, "why": "stop", "tag": "replay", "at": "09:39:39"}
+{"ts": "2026-11-23T14:39:40Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SKHY", "dir": -1, "level": 123.03, "rv": 3.03, "in_play": true, "at": "09:39:40"}
+{"ts": "2026-11-23T14:39:40Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "SKHY", "side": "short", "price": 122.9685, "stop": 123.9816, "notional": 200.0, "risk_usd": 1.65, "tag": "replay", "at": "09:39:40"}
+{"ts": "2026-11-23T14:39:40Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "SKHY", "price": 124.0435, "pnl_usd": -1.95, "equity": 381.67, "why": "stop", "tag": "replay", "at": "09:39:40"}
+{"ts": "2026-11-23T14:39:40Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SKUU", "dir": -1, "level": 10.54, "rv": 2.48, "in_play": true, "at": "09:39:40"}
+{"ts": "2026-11-23T14:39:40Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "SKUU", "side": "short", "price": 10.5347, "stop": 10.7399, "notional": 97.97, "risk_usd": 1.91, "tag": "replay", "at": "09:39:40"}
+{"ts": "2026-11-23T14:39:41Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SNDK", "dir": -1, "level": 94.91, "rv": 0.86, "in_play": false, "at": "09:39:41"}
+{"ts": "2026-11-23T14:39:41Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SNXX", "dir": -1, "level": 2.425, "rv": 1.79, "in_play": true, "at": "09:39:41"}
+{"ts": "2026-11-23T14:39:41Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "SNXX", "side": "short", "price": 2.4238, "stop": 2.516, "notional": 50.16, "risk_usd": 1.91, "tag": "replay", "at": "09:39:41"}
+{"ts": "2026-11-23T14:39:41Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SOXL", "dir": -1, "level": 42.13, "rv": 2.5, "in_play": true, "at": "09:39:41"}
+{"ts": "2026-11-23T14:39:41Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "SOXL", "side": "short", "price": 42.1089, "stop": 43.3954, "notional": 62.46, "risk_usd": 1.91, "tag": "replay", "at": "09:39:41"}
+{"ts": "2026-11-23T14:39:43Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SOXS", "dir": 1, "level": 52.49, "rv": 3.64, "in_play": true, "at": "09:39:43"}
+{"ts": "2026-11-23T14:39:43Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "SOXS", "side": "long", "price": 52.5262, "stop": 51.3972, "notional": 88.79, "risk_usd": 1.91, "tag": "replay", "at": "09:39:43"}
+{"ts": "2026-11-23T14:39:43Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "SOXS", "price": 51.3716, "pnl_usd": -2.04, "equity": 379.63, "why": "stop", "tag": "replay", "at": "09:39:43"}
+{"ts": "2026-11-23T14:39:44Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SPY", "dir": -1, "level": 719.78, "rv": 3.14, "in_play": true, "at": "09:39:44"}
+{"ts": "2026-11-23T14:39:44Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "SPY", "why": "leverage cap", "used": 611, "at": "09:39:44"}
+{"ts": "2026-11-23T14:39:44Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "SQQQ", "dir": 1, "level": 46.68, "rv": 11.39, "in_play": true, "at": "09:39:44"}
+{"ts": "2026-11-23T14:39:44Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "SQQQ", "why": "leverage cap", "used": 611, "at": "09:39:44"}
+{"ts": "2026-11-23T14:39:45Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "TQQQ", "dir": -1, "level": 48.6, "rv": 5.26, "in_play": true, "at": "09:39:45"}
+{"ts": "2026-11-23T14:39:45Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "TQQQ", "why": "leverage cap", "used": 611, "at": "09:39:45"}
+{"ts": "2026-11-23T14:39:45Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "TSLA", "dir": 1, "level": 385.71, "rv": 1.69, "in_play": true, "at": "09:39:45"}
+{"ts": "2026-11-23T14:39:45Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "TSLA", "why": "leverage cap", "used": 611, "at": "09:39:45"}
+{"ts": "2026-11-23T14:39:45Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "TSM", "dir": -1, "level": 365.9, "rv": 10.28, "in_play": true, "at": "09:39:45"}
+{"ts": "2026-11-23T14:39:45Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "TSM", "why": "leverage cap", "used": 611, "at": "09:39:45"}
+{"ts": "2026-11-23T14:39:46Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "TTWO", "dir": -1, "level": 205.03, "rv": 2.31, "in_play": true, "at": "09:39:46"}
+{"ts": "2026-11-23T14:39:46Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "TTWO", "why": "leverage cap", "used": 611, "at": "09:39:46"}
+{"ts": "2026-11-23T14:39:46Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "USAR", "dir": -1, "level": 6.817, "rv": 2.02, "in_play": true, "at": "09:39:46"}
+{"ts": "2026-11-23T14:39:46Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "UVXY", "dir": 1, "level": 24.89, "rv": 5.95, "in_play": true, "at": "09:39:46"}
+{"ts": "2026-11-23T14:39:46Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "UVXY", "why": "leverage cap", "used": 611, "at": "09:39:46"}
+{"ts": "2026-11-23T14:39:47Z", "src": "orb", "day": "2026-11-23", "ev": "open_range", "sym": "WDC", "dir": -1, "level": 301.0, "rv": 0.6, "in_play": false, "at": "09:39:47"}
+{"ts": "2026-11-23T14:40:25Z", "src": "book", "ev": "exit", "kind": "paper", "sym": "MSFT", "sleeve": "RSI(2) long", "side": "long", "entry": 497.96886, "exit": 499.71002, "why": "rule exit", "pnl_usd": 0.08, "R": 0.03, "days": 3, "funding_usd": -0.05, "mfe_R": 0.22, "mae_R": -0.52, "equity_after": 394.8}
+{"ts": "2026-11-23T14:40:32Z", "src": "book", "ev": "exit", "kind": "shadow", "sym": "DELL", "sleeve": "Downtrend EMA retest short", "side": "short", "entry": 309.4452, "exit": 349.104465, "why": "stop", "pnl_usd": -6.44, "R": -1.01, "days": 4, "funding_usd": 0.02, "mfe_R": 0.88, "mae_R": -1.92, "equity_after": null}
+{"ts": "2026-11-23T14:40:33Z", "src": "book", "ev": "exit", "kind": "shadow", "sleeve": "VIX sector reversal pairs (shadow)", "sym": "AAOI/AVGO", "why": "pair stop", "pnl_usd": -2.31, "days": 2, "sector": "semis"}
+{"ts": "2026-11-23T14:40:33Z", "src": "book", "ev": "exit", "kind": "shadow", "sleeve": "VIX sector reversal pairs (shadow)", "sym": "IREN/HOOD", "why": "pair stop", "pnl_usd": -3.84, "days": 1, "sector": "crypto"}
+{"ts": "2026-11-23T14:40:33Z", "src": "book", "ev": "exit", "kind": "shadow", "sleeve": "VIX sector reversal pairs (shadow)", "sym": "CBRS/BE", "why": "reverted", "pnl_usd": 5.51, "days": 1, "sector": "ai-infra"}
+{"ts": "2026-11-23T14:40:33Z", "src": "book", "ev": "signal", "sleeve": "VIX sector reversal pairs (shadow)", "sym": "IREN/HOOD", "decision": "shadow (no money)", "sector": "crypto", "spread_5d_pct": 17.37, "vix": 26.8, "legs_usd": 50.0}
+{"ts": "2026-11-23T14:40:33Z", "src": "book", "ev": "signal", "sleeve": "VIX sector reversal pairs (shadow)", "sym": "LITE/WDC", "decision": "shadow (no money)", "sector": "semis", "spread_5d_pct": 10.94, "vix": 26.8, "legs_usd": 50.0}
+{"ts": "2026-11-23T14:40:33Z", "src": "book", "ev": "signal", "sleeve": "VIX sector reversal pairs (shadow)", "sym": "ORCL/AMZN", "decision": "shadow (no money)", "sector": "tech", "spread_5d_pct": 9.87, "vix": 26.8, "legs_usd": 50.0}
+{"ts": "2026-11-23T14:42:03Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "EWY", "why": "leverage cap", "used": 611, "at": "09:42:03"}
+{"ts": "2026-11-23T14:42:04Z", "src": "orb", "day": "2026-11-23", "ev": "entry", "sym": "KORU", "side": "short", "price": 6.1769, "stop": 6.3016, "notional": 94.01, "risk_usd": 1.9, "tag": "live", "at": "09:42:04"}
+{"ts": "2026-11-23T14:43:03Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "ARM", "why": "leverage cap", "used": 705, "at": "09:43:03"}
+{"ts": "2026-11-23T14:44:05Z", "src": "orb", "day": "2026-11-23", "ev": "skip", "sym": "USAR", "why": "leverage cap", "used": 705, "at": "09:44:05"}
+{"ts": "2026-11-23T14:59:40Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "QQQ", "price": 650.933, "pnl_usd": -0.9, "equity": 378.74, "why": "stop", "tag": "replay", "at": "09:59:40"}
+{"ts": "2026-11-23T15:01:03Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "KORU", "price": 6.3048, "pnl_usd": -2.04, "equity": 376.7, "why": "stop", "tag": "live", "at": "10:01:03"}
+{"ts": "2026-11-23T15:02:03Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "MSFT", "price": 505.8337, "pnl_usd": -1.03, "equity": 375.66, "why": "stop", "tag": "replay", "at": "10:02:03"}
+{"ts": "2026-11-23T15:02:03Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "SKUU", "price": 10.7453, "pnl_usd": -2.06, "equity": 373.61, "why": "stop", "tag": "replay", "at": "10:02:03"}
+{"ts": "2026-11-23T15:14:03Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "SOXL", "price": 43.4171, "pnl_usd": -2.0, "equity": 371.6, "why": "stop", "tag": "replay", "at": "10:14:03"}
+{"ts": "2026-11-23T21:59:33Z", "src": "orb", "day": "2026-11-23", "ev": "exit", "sym": "SNXX", "price": 2.1041, "pnl_usd": 6.57, "equity": 378.17, "why": "close", "tag": "replay", "at": "16:59:33"}
+{"ts": "2026-11-23T22:00:06Z", "src": "book", "ev": "exit", "kind": "shadow", "sym": "INTC", "sleeve": "Downtrend EMA retest short", "side": "short", "entry": 54.99249, "exit": 59.879925, "why": "stop", "pnl_usd": -4.44, "R": -1.0, "days": 4, "funding_usd": 0.06, "mfe_R": 0.79, "mae_R": -1.02, "equity_after": null}
