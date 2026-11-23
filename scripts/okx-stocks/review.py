@@ -45,3 +45,60 @@ for k, g in by.items():
         for e in x:
             whys[e['why']] += 1
         print('          exits: ' + ', '.join(f'{v} {w}' for w, v in whys.items()))
+
+
+F = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../data/okx-stocks/futures.jsonl')
+
+def _orb_swing_line(day, ev):
+    """One-line ORB / swing result for the same session as a futures snapshot (read-only)."""
+    orb = [e for e in ev if e.get('ev') == 'exit' and e.get('src') == 'orb' and (e.get('day') or e['ts'][:10]) == day]
+    swing = [e for e in ev if e.get('ev') == 'exit' and e.get('src') == 'book' and e.get('kind') == 'paper' and e['ts'][:10] == day]
+    bits = []
+    if orb:
+        pnl = sum(e['pnl_usd'] for e in orb)
+        wins = sum(1 for e in orb if e['pnl_usd'] > 0)
+        bits.append(f"ORB {wins} for {len(orb)} ${pnl:+.2f}")
+    if swing:
+        pnl = sum(e['pnl_usd'] for e in swing)
+        names = ', '.join(f"{e.get('sym','?')} {e.get('why','exit')} ${e['pnl_usd']:+.2f}" for e in swing)
+        bits.append(f"swing {len(swing)} closed ${pnl:+.2f} ({names})")
+    return ' · '.join(bits) if bits else 'no ORB/swing closes yet'
+
+
+if os.path.exists(F):
+    flines = [json.loads(l) for l in open(F) if l.strip()]
+    if since:
+        flines = [r for r in flines if r.get('session_date', '') >= since]
+    # one pre-open row per session: the snapshot closest to 15:15 Europe/Rome
+    by_day = {}
+    for r in flines:
+        d = r.get('session_date')
+        if not d:
+            continue
+        cur = by_day.get(d)
+        if cur is None:
+            by_day[d] = r
+            continue
+        def _dev(row):
+            try:
+                t = row.get('asof') or ''
+                hhmm = t[11:16]
+                h, m = int(hhmm[:2]), int(hhmm[3:5])
+                return abs((h * 60 + m) - (15 * 60 + 15))
+            except Exception:
+                return 10**9
+        if _dev(r) < _dev(cur):
+            by_day[d] = r
+    if by_day:
+        print('futures (log-only, does not affect trades)')
+        for d in sorted(by_day):
+            r = by_day[d]
+            c = r.get('contracts') or {}
+            bits = []
+            for k in ('US500', 'US100', 'ES=F', 'NQ=F', 'YM=F', 'RTY=F', 'VIX'):
+                if k in c and c[k].get('pct_vs_close') is not None:
+                    bits.append(f"{k} {c[k]['pct_vs_close']:+.2f}%")
+            extra = _orb_swing_line(d, ev)
+            print(f"   {d} {r.get('label','?')} vs prior cash close: " +
+                  ('  '.join(bits) or 'no data') +
+                  (f"  ·  {extra}" if extra else ''))
