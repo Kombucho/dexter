@@ -1,0 +1,37 @@
+{
+  "purpose": "Accounts the x_read agent run reads before each US session to fill context-<day>.json x_read. Log-only context; never a trading input until the pre-registered filter test passes.",
+  "chosen": "2026-11-24, before any context data was logged",
+  "sources": [
+    "/workspace/research/dexter-equity-ta-accounts-2026-11-21.md (core list of 12 + Asia specialists)",
+    "/workspace/research/dexter-x-accounts-2026-11-20.md (strategist context accounts)",
+    "/workspace/research/dexter-x-sentiment-2026-11-21.md (Kombucho's six trusted accounts)"
+  ],
+  "read_window": "posts from the prior US cash close (16:00 ET) up to the read time",
+  "core_equity_ta": [
+    {"handle": "MarkNewtonCMT", "focus": "index timing, sector RS, Mag7 vs semis"},
+    {"handle": "JC_ParetsX", "focus": "index/sector charts, risk-on/off (not @allstarcharts, dead stub)"},
+    {"handle": "RyanDetrick", "focus": "breadth, 200-day, S&P history"},
+    {"handle": "AdamMancini4", "focus": "ES levels, 2-7 day structure"},
+    {"handle": "alphatrends", "focus": "SPY QQQ SMH NVDA, VWAP / volume-by-price"},
+    {"handle": "DKellerCMT", "focus": "SPX, VIX, sectors, NVDA"},
+    {"handle": "CalebFranzen", "focus": "index/semis MA clouds, SMH SPX IGV"},
+    {"handle": "sentimentrader", "focus": "quantified sentiment, breadth, VIX history"},
+    {"handle": "spotgamma", "focus": "SPX/QQQ/NVDA options levels, dealer gamma"},
+    {"handle": "bespokeinvest", "focus": "index/sector drawdown and MA charts"},
+    {"handle": "RedDogT3", "focus": "active SPY QQQ SMH execution"},
+    {"handle": "OptionsHawk", "focus": "QQQ and single-name levels, volume pockets"}
+  ],
+  "asia_specialists": [
+    {"handle": "semicon_eng1", "focus": "Samsung, SK hynix, memory (specialist, not TA)"},
+    {"handle": "mindmoon_108", "focus": "Korean semis industry (specialist, not TA)"}
+  ],
+  "strategist_context": [
+    {"handle": "LizAnnSonders", "focus": "breadth/credit context, not trade calls"},
+    {"handle": "charliebilello", "focus": "historical drawdown context, not trade calls"}
+  ],
+  "trusted_general": {
+    "note": "Kombucho's six trusted accounts. Crypto-oriented; record a lean only if a post names a US index or a universe stock.",
+    "handles": ["bull_genius", "XBTkaz", "jingxi66", "BidaoOfficial", "TraderMorin", "blknoiz06"]
+  },
+  "excluded": "see 'Checked and not included' in dexter-equity-ta-accounts-2026-11-21.md (paid-group shills, headline bots, dead handles)"
+}

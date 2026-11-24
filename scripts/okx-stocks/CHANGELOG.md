@@ -1,5 +1,50 @@
 # OKX stock-perp paper book: rule changelog
 
+## 2026-11-24 — context snapshot + shadow rules, log-only, no rule change
+
+Kombucho approved on 24 Nov 2026: "build it as a log first and test it later". Nothing below is read by `book.py`,
+`paper.py` or `gate.py`. No strategy, exit, indicator, sizing or gate rule changed. The live gate is still S&P only.
+
+### What is logged
+- `context.py [YYYY-MM-DD]` -> `data/okx-stocks/context-<date>.json` + one line in `context.jsonl`: USD macro calendar
+  for the session and the next trading day (ForexFactory weekly JSON, nfs.faireconomy.media), earnings for the book
+  universe and 21 megacaps (prior day after-close, session day, next 2 trading days; api.nasdaq.com), NYSE
+  holiday/half-day/OPEX/month-end flags (rules, cross-checked with Nasdaq market-info), a fixed tag set (defined in the
+  `context.py` docstring before any snapshot was taken), and an `x_read` section left `pending` for a separate agent run
+  (accounts in `context_x_accounts.json`). Failed sources are logged as `error` and their tags are `null`.
+  `hindsight: true` marks a snapshot written after the 09:30 ET open (24 Nov was backfilled at 22:01 Rome).
+- `shadow.py [YYYY-MM-DD]` (run nightly from `commit-ledger.sh`) -> `shadow-<date>.json` + `shadow.jsonl`:
+  1. **Shadow Nasdaq gate**: what a gate on Nasdaq (US100, fallback NQ=F) and an "S&P or Nasdaq" gate would have decided,
+     same 1.5% threshold vs the prior 16:00 ET close, same 9:15 ET snapshot, with the ORB entries and book short entries
+     each would have blocked. Backfilled 23 and 24 Nov. 24 Nov: S&P -0.966% (live gate open), Nasdaq -1.928% -> the
+     Nasdaq and either-gates would have gated; the 5 ORB entries that day closed -$9.80. 23 Nov (before the live gate
+     existed): all three variants gated (S&P +4.478%, Nasdaq +6.828%).
+  2. **Shadow adverse-open exit, X = 0.75%**: for each paper book position open at 09:30 ET, flagged when the index it is
+     exposed to points against it at the 9:15 ET snapshot (long: min(S&P, Nasdaq) < -0.75%; short: max > +0.75%;
+     UVXY/SQQQ/SOXS count as index shorts). X is half the live gate threshold and above the 0.5% flat-open band. Logged
+     for every position: flatten at the 09:30 ET OKX 5m open (0.05% fee + 0.05% slippage) vs the actual exit that session
+     or the 16:00 ET mark. Disclosure: the inverse-product flip was added after seeing the 24 Nov backfill (UVXY long
+     flagged on a down morning by the unflipped rule); X was not changed.
+
+### Pre-registered test (decided 24 Nov 2026, before any forward data)
+Common to all: post-gate sessions only (entered on/after 2026-11-24); fees 0.05%/side + slippage 0.05%/side;
+t >= 2 with standard errors clustered by session day; must survive dropping the best 10 trades (or best 10 days for
+day-level tests); same sign in both halves of the sample; no threshold changes. Run once at the minimum sample, again
+at 2x. Fail any check -> stays log-only.
+- **Context tags as an ORB filter**: tags `macro_high_impact_preopen`, `macro_high_impact_intraday`,
+  `earnings_in_universe_today`, `fomc_today`, `opex_week`, `half_day`. Sleeve: ORB (`paper.py`). Test: mean per-trade
+  net P&L on tagged vs untagged sessions. Minimum 40 post-gate sessions AND >= 10 tagged sessions per tag; tags with
+  fewer are reported but not tested. Only tested if x_read is filled on >= 30 of those sessions for the x_read check:
+  ORB trades taken against the overall_tone vs with it.
+- **Context tags as a swing filter**: same tags plus `macro_high_impact_next_day`, on new book entries (all money
+  sleeves pooled, then per sleeve with >= 20 entries). Minimum 40 post-gate sessions.
+- **Nasdaq / either gate**: trades the variant would have blocked that the live S&P gate allowed. It passes only if
+  those blocked trades have negative mean net P&L meeting the common checks. Minimum: 40 post-gate sessions and >= 8
+  sessions where the variant gates but the S&P gate does not (or >= 30 blocked trades), whichever comes later.
+- **Adverse-open exit**: per flagged position, delta = flatten-at-open P&L minus actual/hold P&L. Passes if mean delta
+  > 0 with the common checks (clustered by day). Minimum 30 flagged position-days across >= 10 sessions. Unflagged
+  positions are the control (their delta should be ~0 or negative; if flattening helps everyone, it is not the futures).
+
 ## 2026-11-23 — rule freeze ended by user decision; futures gate + late-start fix (live from the 2026-11-24 session)
 
 On 20 Nov 2026 Kombucho froze every strategy, exit and indicator to evaluate the book on ~100 trades. On 23 Nov 2026,
