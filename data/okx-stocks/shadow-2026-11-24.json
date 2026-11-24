@@ -1,0 +1,237 @@
+{
+ "kind": "log-only",
+ "session_date": "2026-11-24",
+ "evaluated_at": "2026-11-24T23:32:37+01:00",
+ "note": "shadow rules; do not affect trades (CHANGELOG 2026-11-24)",
+ "futures_snapshot": {
+  "asof_et": "2026-11-24T09:22:11-05:00",
+  "kind": "gate-input",
+  "sp": {
+   "pct": -0.966,
+   "source": "US500"
+  },
+  "ndx": {
+   "pct": -1.928,
+   "source": "US100"
+  }
+ },
+ "live_gate_active": true,
+ "live_gate_fired": false,
+ "shadow_gates": {
+  "live_sp": {
+   "status": "ok",
+   "gated": false,
+   "readings": {
+    "sp": {
+     "pct": -0.966,
+     "source": "US500"
+    }
+   },
+   "threshold_pct": 1.5
+  },
+  "nasdaq": {
+   "status": "ok",
+   "gated": true,
+   "readings": {
+    "ndx": {
+     "pct": -1.928,
+     "source": "US100"
+    }
+   },
+   "threshold_pct": 1.5,
+   "would_block": [
+    {
+     "src": "orb",
+     "sym": "DRAM",
+     "side": "short",
+     "ts": "2026-11-24T14:36:04Z",
+     "pnl_usd": -2.08
+    },
+    {
+     "src": "orb",
+     "sym": "EWY",
+     "side": "short",
+     "ts": "2026-11-24T14:36:04Z",
+     "pnl_usd": -1.39
+    },
+    {
+     "src": "orb",
+     "sym": "MU",
+     "side": "short",
+     "ts": "2026-11-24T14:36:05Z",
+     "pnl_usd": -2.29
+    },
+    {
+     "src": "orb",
+     "sym": "NVDA",
+     "side": "short",
+     "ts": "2026-11-24T14:36:05Z",
+     "pnl_usd": -1.82
+    },
+    {
+     "src": "orb",
+     "sym": "UVXY",
+     "side": "long",
+     "ts": "2026-11-24T15:24:03Z",
+     "pnl_usd": -2.22
+    }
+   ],
+   "would_block_pnl_known_usd": -9.8
+  },
+  "either": {
+   "status": "ok",
+   "gated": true,
+   "readings": {
+    "sp": {
+     "pct": -0.966,
+     "source": "US500"
+    },
+    "ndx": {
+     "pct": -1.928,
+     "source": "US100"
+    }
+   },
+   "threshold_pct": 1.5,
+   "would_block": [
+    {
+     "src": "orb",
+     "sym": "DRAM",
+     "side": "short",
+     "ts": "2026-11-24T14:36:04Z",
+     "pnl_usd": -2.08
+    },
+    {
+     "src": "orb",
+     "sym": "EWY",
+     "side": "short",
+     "ts": "2026-11-24T14:36:04Z",
+     "pnl_usd": -1.39
+    },
+    {
+     "src": "orb",
+     "sym": "MU",
+     "side": "short",
+     "ts": "2026-11-24T14:36:05Z",
+     "pnl_usd": -2.29
+    },
+    {
+     "src": "orb",
+     "sym": "NVDA",
+     "side": "short",
+     "ts": "2026-11-24T14:36:05Z",
+     "pnl_usd": -1.82
+    },
+    {
+     "src": "orb",
+     "sym": "UVXY",
+     "side": "long",
+     "ts": "2026-11-24T15:24:03Z",
+     "pnl_usd": -2.22
+    }
+   ],
+   "would_block_pnl_known_usd": -9.8
+  }
+ },
+ "adverse_open": {
+  "status": "ok",
+  "threshold_pct": 0.75,
+  "positions": [
+   {
+    "sym": "ARM",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 185.51719500000002,
+    "notional": 50.0,
+    "opened_utc": "2026-11-19T15:44",
+    "index_exposure": "short",
+    "flagged": false,
+    "flatten_open_px": 169.7,
+    "flatten_pnl_usd": 4.21,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 161.83,
+     "pnl_usd": 6.33,
+     "still_open": true
+    },
+    "delta_usd": -2.12
+   },
+   {
+    "sym": "SAMSUNG",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 145.457235,
+    "notional": 50.0,
+    "opened_utc": "2026-11-19T15:44",
+    "index_exposure": "short",
+    "flagged": false,
+    "flatten_open_px": 137.21,
+    "flatten_pnl_usd": 2.78,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 133.06,
+     "pnl_usd": 4.21,
+     "still_open": true
+    },
+    "delta_usd": -1.43
+   },
+   {
+    "sym": "SPY",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 716.071785,
+    "notional": 50.0,
+    "opened_utc": "2026-11-20T08:39",
+    "index_exposure": "short",
+    "flagged": false,
+    "flatten_open_px": 716.5,
+    "flatten_pnl_usd": -0.08,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 720.18,
+     "pnl_usd": -0.34,
+     "still_open": true
+    },
+    "delta_usd": 0.26
+   },
+   {
+    "sym": "QQQ",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 644.387645,
+    "notional": 50.0,
+    "opened_utc": "2026-11-20T08:39",
+    "index_exposure": "short",
+    "flagged": false,
+    "flatten_open_px": 641.15,
+    "flatten_pnl_usd": 0.2,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 639.47,
+     "pnl_usd": 0.33,
+     "still_open": true
+    },
+    "delta_usd": -0.13
+   },
+   {
+    "sym": "UVXY",
+    "sleeve": "Luk EMA pullback long",
+    "side": "long",
+    "entry": 24.712349999999997,
+    "notional": 50.0,
+    "opened_utc": "2026-11-24T14:23",
+    "index_exposure": "short",
+    "flagged": false,
+    "flatten_open_px": 26.02,
+    "flatten_pnl_usd": 2.6,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 24.39,
+     "pnl_usd": -0.7,
+     "still_open": true
+    },
+    "delta_usd": 3.3
+   }
+  ],
+  "flagged_delta_usd": 0
+ }
+}

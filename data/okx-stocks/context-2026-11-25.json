@@ -1,0 +1,368 @@
+{
+ "kind": "log-only",
+ "note": "pre-open context snapshot; does not affect trades (see CHANGELOG 2026-11-24)",
+ "session_date": "2026-11-25",
+ "generated_at": "2026-11-24T22:01:46+01:00",
+ "generated_at_et": "2026-11-24T16:01:46-05:00",
+ "hindsight": false,
+ "session": {
+  "trading_day": true,
+  "holiday": null,
+  "half_day": null,
+  "open_et": "09:30",
+  "close_et": "16:00",
+  "open_rome": "15:30",
+  "prev_trading_day": "2026-11-24",
+  "next_trading_days": [
+   "2026-11-27",
+   "2026-11-30"
+  ],
+  "monthly_opex_date": "2026-11-20",
+  "market_info": {
+   "status": "ok",
+   "trade_date": "2026-11-24T00:00:00",
+   "is_business_day": true,
+   "open": "2026-11-24T09:30:00",
+   "close": "2026-11-24T16:00:00",
+   "next_trade_date": "Nov 25, 2026",
+   "previous_trade_date": "Nov 23, 2026",
+   "indicator": "After Hours"
+  }
+ },
+ "universe": {
+  "source": "book.universe() (live OKX stock perps, 24h vol >= $2M)",
+  "symbols": [
+   "AAOI",
+   "AAPL",
+   "AMD",
+   "AMZN",
+   "ANTHROPIC",
+   "ARM",
+   "AVGO",
+   "AXTI",
+   "BE",
+   "CBRS",
+   "COHR",
+   "COIN",
+   "COST",
+   "CRCL",
+   "CRWV",
+   "CSOPSKHYNIX2L",
+   "CXMT",
+   "DELL",
+   "DRAM",
+   "EWY",
+   "FLNC",
+   "GOOGL",
+   "HOOD",
+   "INTC",
+   "INTW",
+   "KORU",
+   "LITE",
+   "META",
+   "MINIMAX",
+   "MRNA",
+   "MRVL",
+   "MSFT",
+   "MSTR",
+   "MU",
+   "MUU",
+   "MVLL",
+   "NBIS",
+   "NVDA",
+   "NVDL",
+   "ORCL",
+   "PLTR",
+   "QQQ",
+   "RKLB",
+   "SAMSUNG",
+   "SKDD",
+   "SKHY",
+   "SKHYNIX",
+   "SKUU",
+   "SNDK",
+   "SNXX",
+   "SOXL",
+   "SOXS",
+   "SPCX",
+   "SPY",
+   "SQQQ",
+   "TQQQ",
+   "TSLA",
+   "TSM",
+   "UNITREE",
+   "US100",
+   "UVXY",
+   "XIAOMI",
+   "ZHIPU",
+   "ZHONGJI"
+  ],
+  "megacaps": [
+   "AAPL",
+   "MSFT",
+   "NVDA",
+   "AMZN",
+   "GOOGL",
+   "GOOG",
+   "META",
+   "AVGO",
+   "TSLA",
+   "BRK.B",
+   "LLY",
+   "JPM",
+   "WMT",
+   "V",
+   "MA",
+   "ORCL",
+   "NFLX",
+   "XOM",
+   "COST",
+   "PLTR",
+   "AMD"
+  ]
+ },
+ "macro": {
+  "2026-11-25": {
+   "status": "ok",
+   "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+   "events": [
+    {
+     "event": "Core PCE Price Index m/m",
+     "impact": "High",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "0.3%",
+     "previous": "0.3%"
+    },
+    {
+     "event": "Prelim GDP q/q",
+     "impact": "High",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "3.5%",
+     "previous": "3.4%"
+    },
+    {
+     "event": "Prelim GDP Price Index q/q",
+     "impact": "Medium",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "2.3%",
+     "previous": "2.3%"
+    },
+    {
+     "event": "Core Durable Goods Orders m/m",
+     "impact": "Low",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "0.5%",
+     "previous": "0.5%"
+    },
+    {
+     "event": "Durable Goods Orders m/m",
+     "impact": "Low",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "0.7%",
+     "previous": "1.8%"
+    },
+    {
+     "event": "Personal Income m/m",
+     "impact": "Low",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "0.4%",
+     "previous": "0.2%"
+    },
+    {
+     "event": "Personal Spending m/m",
+     "impact": "Low",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "0.4%",
+     "previous": "0.5%"
+    },
+    {
+     "event": "Unemployment Claims",
+     "impact": "Low",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-25T08:30:00-05:00",
+     "forecast": "201K",
+     "previous": "203K"
+    },
+    {
+     "event": "New Home Sales",
+     "impact": "Low",
+     "time_et": "10:00",
+     "time_rome": "16:00",
+     "datetime_et": "2026-11-25T10:00:00-05:00",
+     "forecast": "650K",
+     "previous": "676K"
+    },
+    {
+     "event": "Crude Oil Inventories",
+     "impact": "Low",
+     "time_et": "10:30",
+     "time_rome": "16:30",
+     "datetime_et": "2026-11-25T10:30:00-05:00",
+     "forecast": null,
+     "previous": "3.4M"
+    },
+    {
+     "event": "Natural Gas Storage",
+     "impact": "Low",
+     "time_et": "12:00",
+     "time_rome": "18:00",
+     "datetime_et": "2026-11-25T12:00:00-05:00",
+     "forecast": "-19B",
+     "previous": "20B"
+    },
+    {
+     "event": "Beige Book",
+     "impact": "Low",
+     "time_et": "14:00",
+     "time_rome": "20:00",
+     "datetime_et": "2026-11-25T14:00:00-05:00",
+     "forecast": null,
+     "previous": null
+    }
+   ]
+  },
+  "2026-11-27": {
+   "status": "ok",
+   "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+   "events": [
+    {
+     "event": "Goods Trade Balance",
+     "impact": "Low",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-27T08:30:00-05:00",
+     "forecast": "-135.9B",
+     "previous": "-134.9B"
+    },
+    {
+     "event": "Prelim Wholesale Inventories m/m",
+     "impact": "Low",
+     "time_et": "08:30",
+     "time_rome": "14:30",
+     "datetime_et": "2026-11-27T08:30:00-05:00",
+     "forecast": "0.5%",
+     "previous": "0.6%"
+    }
+   ]
+  }
+ },
+ "fed_and_fomc": [
+  {
+   "event": "Beige Book",
+   "impact": "Low",
+   "time_et": "14:00",
+   "time_rome": "20:00",
+   "datetime_et": "2026-11-25T14:00:00-05:00",
+   "forecast": null,
+   "previous": null,
+   "day": "2026-11-25"
+  }
+ ],
+ "earnings": {
+  "2026-11-24": {
+   "status": "ok",
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-24",
+   "reports_total": 42,
+   "watched": [
+    {
+     "symbol": "DELL",
+     "name": "Dell Technologies Inc.",
+     "time": "amc",
+     "eps_forecast": "$6.55",
+     "market_cap": "$212,940,046,000",
+     "fiscal_quarter": "Oct/2026"
+    }
+   ]
+  },
+  "2026-11-25": {
+   "status": "ok",
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-25",
+   "reports_total": 39,
+   "watched": []
+  },
+  "2026-11-27": {
+   "status": "ok",
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-27",
+   "reports_total": 15,
+   "watched": []
+  },
+  "2026-11-30": {
+   "status": "ok",
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-30",
+   "reports_total": 13,
+   "watched": []
+  }
+ },
+ "tags": {
+  "macro_high_impact_today": true,
+  "macro_high_impact_preopen": true,
+  "macro_high_impact_intraday": false,
+  "macro_high_impact_next_day": false,
+  "fomc_today": false,
+  "fed_speaker_today": false,
+  "earnings_in_universe_today": true,
+  "earnings_in_universe_amc_today": false,
+  "earnings_megacap_today": false,
+  "earnings_megacap_amc_today": false,
+  "monthly_opex": false,
+  "quad_witching": false,
+  "opex_week": false,
+  "month_end": false,
+  "month_start": false,
+  "half_day": false,
+  "pre_holiday": true,
+  "not_trading_day": false
+ },
+ "x_read": {
+  "status": "pending",
+  "reason": "filled by the separate x_read agent run",
+  "accounts_file": "scripts/okx-stocks/context_x_accounts.json"
+ },
+ "sources": [
+  {
+   "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+   "fetched_at": "2026-11-24T22:01:47+01:00",
+   "status": "ok"
+  },
+  {
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-24",
+   "fetched_at": "2026-11-24T22:01:47+01:00",
+   "status": "ok"
+  },
+  {
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-25",
+   "fetched_at": "2026-11-24T22:01:48+01:00",
+   "status": "ok"
+  },
+  {
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-27",
+   "fetched_at": "2026-11-24T22:01:48+01:00",
+   "status": "ok"
+  },
+  {
+   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-30",
+   "fetched_at": "2026-11-24T22:01:49+01:00",
+   "status": "ok"
+  },
+  {
+   "url": "https://api.nasdaq.com/api/market-info",
+   "fetched_at": "2026-11-24T22:01:49+01:00",
+   "status": "ok"
+  }
+ ]
+}

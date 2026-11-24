@@ -1,0 +1,507 @@
+{
+ "kind": "log-only",
+ "session_date": "2026-11-23",
+ "evaluated_at": "2026-11-24T22:03:14+01:00",
+ "note": "shadow rules; do not affect trades (CHANGELOG 2026-11-24)",
+ "futures_snapshot": {
+  "asof_et": "2026-11-23T09:15:00-05:00",
+  "kind": "log-only",
+  "sp": {
+   "pct": 4.478,
+   "source": "US500"
+  },
+  "ndx": {
+   "pct": 6.828,
+   "source": "US100"
+  }
+ },
+ "live_gate_active": false,
+ "live_gate_fired": false,
+ "shadow_gates": {
+  "live_sp": {
+   "status": "ok",
+   "gated": true,
+   "readings": {
+    "sp": {
+     "pct": 4.478,
+     "source": "US500"
+    }
+   },
+   "threshold_pct": 1.5,
+   "would_block": [
+    {
+     "src": "orb",
+     "sym": "AMD",
+     "side": "short",
+     "ts": "2026-11-23T14:39:27Z",
+     "pnl_usd": -2.28
+    },
+    {
+     "src": "orb",
+     "sym": "AVGO",
+     "side": "short",
+     "ts": "2026-11-23T14:39:28Z",
+     "pnl_usd": -1.61
+    },
+    {
+     "src": "orb",
+     "sym": "BE",
+     "side": "short",
+     "ts": "2026-11-23T14:39:29Z",
+     "pnl_usd": -2.22
+    },
+    {
+     "src": "orb",
+     "sym": "CRWV",
+     "side": "short",
+     "ts": "2026-11-23T14:39:31Z",
+     "pnl_usd": -2.2
+    },
+    {
+     "src": "orb",
+     "sym": "DRAM",
+     "side": "short",
+     "ts": "2026-11-23T14:39:31Z",
+     "pnl_usd": -1.97
+    },
+    {
+     "src": "orb",
+     "sym": "MSFT",
+     "side": "short",
+     "ts": "2026-11-23T14:39:35Z",
+     "pnl_usd": -1.03
+    },
+    {
+     "src": "orb",
+     "sym": "MU",
+     "side": "short",
+     "ts": "2026-11-23T14:39:36Z",
+     "pnl_usd": -2.2
+    },
+    {
+     "src": "orb",
+     "sym": "NVDA",
+     "side": "short",
+     "ts": "2026-11-23T14:39:37Z",
+     "pnl_usd": -1.78
+    },
+    {
+     "src": "orb",
+     "sym": "QQQ",
+     "side": "short",
+     "ts": "2026-11-23T14:39:39Z",
+     "pnl_usd": -0.9
+    },
+    {
+     "src": "orb",
+     "sym": "SKDD",
+     "side": "long",
+     "ts": "2026-11-23T14:39:39Z",
+     "pnl_usd": -2.11
+    },
+    {
+     "src": "orb",
+     "sym": "SKHY",
+     "side": "short",
+     "ts": "2026-11-23T14:39:40Z",
+     "pnl_usd": -1.95
+    },
+    {
+     "src": "orb",
+     "sym": "SKUU",
+     "side": "short",
+     "ts": "2026-11-23T14:39:40Z",
+     "pnl_usd": -2.06
+    },
+    {
+     "src": "orb",
+     "sym": "SNXX",
+     "side": "short",
+     "ts": "2026-11-23T14:39:41Z",
+     "pnl_usd": 6.57
+    },
+    {
+     "src": "orb",
+     "sym": "SOXL",
+     "side": "short",
+     "ts": "2026-11-23T14:39:41Z",
+     "pnl_usd": -2.0
+    },
+    {
+     "src": "orb",
+     "sym": "SOXS",
+     "side": "long",
+     "ts": "2026-11-23T14:39:43Z",
+     "pnl_usd": -2.04
+    },
+    {
+     "src": "orb",
+     "sym": "KORU",
+     "side": "short",
+     "ts": "2026-11-23T14:42:04Z",
+     "pnl_usd": -2.04
+    }
+   ],
+   "would_block_pnl_known_usd": -21.82
+  },
+  "nasdaq": {
+   "status": "ok",
+   "gated": true,
+   "readings": {
+    "ndx": {
+     "pct": 6.828,
+     "source": "US100"
+    }
+   },
+   "threshold_pct": 1.5,
+   "would_block": [
+    {
+     "src": "orb",
+     "sym": "AMD",
+     "side": "short",
+     "ts": "2026-11-23T14:39:27Z",
+     "pnl_usd": -2.28
+    },
+    {
+     "src": "orb",
+     "sym": "AVGO",
+     "side": "short",
+     "ts": "2026-11-23T14:39:28Z",
+     "pnl_usd": -1.61
+    },
+    {
+     "src": "orb",
+     "sym": "BE",
+     "side": "short",
+     "ts": "2026-11-23T14:39:29Z",
+     "pnl_usd": -2.22
+    },
+    {
+     "src": "orb",
+     "sym": "CRWV",
+     "side": "short",
+     "ts": "2026-11-23T14:39:31Z",
+     "pnl_usd": -2.2
+    },
+    {
+     "src": "orb",
+     "sym": "DRAM",
+     "side": "short",
+     "ts": "2026-11-23T14:39:31Z",
+     "pnl_usd": -1.97
+    },
+    {
+     "src": "orb",
+     "sym": "MSFT",
+     "side": "short",
+     "ts": "2026-11-23T14:39:35Z",
+     "pnl_usd": -1.03
+    },
+    {
+     "src": "orb",
+     "sym": "MU",
+     "side": "short",
+     "ts": "2026-11-23T14:39:36Z",
+     "pnl_usd": -2.2
+    },
+    {
+     "src": "orb",
+     "sym": "NVDA",
+     "side": "short",
+     "ts": "2026-11-23T14:39:37Z",
+     "pnl_usd": -1.78
+    },
+    {
+     "src": "orb",
+     "sym": "QQQ",
+     "side": "short",
+     "ts": "2026-11-23T14:39:39Z",
+     "pnl_usd": -0.9
+    },
+    {
+     "src": "orb",
+     "sym": "SKDD",
+     "side": "long",
+     "ts": "2026-11-23T14:39:39Z",
+     "pnl_usd": -2.11
+    },
+    {
+     "src": "orb",
+     "sym": "SKHY",
+     "side": "short",
+     "ts": "2026-11-23T14:39:40Z",
+     "pnl_usd": -1.95
+    },
+    {
+     "src": "orb",
+     "sym": "SKUU",
+     "side": "short",
+     "ts": "2026-11-23T14:39:40Z",
+     "pnl_usd": -2.06
+    },
+    {
+     "src": "orb",
+     "sym": "SNXX",
+     "side": "short",
+     "ts": "2026-11-23T14:39:41Z",
+     "pnl_usd": 6.57
+    },
+    {
+     "src": "orb",
+     "sym": "SOXL",
+     "side": "short",
+     "ts": "2026-11-23T14:39:41Z",
+     "pnl_usd": -2.0
+    },
+    {
+     "src": "orb",
+     "sym": "SOXS",
+     "side": "long",
+     "ts": "2026-11-23T14:39:43Z",
+     "pnl_usd": -2.04
+    },
+    {
+     "src": "orb",
+     "sym": "KORU",
+     "side": "short",
+     "ts": "2026-11-23T14:42:04Z",
+     "pnl_usd": -2.04
+    }
+   ],
+   "would_block_pnl_known_usd": -21.82
+  },
+  "either": {
+   "status": "ok",
+   "gated": true,
+   "readings": {
+    "sp": {
+     "pct": 4.478,
+     "source": "US500"
+    },
+    "ndx": {
+     "pct": 6.828,
+     "source": "US100"
+    }
+   },
+   "threshold_pct": 1.5,
+   "would_block": [
+    {
+     "src": "orb",
+     "sym": "AMD",
+     "side": "short",
+     "ts": "2026-11-23T14:39:27Z",
+     "pnl_usd": -2.28
+    },
+    {
+     "src": "orb",
+     "sym": "AVGO",
+     "side": "short",
+     "ts": "2026-11-23T14:39:28Z",
+     "pnl_usd": -1.61
+    },
+    {
+     "src": "orb",
+     "sym": "BE",
+     "side": "short",
+     "ts": "2026-11-23T14:39:29Z",
+     "pnl_usd": -2.22
+    },
+    {
+     "src": "orb",
+     "sym": "CRWV",
+     "side": "short",
+     "ts": "2026-11-23T14:39:31Z",
+     "pnl_usd": -2.2
+    },
+    {
+     "src": "orb",
+     "sym": "DRAM",
+     "side": "short",
+     "ts": "2026-11-23T14:39:31Z",
+     "pnl_usd": -1.97
+    },
+    {
+     "src": "orb",
+     "sym": "MSFT",
+     "side": "short",
+     "ts": "2026-11-23T14:39:35Z",
+     "pnl_usd": -1.03
+    },
+    {
+     "src": "orb",
+     "sym": "MU",
+     "side": "short",
+     "ts": "2026-11-23T14:39:36Z",
+     "pnl_usd": -2.2
+    },
+    {
+     "src": "orb",
+     "sym": "NVDA",
+     "side": "short",
+     "ts": "2026-11-23T14:39:37Z",
+     "pnl_usd": -1.78
+    },
+    {
+     "src": "orb",
+     "sym": "QQQ",
+     "side": "short",
+     "ts": "2026-11-23T14:39:39Z",
+     "pnl_usd": -0.9
+    },
+    {
+     "src": "orb",
+     "sym": "SKDD",
+     "side": "long",
+     "ts": "2026-11-23T14:39:39Z",
+     "pnl_usd": -2.11
+    },
+    {
+     "src": "orb",
+     "sym": "SKHY",
+     "side": "short",
+     "ts": "2026-11-23T14:39:40Z",
+     "pnl_usd": -1.95
+    },
+    {
+     "src": "orb",
+     "sym": "SKUU",
+     "side": "short",
+     "ts": "2026-11-23T14:39:40Z",
+     "pnl_usd": -2.06
+    },
+    {
+     "src": "orb",
+     "sym": "SNXX",
+     "side": "short",
+     "ts": "2026-11-23T14:39:41Z",
+     "pnl_usd": 6.57
+    },
+    {
+     "src": "orb",
+     "sym": "SOXL",
+     "side": "short",
+     "ts": "2026-11-23T14:39:41Z",
+     "pnl_usd": -2.0
+    },
+    {
+     "src": "orb",
+     "sym": "SOXS",
+     "side": "long",
+     "ts": "2026-11-23T14:39:43Z",
+     "pnl_usd": -2.04
+    },
+    {
+     "src": "orb",
+     "sym": "KORU",
+     "side": "short",
+     "ts": "2026-11-23T14:42:04Z",
+     "pnl_usd": -2.04
+    }
+   ],
+   "would_block_pnl_known_usd": -21.82
+  }
+ },
+ "adverse_open": {
+  "status": "ok",
+  "threshold_pct": 0.75,
+  "positions": [
+   {
+    "sym": "ARM",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 185.51719500000002,
+    "notional": 50.0,
+    "opened_utc": "2026-11-19T15:44",
+    "index_exposure": "short",
+    "flagged": true,
+    "flatten_open_px": 183.31,
+    "flatten_pnl_usd": 0.54,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 177.05,
+     "pnl_usd": 2.23,
+     "still_open": true
+    },
+    "delta_usd": -1.69
+   },
+   {
+    "sym": "SAMSUNG",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 145.457235,
+    "notional": 50.0,
+    "opened_utc": "2026-11-19T15:44",
+    "index_exposure": "short",
+    "flagged": true,
+    "flatten_open_px": 146.98,
+    "flatten_pnl_usd": -0.57,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 144.1,
+     "pnl_usd": 0.42,
+     "still_open": true
+    },
+    "delta_usd": -0.99
+   },
+   {
+    "sym": "SPY",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 716.071785,
+    "notional": 50.0,
+    "opened_utc": "2026-11-20T08:39",
+    "index_exposure": "short",
+    "flagged": true,
+    "flatten_open_px": 725.5,
+    "flatten_pnl_usd": -0.71,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 723.48,
+     "pnl_usd": -0.57,
+     "still_open": true
+    },
+    "delta_usd": -0.14
+   },
+   {
+    "sym": "QQQ",
+    "sleeve": "Downtrend EMA retest short",
+    "side": "short",
+    "entry": 644.387645,
+    "notional": 50.0,
+    "opened_utc": "2026-11-20T08:39",
+    "index_exposure": "short",
+    "flagged": true,
+    "flatten_open_px": 656.27,
+    "flatten_pnl_usd": -0.97,
+    "actual": {
+     "type": "hold_to_1600_et_mark",
+     "px": 651.7,
+     "pnl_usd": -0.62,
+     "still_open": true
+    },
+    "delta_usd": -0.35
+   },
+   {
+    "sym": "MSFT",
+    "sleeve": "RSI(2) long",
+    "side": "long",
+    "entry": 497.96886,
+    "notional": 50.0,
+    "opened_utc": "2026-11-20T08:39",
+    "index_exposure": "long",
+    "flagged": false,
+    "flatten_open_px": 507.22,
+    "flatten_pnl_usd": 0.88,
+    "actual": {
+     "type": "book_exit",
+     "exit_px": 499.71002,
+     "pnl_usd": 0.08,
+     "why": "rule exit",
+     "closed_at_utc": "2026-11-23T14:40"
+    },
+    "delta_usd": 0.8
+   }
+  ],
+  "flagged_delta_usd": -3.17
+ }
+}
