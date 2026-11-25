@@ -1,0 +1,26 @@
+{
+ "day": "2026-11-25",
+ "threshold_pct": 1.5,
+ "rule": "|S&P futures vs prior 16:00 ET close| > 1.5% -> no new ORB entries, no new book shorts",
+ "asof": "2026-11-25T15:15:01+01:00",
+ "asof_et": "2026-11-25T09:15:01-05:00",
+ "prior_cash_close_et": "2026-11-24T16:00:00-05:00",
+ "gated": true,
+ "fail_open": false,
+ "direction": "down",
+ "pct": -1.997,
+ "source": "US500",
+ "status": "ok",
+ "problems": [],
+ "decided_at": "2026-11-25T15:15:04+01:00",
+ "last": 7063.4,
+ "prior_close": 7207.3,
+ "last_t": "2026-11-25T14:15:00+00:00",
+ "other_readings_pct": {
+  "US500": -1.997,
+  "ES=F": -2.095,
+  "US100": -3.13,
+  "NQ=F": -3.328,
+  "VIX": 20.351
+ }
+}

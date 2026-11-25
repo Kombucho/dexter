@@ -1,368 +1,575 @@
 {
- "kind": "log-only",
- "note": "pre-open context snapshot; does not affect trades (see CHANGELOG 2026-11-24)",
- "session_date": "2026-11-25",
- "generated_at": "2026-11-24T22:01:46+01:00",
- "generated_at_et": "2026-11-24T16:01:46-05:00",
- "hindsight": false,
- "session": {
-  "trading_day": true,
-  "holiday": null,
-  "half_day": null,
-  "open_et": "09:30",
-  "close_et": "16:00",
-  "open_rome": "15:30",
-  "prev_trading_day": "2026-11-24",
-  "next_trading_days": [
-   "2026-11-27",
-   "2026-11-30"
+  "kind": "log-only",
+  "note": "pre-open context snapshot; does not affect trades (see CHANGELOG 2026-11-24)",
+  "session_date": "2026-11-25",
+  "generated_at": "2026-11-25T14:09:19+01:00",
+  "generated_at_et": "2026-11-25T08:09:19-05:00",
+  "hindsight": false,
+  "session": {
+    "trading_day": true,
+    "holiday": null,
+    "half_day": null,
+    "open_et": "09:30",
+    "close_et": "16:00",
+    "open_rome": "15:30",
+    "prev_trading_day": "2026-11-24",
+    "next_trading_days": [
+      "2026-11-27",
+      "2026-11-30"
+    ],
+    "monthly_opex_date": "2026-11-20",
+    "market_info": {
+      "status": "ok",
+      "trade_date": "2026-11-25T00:00:00",
+      "is_business_day": true,
+      "open": "2026-11-25T09:30:00",
+      "close": "2026-11-25T16:00:00",
+      "next_trade_date": "Nov 27, 2026",
+      "previous_trade_date": "Nov 24, 2026",
+      "indicator": "Pre Market",
+      "close_matches_calendar": true
+    }
+  },
+  "universe": {
+    "source": "book.universe() (live OKX stock perps, 24h vol >= $2M)",
+    "symbols": [
+      "AAOI",
+      "AAPL",
+      "AMD",
+      "AMZN",
+      "ANTHROPIC",
+      "ARM",
+      "AVGO",
+      "AXTI",
+      "BE",
+      "CBRS",
+      "COHR",
+      "COIN",
+      "CRCL",
+      "CRWV",
+      "CXMT",
+      "DELL",
+      "DRAM",
+      "EWY",
+      "FLNC",
+      "GOOGL",
+      "HOOD",
+      "INTC",
+      "INTW",
+      "JD",
+      "KORU",
+      "LITE",
+      "META",
+      "MINIMAX",
+      "MRNA",
+      "MRVL",
+      "MSFT",
+      "MSTR",
+      "MU",
+      "MUU",
+      "MVLL",
+      "NBIS",
+      "NVDA",
+      "NVDL",
+      "ORCL",
+      "PLTR",
+      "QQQ",
+      "RKLB",
+      "SAMSUNG",
+      "SKDD",
+      "SKHY",
+      "SKHYNIX",
+      "SKUU",
+      "SNDK",
+      "SNXX",
+      "SOXL",
+      "SOXS",
+      "SPCX",
+      "SPY",
+      "SQQQ",
+      "TQQQ",
+      "TSLA",
+      "TSM",
+      "UNITREE",
+      "UVXY",
+      "XIAOMI",
+      "ZHIPU",
+      "ZHONGJI"
+    ],
+    "megacaps": [
+      "AAPL",
+      "MSFT",
+      "NVDA",
+      "AMZN",
+      "GOOGL",
+      "GOOG",
+      "META",
+      "AVGO",
+      "TSLA",
+      "BRK.B",
+      "LLY",
+      "JPM",
+      "WMT",
+      "V",
+      "MA",
+      "ORCL",
+      "NFLX",
+      "XOM",
+      "COST",
+      "PLTR",
+      "AMD"
+    ]
+  },
+  "macro": {
+    "2026-11-25": {
+      "status": "ok",
+      "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+      "events": [
+        {
+          "event": "FOMC Member Bowman Speaks",
+          "impact": "Low",
+          "time_et": "07:25",
+          "time_rome": "13:25",
+          "datetime_et": "2026-11-25T07:25:00-05:00",
+          "forecast": null,
+          "previous": null
+        },
+        {
+          "event": "Core PCE Price Index m/m",
+          "impact": "High",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "0.3%",
+          "previous": "0.3%"
+        },
+        {
+          "event": "Prelim GDP q/q",
+          "impact": "High",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "3.5%",
+          "previous": "3.4%"
+        },
+        {
+          "event": "Prelim GDP Price Index q/q",
+          "impact": "Medium",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "2.3%",
+          "previous": "2.3%"
+        },
+        {
+          "event": "Core Durable Goods Orders m/m",
+          "impact": "Low",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "0.5%",
+          "previous": "0.5%"
+        },
+        {
+          "event": "Durable Goods Orders m/m",
+          "impact": "Low",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "0.7%",
+          "previous": "1.8%"
+        },
+        {
+          "event": "Personal Income m/m",
+          "impact": "Low",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "0.4%",
+          "previous": "0.2%"
+        },
+        {
+          "event": "Personal Spending m/m",
+          "impact": "Low",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "0.4%",
+          "previous": "0.5%"
+        },
+        {
+          "event": "Unemployment Claims",
+          "impact": "Low",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-25T08:30:00-05:00",
+          "forecast": "201K",
+          "previous": "203K"
+        },
+        {
+          "event": "New Home Sales",
+          "impact": "Low",
+          "time_et": "10:00",
+          "time_rome": "16:00",
+          "datetime_et": "2026-11-25T10:00:00-05:00",
+          "forecast": "650K",
+          "previous": "676K"
+        },
+        {
+          "event": "Crude Oil Inventories",
+          "impact": "Low",
+          "time_et": "10:30",
+          "time_rome": "16:30",
+          "datetime_et": "2026-11-25T10:30:00-05:00",
+          "forecast": "2.0M",
+          "previous": "3.4M"
+        },
+        {
+          "event": "Natural Gas Storage",
+          "impact": "Low",
+          "time_et": "12:00",
+          "time_rome": "18:00",
+          "datetime_et": "2026-11-25T12:00:00-05:00",
+          "forecast": "-19B",
+          "previous": "20B"
+        },
+        {
+          "event": "Beige Book",
+          "impact": "Low",
+          "time_et": "14:00",
+          "time_rome": "20:00",
+          "datetime_et": "2026-11-25T14:00:00-05:00",
+          "forecast": null,
+          "previous": null
+        }
+      ]
+    },
+    "2026-11-27": {
+      "status": "ok",
+      "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+      "events": [
+        {
+          "event": "Goods Trade Balance",
+          "impact": "Low",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-27T08:30:00-05:00",
+          "forecast": "-135.9B",
+          "previous": "-134.9B"
+        },
+        {
+          "event": "Prelim Wholesale Inventories m/m",
+          "impact": "Low",
+          "time_et": "08:30",
+          "time_rome": "14:30",
+          "datetime_et": "2026-11-27T08:30:00-05:00",
+          "forecast": "0.5%",
+          "previous": "0.6%"
+        }
+      ]
+    }
+  },
+  "fed_and_fomc": [
+    {
+      "event": "FOMC Member Bowman Speaks",
+      "impact": "Low",
+      "time_et": "07:25",
+      "time_rome": "13:25",
+      "datetime_et": "2026-11-25T07:25:00-05:00",
+      "forecast": null,
+      "previous": null,
+      "day": "2026-11-25"
+    },
+    {
+      "event": "Beige Book",
+      "impact": "Low",
+      "time_et": "14:00",
+      "time_rome": "20:00",
+      "datetime_et": "2026-11-25T14:00:00-05:00",
+      "forecast": null,
+      "previous": null,
+      "day": "2026-11-25"
+    }
   ],
-  "monthly_opex_date": "2026-11-20",
-  "market_info": {
-   "status": "ok",
-   "trade_date": "2026-11-24T00:00:00",
-   "is_business_day": true,
-   "open": "2026-11-24T09:30:00",
-   "close": "2026-11-24T16:00:00",
-   "next_trade_date": "Nov 25, 2026",
-   "previous_trade_date": "Nov 23, 2026",
-   "indicator": "After Hours"
-  }
- },
- "universe": {
-  "source": "book.universe() (live OKX stock perps, 24h vol >= $2M)",
-  "symbols": [
-   "AAOI",
-   "AAPL",
-   "AMD",
-   "AMZN",
-   "ANTHROPIC",
-   "ARM",
-   "AVGO",
-   "AXTI",
-   "BE",
-   "CBRS",
-   "COHR",
-   "COIN",
-   "COST",
-   "CRCL",
-   "CRWV",
-   "CSOPSKHYNIX2L",
-   "CXMT",
-   "DELL",
-   "DRAM",
-   "EWY",
-   "FLNC",
-   "GOOGL",
-   "HOOD",
-   "INTC",
-   "INTW",
-   "KORU",
-   "LITE",
-   "META",
-   "MINIMAX",
-   "MRNA",
-   "MRVL",
-   "MSFT",
-   "MSTR",
-   "MU",
-   "MUU",
-   "MVLL",
-   "NBIS",
-   "NVDA",
-   "NVDL",
-   "ORCL",
-   "PLTR",
-   "QQQ",
-   "RKLB",
-   "SAMSUNG",
-   "SKDD",
-   "SKHY",
-   "SKHYNIX",
-   "SKUU",
-   "SNDK",
-   "SNXX",
-   "SOXL",
-   "SOXS",
-   "SPCX",
-   "SPY",
-   "SQQQ",
-   "TQQQ",
-   "TSLA",
-   "TSM",
-   "UNITREE",
-   "US100",
-   "UVXY",
-   "XIAOMI",
-   "ZHIPU",
-   "ZHONGJI"
-  ],
-  "megacaps": [
-   "AAPL",
-   "MSFT",
-   "NVDA",
-   "AMZN",
-   "GOOGL",
-   "GOOG",
-   "META",
-   "AVGO",
-   "TSLA",
-   "BRK.B",
-   "LLY",
-   "JPM",
-   "WMT",
-   "V",
-   "MA",
-   "ORCL",
-   "NFLX",
-   "XOM",
-   "COST",
-   "PLTR",
-   "AMD"
+  "earnings": {
+    "2026-11-24": {
+      "status": "ok",
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-24",
+      "reports_total": 45,
+      "watched": [
+        {
+          "symbol": "DELL",
+          "name": "Dell Technologies Inc.",
+          "time": "unknown",
+          "eps_forecast": "$6.55",
+          "market_cap": "$187,742,781,000",
+          "fiscal_quarter": "Oct/2026"
+        }
+      ]
+    },
+    "2026-11-25": {
+      "status": "ok",
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-25",
+      "reports_total": 37,
+      "watched": []
+    },
+    "2026-11-27": {
+      "status": "ok",
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-27",
+      "reports_total": 12,
+      "watched": []
+    },
+    "2026-11-30": {
+      "status": "ok",
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-30",
+      "reports_total": 14,
+      "watched": []
+    }
+  },
+  "tags": {
+    "macro_high_impact_today": true,
+    "macro_high_impact_preopen": true,
+    "macro_high_impact_intraday": false,
+    "macro_high_impact_next_day": false,
+    "fomc_today": false,
+    "fed_speaker_today": true,
+    "earnings_in_universe_today": false,
+    "earnings_in_universe_amc_today": false,
+    "earnings_megacap_today": false,
+    "earnings_megacap_amc_today": false,
+    "monthly_opex": false,
+    "quad_witching": false,
+    "opex_week": false,
+    "month_end": false,
+    "month_start": false,
+    "half_day": false,
+    "pre_holiday": true,
+    "not_trading_day": false
+  },
+  "x_read": {
+    "status": "ok",
+    "reason": null,
+    "read_at": "2026-11-25T13:10:01.023Z",
+    "read_by": "Dexter pre-open routine (public X reads, searchPostsAll from:handle -is:retweet)",
+    "window": {
+      "from": "2026-11-24T19:09:34.238Z",
+      "to": "2026-11-25T13:09:14.238Z"
+    },
+    "accounts_read": [
+      {
+        "handle": "MarkNewtonCMT",
+        "posts_seen": 2,
+        "status": "ok"
+      },
+      {
+        "handle": "JC_ParetsX",
+        "posts_seen": 8,
+        "status": "ok"
+      },
+      {
+        "handle": "RyanDetrick",
+        "posts_seen": 12,
+        "status": "ok"
+      },
+      {
+        "handle": "AdamMancini4",
+        "posts_seen": 7,
+        "status": "ok"
+      },
+      {
+        "handle": "alphatrends",
+        "posts_seen": 0,
+        "status": "no_posts"
+      },
+      {
+        "handle": "DKellerCMT",
+        "posts_seen": 1,
+        "status": "ok"
+      },
+      {
+        "handle": "CalebFranzen",
+        "posts_seen": 13,
+        "status": "ok"
+      },
+      {
+        "handle": "sentimentrader",
+        "posts_seen": 3,
+        "status": "ok"
+      },
+      {
+        "handle": "spotgamma",
+        "posts_seen": 3,
+        "status": "ok"
+      },
+      {
+        "handle": "bespokeinvest",
+        "posts_seen": 4,
+        "status": "ok"
+      },
+      {
+        "handle": "RedDogT3",
+        "posts_seen": 11,
+        "status": "ok"
+      },
+      {
+        "handle": "OptionsHawk",
+        "posts_seen": 1,
+        "status": "ok"
+      },
+      {
+        "handle": "semicon_eng1",
+        "posts_seen": 25,
+        "status": "ok"
+      },
+      {
+        "handle": "mindmoon_108",
+        "posts_seen": 12,
+        "status": "ok"
+      },
+      {
+        "handle": "LizAnnSonders",
+        "posts_seen": 13,
+        "status": "ok"
+      },
+      {
+        "handle": "charliebilello",
+        "posts_seen": 5,
+        "status": "ok"
+      },
+      {
+        "handle": "bull_genius",
+        "posts_seen": 25,
+        "status": "ok"
+      },
+      {
+        "handle": "XBTkaz",
+        "posts_seen": 1,
+        "status": "ok"
+      },
+      {
+        "handle": "jingxi66",
+        "posts_seen": 19,
+        "status": "ok"
+      },
+      {
+        "handle": "BidaoOfficial",
+        "posts_seen": 12,
+        "status": "ok"
+      },
+      {
+        "handle": "TraderMorin",
+        "posts_seen": 5,
+        "status": "ok"
+      },
+      {
+        "handle": "blknoiz06",
+        "posts_seen": 2,
+        "status": "ok"
+      }
+    ],
+    "leans": [
+      {
+        "target": "SPX",
+        "lean": "bear",
+        "handle": "RedDogT3",
+        "quote": "$SPX's recent rally looks like a bear market bounce, with futures down 130 points.",
+        "url": "https://x.com/RedDogT3/status/2125572754497745139",
+        "posted_at": "2026-11-25T12:50:10Z"
+      },
+      {
+        "target": "QQQ",
+        "lean": "bear",
+        "handle": "RedDogT3",
+        "quote": "Pretty ugly morning. $qqq lost Monday’s gap pivot to see a $631 low yesterday.",
+        "url": "https://x.com/RedDogT3/status/2125532232874115094",
+        "posted_at": "2026-11-25T10:09:09Z"
+      },
+      {
+        "target": "QQQ",
+        "lean": "bear",
+        "handle": "BidaoOfficial",
+        "quote": "今天感觉可以空点 QQQ。",
+        "url": "https://x.com/BidaoOfficial/status/2125417167319392650",
+        "posted_at": "2026-11-25T02:31:55Z"
+      },
+      {
+        "target": "SPX",
+        "lean": "neutral",
+        "handle": "spotgamma",
+        "quote": "SPX gamma is negative, so dealers are likely to add to moves rather than absorb them.",
+        "url": "https://x.com/spotgamma/status/2125576502376866224",
+        "posted_at": "2026-11-25T13:05:04Z"
+      },
+      {
+        "target": "QQQ",
+        "lean": "neutral",
+        "handle": "spotgamma",
+        "quote": "Our QQQ calendarized gamma map shows negative gamma through Thanksgiving and month end, so a rally likely forces more buying.",
+        "url": "https://x.com/spotgamma/status/2125333840096866472",
+        "posted_at": "2026-11-24T21:00:48Z"
+      },
+      {
+        "target": "SPX",
+        "lean": "neutral",
+        "handle": "AdamMancini4",
+        "quote": "Don't want to see much lower if your a bull especially since ES hasnt recovered any big levels yet like 7306-09",
+        "url": "https://x.com/AdamMancini4/status/2125576681872114138",
+        "posted_at": "2026-11-25T13:05:46Z"
+      },
+      {
+        "target": "QQQ",
+        "lean": "neutral",
+        "handle": "sentimentrader",
+        "quote": "Since 2006, the trading day before Thanksgiving averaged +0.77%, positive 81% of the time.",
+        "url": "https://x.com/sentimentrader/status/2125328351007257006",
+        "posted_at": "2026-11-24T20:39:00Z"
+      }
+    ],
+    "per_target": {
+      "SPX": {
+        "bull": 0,
+        "bear": 1,
+        "neutral": 2
+      },
+      "QQQ": {
+        "bull": 0,
+        "bear": 2,
+        "neutral": 2
+      }
+    },
+    "overall_tone": "bear",
+    "notes": "Window is last 18h (not prior-close anchored). Original posts only (retweets excluded). Leans recorded only for SPX/QQQ posts that state a view; single-name posts were descriptive, not recorded. @BidaoOfficial quote is Chinese, verbatim ('looks like a good day to short a bit of QQQ'). Reply posts (AdamMancini4) included in search."
+  },
+  "sources": [
+    {
+      "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+      "fetched_at": "2026-11-25T14:09:20+01:00",
+      "status": "ok"
+    },
+    {
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-24",
+      "fetched_at": "2026-11-25T14:09:20+01:00",
+      "status": "ok"
+    },
+    {
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-25",
+      "fetched_at": "2026-11-25T14:09:20+01:00",
+      "status": "ok"
+    },
+    {
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-27",
+      "fetched_at": "2026-11-25T14:09:21+01:00",
+      "status": "ok"
+    },
+    {
+      "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-30",
+      "fetched_at": "2026-11-25T14:09:21+01:00",
+      "status": "ok"
+    },
+    {
+      "url": "https://api.nasdaq.com/api/market-info",
+      "fetched_at": "2026-11-25T14:09:22+01:00",
+      "status": "ok"
+    }
   ]
- },
- "macro": {
-  "2026-11-25": {
-   "status": "ok",
-   "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
-   "events": [
-    {
-     "event": "Core PCE Price Index m/m",
-     "impact": "High",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "0.3%",
-     "previous": "0.3%"
-    },
-    {
-     "event": "Prelim GDP q/q",
-     "impact": "High",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "3.5%",
-     "previous": "3.4%"
-    },
-    {
-     "event": "Prelim GDP Price Index q/q",
-     "impact": "Medium",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "2.3%",
-     "previous": "2.3%"
-    },
-    {
-     "event": "Core Durable Goods Orders m/m",
-     "impact": "Low",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "0.5%",
-     "previous": "0.5%"
-    },
-    {
-     "event": "Durable Goods Orders m/m",
-     "impact": "Low",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "0.7%",
-     "previous": "1.8%"
-    },
-    {
-     "event": "Personal Income m/m",
-     "impact": "Low",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "0.4%",
-     "previous": "0.2%"
-    },
-    {
-     "event": "Personal Spending m/m",
-     "impact": "Low",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "0.4%",
-     "previous": "0.5%"
-    },
-    {
-     "event": "Unemployment Claims",
-     "impact": "Low",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-25T08:30:00-05:00",
-     "forecast": "201K",
-     "previous": "203K"
-    },
-    {
-     "event": "New Home Sales",
-     "impact": "Low",
-     "time_et": "10:00",
-     "time_rome": "16:00",
-     "datetime_et": "2026-11-25T10:00:00-05:00",
-     "forecast": "650K",
-     "previous": "676K"
-    },
-    {
-     "event": "Crude Oil Inventories",
-     "impact": "Low",
-     "time_et": "10:30",
-     "time_rome": "16:30",
-     "datetime_et": "2026-11-25T10:30:00-05:00",
-     "forecast": null,
-     "previous": "3.4M"
-    },
-    {
-     "event": "Natural Gas Storage",
-     "impact": "Low",
-     "time_et": "12:00",
-     "time_rome": "18:00",
-     "datetime_et": "2026-11-25T12:00:00-05:00",
-     "forecast": "-19B",
-     "previous": "20B"
-    },
-    {
-     "event": "Beige Book",
-     "impact": "Low",
-     "time_et": "14:00",
-     "time_rome": "20:00",
-     "datetime_et": "2026-11-25T14:00:00-05:00",
-     "forecast": null,
-     "previous": null
-    }
-   ]
-  },
-  "2026-11-27": {
-   "status": "ok",
-   "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
-   "events": [
-    {
-     "event": "Goods Trade Balance",
-     "impact": "Low",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-27T08:30:00-05:00",
-     "forecast": "-135.9B",
-     "previous": "-134.9B"
-    },
-    {
-     "event": "Prelim Wholesale Inventories m/m",
-     "impact": "Low",
-     "time_et": "08:30",
-     "time_rome": "14:30",
-     "datetime_et": "2026-11-27T08:30:00-05:00",
-     "forecast": "0.5%",
-     "previous": "0.6%"
-    }
-   ]
-  }
- },
- "fed_and_fomc": [
-  {
-   "event": "Beige Book",
-   "impact": "Low",
-   "time_et": "14:00",
-   "time_rome": "20:00",
-   "datetime_et": "2026-11-25T14:00:00-05:00",
-   "forecast": null,
-   "previous": null,
-   "day": "2026-11-25"
-  }
- ],
- "earnings": {
-  "2026-11-24": {
-   "status": "ok",
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-24",
-   "reports_total": 42,
-   "watched": [
-    {
-     "symbol": "DELL",
-     "name": "Dell Technologies Inc.",
-     "time": "amc",
-     "eps_forecast": "$6.55",
-     "market_cap": "$212,940,046,000",
-     "fiscal_quarter": "Oct/2026"
-    }
-   ]
-  },
-  "2026-11-25": {
-   "status": "ok",
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-25",
-   "reports_total": 39,
-   "watched": []
-  },
-  "2026-11-27": {
-   "status": "ok",
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-27",
-   "reports_total": 15,
-   "watched": []
-  },
-  "2026-11-30": {
-   "status": "ok",
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-30",
-   "reports_total": 13,
-   "watched": []
-  }
- },
- "tags": {
-  "macro_high_impact_today": true,
-  "macro_high_impact_preopen": true,
-  "macro_high_impact_intraday": false,
-  "macro_high_impact_next_day": false,
-  "fomc_today": false,
-  "fed_speaker_today": false,
-  "earnings_in_universe_today": true,
-  "earnings_in_universe_amc_today": false,
-  "earnings_megacap_today": false,
-  "earnings_megacap_amc_today": false,
-  "monthly_opex": false,
-  "quad_witching": false,
-  "opex_week": false,
-  "month_end": false,
-  "month_start": false,
-  "half_day": false,
-  "pre_holiday": true,
-  "not_trading_day": false
- },
- "x_read": {
-  "status": "pending",
-  "reason": "filled by the separate x_read agent run",
-  "accounts_file": "scripts/okx-stocks/context_x_accounts.json"
- },
- "sources": [
-  {
-   "url": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
-   "fetched_at": "2026-11-24T22:01:47+01:00",
-   "status": "ok"
-  },
-  {
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-24",
-   "fetched_at": "2026-11-24T22:01:47+01:00",
-   "status": "ok"
-  },
-  {
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-25",
-   "fetched_at": "2026-11-24T22:01:48+01:00",
-   "status": "ok"
-  },
-  {
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-27",
-   "fetched_at": "2026-11-24T22:01:48+01:00",
-   "status": "ok"
-  },
-  {
-   "url": "https://api.nasdaq.com/api/calendar/earnings?date=2026-11-30",
-   "fetched_at": "2026-11-24T22:01:49+01:00",
-   "status": "ok"
-  },
-  {
-   "url": "https://api.nasdaq.com/api/market-info",
-   "fetched_at": "2026-11-24T22:01:49+01:00",
-   "status": "ok"
-  }
- ]
 }
